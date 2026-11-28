@@ -96,7 +96,7 @@ for (const identity of auth.registrations) {
     // La frontera con Meta se simula con una cuenta activa de prueba.
     // El mensaje entra por el mismo contrato que usa el consumidor local.
     const tenant = tenants[0].tenantId as string;
-    const pool = createPool(process.env.DATABASE_URL ?? 'postgres://iaxti:iaxti@127.0.0.1:5432/iaxti');
+    const pool = createPool(process.env.DATABASE_URL?.trim() || 'postgres://iaxti:iaxti@127.0.0.1:5432/iaxti');
     const mensaje = 'Hola, quiero agendar un corte de pelo.';
     try {
       await withTenant(pool, tenant, async (client) => {
