@@ -134,13 +134,6 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
     <section aria-label="Puesta en marcha de tu negocio" className="flex flex-col gap-6">
       <header className="pulso-hero">
         <div>
-      {/* El cintillo del hero: el filete cálido del eyebrow era el detalle
-          que distinguía la portada (#398), y la envoltura no lo trae. El
-          rótulo de la envoltura dice lo que el eyebrow decía. */}
-      <span className="pulso-eyebrow">A tu ritmo, con todo conectado</span>
-      {/* La miga y el título no coexisten (#1323) y el título sale de la
-          envoltura: el hero conserva su marca, la envoltura pone el `h1`
-          y la frase de apoyo. */}
       <EncabezadoDePagina
         titulo={estado.completo ? 'Tu negocio está en marcha' : 'Pon tu negocio en marcha'}
         apoyo={
@@ -153,7 +146,7 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
         className="mb-0"
       />
         </div>
-        <MarcaJelly />
+        <MarcaJelly className="hidden sm:block" />
       </header>
 
       {/* En marcha: lo primero que se ve es cómo va el negocio HOY, no el
@@ -180,7 +173,7 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
         max={Math.max(1, estado.pasos.filter((p) => !p.opcional && !p.bloqueado).length)}
         value={estado.pasos.filter((p) => !p.opcional && !p.bloqueado && p.hecho).length} />}
 
-      <ol className="pulso-step-list">
+      <ol aria-label="Pasos de puesta en marcha" className="pulso-step-list">
         {estado.pasos.map((p, indice) => {
           const etiqueta = etiquetaDe(p);
           const esSiguiente = p.id === estado.siguiente;
@@ -191,7 +184,7 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
               className="pulso-step flex flex-wrap items-start justify-between gap-4 pulso-panel rounded-tarjeta border border-line bg-raised"
             >
               <div className="pulso-step-heading">
-              <span className="pulso-step-number" aria-hidden="true">{String(indice + 1).padStart(2, '0')}</span>
+              <span className="pulso-step-number hidden sm:grid" aria-hidden="true">{String(indice + 1).padStart(2, '0')}</span>
               <div className="flex flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-ink">{p.titulo}</span>
@@ -225,11 +218,19 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
                 </p>
               )}
               {p.ruta && !p.hecho && !p.bloqueado && (
-                <Link href={p.ruta}>
-                  <Button variant={esSiguiente ? 'primario' : 'fantasma'} size="chico">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={p.ruta}
+                    className={`inline-flex min-h-11 items-center rounded-boton px-4 text-sm font-medium ${esSiguiente ? 'bg-action text-action-contrast hover:bg-action-hover' : 'text-body hover:bg-rest'}`}
+                  >
                     {esSiguiente ? 'Hacerlo ahora' : 'Ir'}
-                  </Button>
-                </Link>
+                  </Link>
+                  {p.id === 'configured' && (
+                    <Link href="/ajustes/ia/detalle" className="inline-flex min-h-11 items-center rounded-boton px-3 text-sm text-action-text hover:bg-rest">
+                      Configurar manualmente
+                    </Link>
+                  )}
+                </div>
               )}
             </li>
           );

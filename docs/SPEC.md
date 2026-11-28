@@ -813,7 +813,11 @@ auditado con `actor_kind = superadmin`.
   tenants que lo usan.
 - **Centro de IA:** ejecuciones, éxito, latencia, tokens y costo por tenant, agente,
   modelo y día; navegación tenant → conversación → ejecución → trace de Langfuse;
-  versiones de prompt activas; scores de evaluación.
+  versiones de prompt activas; scores de evaluación. El resumen de SuperAdmin
+  muestra tokens de entrada/salida por día, ejecuciones, fallos y costo en
+  ventanas de 7, 30 o 90 días. El catálogo local de JSON Render dibuja estos
+  datos del Centro de IA y ofrece su equivalente tabular. Las operaciones siguen
+  en sus secciones de Negocios, Centro de IA y Operación.
 - **Seguridad:** logins fallidos, permisos denegados, IPs bloqueadas, abuso de API,
   webhooks fallidos, números en calidad baja.
 - **Audit:** explorador global con todos los filtros.

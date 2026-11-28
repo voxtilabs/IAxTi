@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { KeyRound } from 'lucide-react';
 import { SessionProvider, useSession, type PublicConfig } from './session';
 import { MarcaJelly } from './marca-jelly';
 import { ModeToggle } from './mode-toggle';
@@ -17,14 +16,23 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
   const [codigo, setCodigo] = useState('');
   const [estado, setEstado] = useState<'inicial' | 'enviado' | 'error' | 'codigo-malo'>('inicial');
   const [verificando, setVerificando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
 
   async function enviarCodigo(e: FormEvent) {
     e.preventDefault();
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: window.location.origin },
-    });
-    setEstado(error ? 'error' : 'enviado');
+    if (enviando) return;
+    setEnviando(true);
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: email.trim(),
+        options: { emailRedirectTo: window.location.origin },
+      });
+      setEstado(error ? 'error' : 'enviado');
+    } catch {
+      setEstado('error');
+    } finally {
+      setEnviando(false);
+    }
   }
 
   // El CÓDIGO entra siempre, sin importar redirects (issue 113: GoTrue
@@ -33,40 +41,27 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
     e.preventDefault();
     if (verificando) return;
     setVerificando(true);
-    const { error } = await supabase.auth.verifyOtp({
-      email,
-      token: codigo.trim(),
-      type: 'email',
-    });
-    setVerificando(false);
-    if (error) {
+    try {
+      const { error } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: codigo,
+        type: 'email',
+      });
+      if (error) setEstado('codigo-malo');
+      else window.location.href = '/';
+    } catch {
       setEstado('codigo-malo');
-      return;
+    } finally {
+      setVerificando(false);
     }
-    window.location.href = '/';
   }
 
   if (estado === 'enviado' || estado === 'codigo-malo') {
     return (
       <form onSubmit={entrarConCodigo} className="flex flex-col gap-4">
-        {/* La instrucción cambia según el dominio (#113).
-
-            El condicional se fue: la plantilla manda `{{ .Token }}` desde que
-            se arreglaron las de Supabase Auth (docs/correos-de-auth), así que
-            el código SIEMPRE llega. Ofrecerlo como algo que PODÍA no venir
-            mandaba a buscar un código que parecía opcional — y en el panel de
-            plataforma es el único camino.
-
-            Donde el enlace del correo SÍ aterriza —la app de clientes, que
-            vive en el site_url— se ofrecen los dos caminos. Donde NO, decirle
-            "abre el enlace" es mandarlo a la aplicación equivocada y dejarlo
-            preguntándose por qué ve una bandeja de conversaciones en vez del
-            panel. El código entra igual y no pisa ningún redirect. */}
-        <p className="rounded-campo border border-action-soft-br bg-action-soft px-5 py-4 text-sm text-action-text">
-          <span className="font-medium">Revisa tu correo ({email}).</span>{' '}
-          {recibeLosRedirects
-            ? 'Escribe acá el código de 6 dígitos del correo, o abre el enlace desde este mismo dispositivo.'
-            : 'Escribe aquí el código de 6 dígitos del correo. Acá se entra con el código, no con el enlace.'}
+        <p id="acceso-codigo-ayuda" className="break-words text-sm text-body">
+          Código enviado a <strong>{email}</strong>.{' '}
+          {recibeLosRedirects ? 'Puedes usar el código o abrir el enlace del correo.' : 'Usa el código de 6 dígitos para entrar al panel.'}
         </p>
         <label className="flex flex-col gap-1 text-sm font-medium text-ink">
           Código
@@ -75,17 +70,22 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
             inputMode="numeric"
             autoComplete="one-time-code"
             required
+            aria-describedby="acceso-codigo-ayuda"
+            aria-invalid={estado === 'codigo-malo'}
             minLength={6}
             maxLength={6}
             value={codigo}
-            onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))}
+            onChange={(e) => {
+              setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6));
+              if (estado === 'codigo-malo') setEstado('enviado');
+            }}
             placeholder="000000"
             className={`${CAMPO} dato text-center text-2xl tracking-[0.4em]`}
             autoFocus
           />
         </label>
         {estado === 'codigo-malo' && (
-          <p className="rounded-campo border border-bad-soft-br bg-bad-soft px-5 py-4 text-sm text-bad-text">
+          <p role="alert" className="rounded-campo border border-bad-soft-br bg-bad-soft p-2 text-sm text-bad-text">
             <span className="font-medium">Ese código no sirvió.</span> Revisa que sea el último
             correo, o pide otro.
           </p>
@@ -103,7 +103,7 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
             setCodigo('');
             setEstado('inicial');
           }}
-          className="text-sm text-muted"
+          className="min-h-11 rounded-campo text-sm text-action-text hover:underline"
         >
           Pedir otro código
         </button>
@@ -117,6 +117,9 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
         Tu correo
         <input
           type="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          readOnly={enviando}
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -126,7 +129,7 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
       </label>
 
       {estado === 'error' && (
-        <p className="rounded-campo border border-bad-soft-br bg-bad-soft px-5 py-4 text-sm text-bad-text">
+        <p role="alert" className="rounded-campo border border-bad-soft-br bg-bad-soft p-2 text-sm text-bad-text">
           <span className="font-medium">No pudimos enviar el código.</span> Revisa el correo e
           intenta de nuevo en unos minutos.
         </p>
@@ -134,9 +137,10 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
 
       <button
         type="submit"
-        className="h-control rounded-boton bg-action px-8 font-display text-base font-semibold text-white hover:bg-action-hover"
+        aria-disabled={enviando}
+        className="h-control rounded-boton bg-action px-8 font-display text-base font-semibold text-white hover:bg-action-hover aria-disabled:opacity-50"
       >
-        Enviarme el acceso
+        {enviando ? 'Enviando…' : 'Enviarme el acceso'}
       </button>
       {/* Sin «Entrar con Google» (decisión de Lino, 26-11): se entra con el
           correo y su código, un solo camino que funciona en todos lados. */}
@@ -188,37 +192,22 @@ export function LoginCard({
             <ModeToggle />
           </header>
           <main className="pulso-access-main">
-            <section className="pulso-access-story" aria-labelledby="acceso-historia">
-              <div className="pulso-access-object" aria-hidden="true">
-                <MarcaJelly />
-                <p>Conecta lo que importa</p>
-              </div>
-              <span className="pulso-eyebrow">Tu negocio, en conversación</span>
-              <h1 id="acceso-historia">Todo empieza<br />con un <span>hola.</span></h1>
-              <p>Conversaciones, clientes y equipo. Dale continuidad a cada relación desde un mismo lugar.</p>
-              <div className="pulso-access-sequence" aria-label="Conversar, conocer y acompañar">
-                <span><b>01</b> Conversar</span>
-                <span><b>02</b> Conocer</span>
-                <span><b>03</b> Acompañar</span>
-              </div>
+            <section className="pulso-access-story" aria-hidden="true">
+              <MarcaJelly />
+              <p>{titulo ? 'Administra la operación de IAxTi.' : 'Atiende a tus clientes en un solo lugar.'}</p>
             </section>
-            <section aria-labelledby="acceso-titulo">
-              <div className="pulso-access-card">
-                <span className="pulso-access-key" aria-hidden="true"><KeyRound size={22} /></span>
-                <h2 id="acceso-titulo">{titulo ?? 'Entra a IAxTi'}</h2>
-                <p className="mt-3 text-sm text-body">
-                  {subtitulo ?? 'Sin contraseña: te mandamos el acceso a tu correo.'}
-                </p>
-                <Formulario recibeLosRedirects={recibeLosRedirects} />
-              </div>
-              <p className="pulso-access-note">Tu equipo. Tu contexto. Tu forma de atender.</p>
+            <section aria-labelledby="acceso-titulo" className="pulso-access-card">
+              <h1 id="acceso-titulo">{titulo ?? 'Entra a IAxTi'}</h1>
+              <p className="mt-2 text-sm text-body">
+                {subtitulo ?? 'Te enviamos un código a tu correo para entrar.'}
+              </p>
+              <Formulario recibeLosRedirects={recibeLosRedirects} />
             </section>
           </main>
           <footer className="pulso-access-footer">
             {/* MARCA_LOCKUP_SVG es una constante versionada; solo cambian los IDs de instancia (#758). */}
             {/* nosemgrep: react-dangerouslysetinnerhtml */}
             <span className="marca" aria-label="VoxTi Labs" dangerouslySetInnerHTML={{ __html: marcaPie }} />
-            <p>Hecho para los negocios que hacen de cada conversación una relación.</p>
           </footer>
         </div>
       </div>

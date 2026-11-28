@@ -127,7 +127,7 @@ test('el avance usa hechos del servidor, se refresca al volver y deja de mostrar
   await expect(page.getByText('Te falta un paso para empezar a atender.')).toBeVisible();
   await expect(page.getByRole('progressbar')).toHaveAttribute('value', '1');
   await expect(page.getByRole('progressbar')).toHaveAttribute('max', '2');
-  await expect(page.getByRole('link').filter({ has: page.getByRole('button', { name: 'Hacerlo ahora' }) })).toHaveAttribute('href', '/ajustes/ia');
+  await expect(page.getByRole('link', { name: 'Hacerlo ahora' })).toHaveAttribute('href', '/ajustes/ia');
   completo = true;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('heading', { name: 'Tu negocio está en marcha' })).toBeVisible();

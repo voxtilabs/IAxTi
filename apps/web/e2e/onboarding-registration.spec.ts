@@ -1,13 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createPool, withTenant } from '@iaxti/db';
+import { receiveInbound } from '@iaxti/module-conversations';
 
 const auth = JSON.parse(readFileSync(join(__dirname, '.auth.json'), 'utf8')) as {
   apiUrl: string; registrations: Array<{ mode: 'dia' | 'noche'; userId: string; accessToken: string }>;
 };
 
 for (const identity of auth.registrations) {
-  test(`registro real y reanudación a 360px · ${identity.mode}`, async ({ page, request }) => {
+  test(`registro, asistente y puesta en marcha a 360 px · ${identity.mode}`, async ({ page, request }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.setViewportSize({ width: 360, height: 800 });
@@ -65,10 +67,60 @@ for (const identity of auth.registrations) {
     await page.reload();
     await expect(page.getByRole('region', { name: 'Puesta en marcha de tu negocio' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Crear mi negocio' })).toHaveCount(0);
-    // El configurador se mudó con el resto de la configuración (#1135):
-    // «Tu asistente» es la conversación, y lo que quedó puesto vive al lado.
-    await page.goto('/ajustes/ia/detalle');
+    const pasos = page.getByRole('list', { name: 'Pasos de puesta en marcha' });
+    const pasoAsistente = pasos.getByRole('listitem').filter({ hasText: 'Crea tu asistente' });
+    await expect(pasoAsistente.getByText('Pendiente', { exact: true })).toBeVisible();
+    await pasoAsistente.getByRole('link', { name: 'Configurar manualmente' }).click();
     await expect(page.getByRole('textbox', { name: 'Descripción del negocio' })).toHaveValue('Barbería con reservas de hora en Ñuñoa.');
+    const objetivo = page.getByRole('button', { name: /^Agendar/ });
+    await objetivo.click();
+    await expect(page.getByLabel('Cómo lo llamas en tu negocio')).toBeFocused();
+    await page.getByRole('button', { name: 'Cambiar objetivo' }).click();
+    await objetivo.click();
+    const nombre = 'Agenda de la barbería';
+    await page.getByLabel('Nombre del asistente').fill(nombre);
+    await page.getByLabel('Cómo lo llamas en tu negocio').fill('una hora de corte');
+    const guardado = page.waitForResponse((r) => new URL(r.url()).pathname === '/v1/agents' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Crear asistente', exact: true }).click();
+    const creado = await guardado;
+    expect(creado.ok()).toBe(true);
+    expect(await creado.json()).toMatchObject({ name: nombre, objetivo: 'agendar', defaultMode: 'assist', active: true });
+    await expect(page.getByText(nombre, { exact: true })).toBeVisible();
+
+    await page.goto('/');
+    await expect(pasos.getByText(`Asistente «${nombre}»`, { exact: true })).toBeVisible();
+    await expect(pasoAsistente.getByText('Listo', { exact: true })).toBeVisible();
+    const pasoWhatsApp = pasos.getByRole('listitem').filter({ hasText: 'Conecta tu WhatsApp' });
+    await expect(pasoWhatsApp.getByRole('link', { name: 'Hacerlo ahora' })).toBeVisible();
+
+    // La frontera con Meta se simula con una cuenta activa de prueba.
+    // El mensaje entra por el mismo contrato que usa el consumidor local.
+    const tenant = tenants[0].tenantId as string;
+    const pool = createPool(process.env.DATABASE_URL ?? 'postgres://iaxti:iaxti@127.0.0.1:5432/iaxti');
+    const mensaje = 'Hola, quiero agendar un corte de pelo.';
+    try {
+      await withTenant(pool, tenant, async (client) => {
+        await client.query(
+          "INSERT INTO channel_accounts (tenant_id, kind, name, state) VALUES ($1, 'whatsapp', 'Número de prueba', 'active')",
+          [tenant],
+        );
+        await receiveInbound(client, { tenantId: tenant, phone: '+56970000001', channel: 'simulador', body: mensaje });
+      });
+    } finally {
+      await pool.end();
+    }
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Tu negocio está en marcha' })).toBeVisible();
+    await expect(pasos.getByRole('listitem').filter({ hasText: 'Recibe tu primer mensaje' }).getByText('Listo', { exact: true })).toBeVisible();
+    await page.goto('/bandeja');
+    await page.getByRole('region', { name: 'Conversaciones' }).getByRole('button', { name: /70000001/ }).click();
+    const chat = page.getByRole('region', { name: 'Conversación', exact: true });
+    await expect(chat.getByText(mensaje, { exact: true })).toBeVisible();
+    const respuesta = 'Hola. Tenemos horas disponibles para esta semana.';
+    await chat.getByRole('textbox', { name: 'Mensaje', exact: true }).fill(respuesta);
+    await chat.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await expect(chat.getByText(respuesta, { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(errors).toEqual([]);
   });
 }

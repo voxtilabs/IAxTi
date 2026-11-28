@@ -1,6 +1,7 @@
 'use client';
 
 import { AvisoResultado } from '@iaxti/ui/react';
+import { UsoDeIa } from './uso-de-ia';
 
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -8,7 +9,6 @@ import {
   Badge,
   Button,
   Input,
-  MarcaJelly,
   ModeToggle,
   RequireSession,
   Select,
@@ -1123,6 +1123,8 @@ interface FilaIADto {
   clave: string;
   ejecuciones: number;
   fallidas: number;
+  tokensIn: number;
+  tokensOut: number;
   costUsd: number;
   costClp: number;
   latenciaP50: number | null;
@@ -1959,7 +1961,7 @@ function CentroIA() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-line bg-rest text-left">
-                {['Clave', 'Ejecuciones', 'Éxito', 'p50', 'p95', 'Costo'].map((h) => (
+                {['Clave', 'Ejecuciones', 'Éxito', 'Tokens entrada', 'Tokens salida', 'p50', 'p95', 'Costo'].map((h) => (
                   <th key={h} className="rotulo px-3 py-2 font-normal">{h}</th>
                 ))}
               </tr>
@@ -1973,6 +1975,8 @@ function CentroIA() {
                     {f.fallidas > 0 && <span className="text-bad-text"> · {f.fallidas} fallidas</span>}
                   </td>
                   <td className="dato px-3 py-2 text-xs text-body">{f.exitoPct}%</td>
+                  <td className="dato px-3 py-2 text-xs text-body">{f.tokensIn.toLocaleString('es-CL')}</td>
+                  <td className="dato px-3 py-2 text-xs text-body">{f.tokensOut.toLocaleString('es-CL')}</td>
                   <td className="dato px-3 py-2 text-xs text-muted">{f.latenciaP50 ?? '—'} ms</td>
                   <td className="dato px-3 py-2 text-xs text-muted">{f.latenciaP95 ?? '—'} ms</td>
                   <td className="dato px-3 py-2 text-xs text-ink">{clp(f.costClp)}</td>
@@ -2095,32 +2099,42 @@ export function AdminShell({ config, marcaSvg }: { config: PublicConfig; marcaSv
             </div>
           </header>
           <main className="pulso-content mx-auto max-w-contenido">
-            <header className="pulso-hero mb-8">
-              <div>
-                <span className="pulso-eyebrow">IAxTi · Administración</span>
-                <h1>Tu plataforma, en perspectiva.</h1>
-                <p className="mt-3 max-w-prose text-sm text-body">Negocios, planes y consumo. El contexto para acompañar a cada equipo.</p>
-              </div>
-              <MarcaJelly />
-            </header>
-            <h2 className="mb-4 text-xl font-bold text-ink">Tenants</h2>
-            <TablaTenants />
-            <TablaPlanes />
-            <TablaModulos />
-            <TablaConsumoApi />
-            <AuditGlobal />
-            {/* El Agente General va ANTES del centro de IA: es la pieza más
-                crítica, y su interruptor es lo primero que alguien busca
-                cuando algo va mal (#496). */}
-            <AgenteGeneralPanel />
-            <DefectoDeIA />
-            <CentroIA />
-            <PromptsVivos />
-            <ColaDeBorrado />
-            <SeguridadYSalud />
+            <SeccionesDePlataforma />
           </main>
         </div>
       </RequireSession>
     </SessionProvider>
+  );
+}
+
+const SECCIONES = [
+  { id: 'resumen', titulo: 'Resumen' },
+  { id: 'negocios', titulo: 'Negocios' },
+  { id: 'ia', titulo: 'Centro de IA' },
+  { id: 'operacion', titulo: 'Operación' },
+] as const;
+
+function SeccionesDePlataforma() {
+  const [vista, setVista] = useState<(typeof SECCIONES)[number]['id']>('resumen');
+  return (
+    <div className="min-w-0 space-y-5">
+      <h1 className="text-3xl font-semibold text-ink">Panel de plataforma</h1>
+      <nav aria-label="Secciones de SuperAdmin" className="grid grid-cols-2 gap-1.5 rounded-tarjeta border border-line bg-raised p-1.5 sm:flex">
+        {SECCIONES.map(({ id, titulo }) => (
+          <Button key={id} variant={vista === id ? 'soft' : 'fantasma'} aria-pressed={vista === id} onClick={() => setVista(id)}>
+            {titulo}
+          </Button>
+        ))}
+      </nav>
+      {vista === 'resumen' && <UsoDeIa />}
+      {vista === 'negocios' && <>
+        <h2 className="text-xl font-semibold text-ink">Negocios</h2>
+        <TablaTenants />
+        <TablaPlanes />
+        <TablaConsumoApi />
+      </>}
+      {vista === 'ia' && <><AgenteGeneralPanel /><CentroIA /><DefectoDeIA /><PromptsVivos /></>}
+      {vista === 'operacion' && <><SeguridadYSalud /><TablaModulos /><AuditGlobal /><ColaDeBorrado /></>}
+    </div>
   );
 }
