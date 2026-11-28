@@ -61,7 +61,9 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
       <form onSubmit={entrarConCodigo} className="flex flex-col gap-4">
         <p id="acceso-codigo-ayuda" className="break-words text-sm text-body">
           Código enviado a <strong>{email}</strong>.{' '}
-          {recibeLosRedirects ? 'Puedes usar el código o abrir el enlace del correo.' : 'Usa el código de 6 dígitos para entrar al panel.'}
+          {recibeLosRedirects
+            ? 'Escribe el código de 6 dígitos del correo o abre el enlace desde este mismo dispositivo.'
+            : 'Escribe el código de 6 dígitos del correo. Acá se entra con el código, no con el enlace.'}
         </p>
         <label className="flex flex-col gap-1 text-sm font-medium text-ink">
           Código
