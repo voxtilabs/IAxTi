@@ -11,6 +11,7 @@ import '@iaxti/ui/shadcn-puente.css';
 import '@iaxti/ui/pulso-base.css';
 import './globals.css';
 import '@iaxti/ui/pulso-vivo.css';
+import '@iaxti/ui/pulso-turno.css';
 
 export const metadata = {
   title: 'IAxTi',

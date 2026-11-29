@@ -23,7 +23,7 @@ export function AgenteGeneral({ enBarra = false }: { enBarra?: boolean } = {}) {
     <Dialog open={abierto} onOpenChange={setAbierto}>
       <Button
         variant="fantasma"
-        className={enBarra ? 'pulso-fila-de-barra' : undefined}
+        className={enBarra ? 'pulso-fila-de-barra' : 'w-11 px-0 sm:w-auto sm:px-6'}
         onClick={() => setAbierto(true)}
         aria-keyshortcuts="Control+i Meta+i"
         aria-label="Pedirle algo a IAxTi"

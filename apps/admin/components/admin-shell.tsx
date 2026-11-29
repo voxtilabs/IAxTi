@@ -2086,19 +2086,19 @@ export function AdminShell({ config, marcaSvg }: { config: PublicConfig; marcaSv
   return (
     <SessionProvider config={config}>
       <RequireSession>
-        <div className="pulso-admin min-h-screen">
-          <header className="border-b border-line bg-raised">
-            <div className="mx-auto flex max-w-contenido flex-wrap items-center gap-4 px-4 py-3">
+        <div className="pulso-admin turno-admin min-h-screen">
+          <header className="turno-admin-barra">
+            <div className="turno-admin-firma">
               <a href="/" className="marca" aria-label="VoxTi Labs, panel de IAxTi"
                  dangerouslySetInnerHTML={{ __html: firma }} />
-              <span className="rotulo">SuperAdmin</span>
+              <span className="turno-admin-rol">SuperAdmin</span>
               <div className="ml-auto flex flex-wrap items-center gap-3">
                 <ModeToggle />
                 <CerrarSesion />
               </div>
             </div>
           </header>
-          <main className="pulso-content mx-auto max-w-contenido">
+          <main className="turno-admin-main">
             <SeccionesDePlataforma />
           </main>
         </div>
@@ -2117,11 +2117,11 @@ const SECCIONES = [
 function SeccionesDePlataforma() {
   const [vista, setVista] = useState<(typeof SECCIONES)[number]['id']>('resumen');
   return (
-    <div className="min-w-0 space-y-5">
-      <h1 className="text-3xl font-semibold text-ink">Panel de plataforma</h1>
-      <nav aria-label="Secciones de SuperAdmin" className="grid grid-cols-2 gap-1.5 rounded-tarjeta border border-line bg-raised p-1.5 sm:flex">
+    <div className="turno-admin-pagina">
+      <h1>Panel de plataforma</h1>
+      <nav aria-label="Secciones de SuperAdmin" className="turno-admin-nav">
         {SECCIONES.map(({ id, titulo }) => (
-          <Button key={id} variant={vista === id ? 'soft' : 'fantasma'} aria-pressed={vista === id} onClick={() => setVista(id)}>
+          <Button key={id} variant="fantasma" aria-pressed={vista === id} onClick={() => setVista(id)}>
             {titulo}
           </Button>
         ))}

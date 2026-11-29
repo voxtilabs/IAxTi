@@ -785,7 +785,7 @@ function ContenidoShell({ nav: navDelServidor, sinMargen, altoCompleto, children
                   cambiar de negocio era un paso escondido. En escritorio no se
                   duplica: ahí el de la barra está siempre visible. */}
               <div className="min-w-0 flex-1 sm:hidden">
-                <TenantSwitcher />
+                <TenantSwitcher compacto />
               </div>
               <div className="ml-auto flex items-center gap-3">
                 {/* IAxTi va en la barra de TODA la app y no en una pantalla

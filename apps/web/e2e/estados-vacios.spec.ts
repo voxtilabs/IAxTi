@@ -153,12 +153,14 @@ test('cambiar de negocio descarta el progreso del anterior', async ({ page }) =>
   ] } }));
   await page.route('**/v1/onboarding', (r) => r.fulfill({ json: r.request().headers()['x-tenant-id'] === segundo ? { ...progreso, siguiente: 'whatsapp_connected', pasos: progreso.pasos.map((p) => ({ ...p, hecho: p.id === 'configured' })) } : progreso }));
   await page.goto('/');
-  await expect(page.getByText('Lo siguiente: crea tu asistente.')).toBeVisible();
+  const siguiente = page.getByRole('list', { name: 'Pasos de puesta en marcha' }).getByRole('listitem').filter({
+    has: page.getByRole('link', { name: 'Hacerlo ahora', exact: true }),
+  });
+  await expect(siguiente.getByRole('heading')).toHaveText('Crea tu asistente');
   await page.getByRole('button', { name: 'Mostrar u ocultar el menú' }).click();
   await elegirPorValor(page, { nombre: 'Negocio' }, segundo);
   await page.keyboard.press('Escape');
-  await expect(page.getByText('Lo siguiente: conecta tu WhatsApp.')).toBeVisible();
-  await expect(page.getByText('Lo siguiente: crea tu asistente.')).toHaveCount(0);
+  await expect(siguiente.getByRole('heading')).toHaveText('Conecta tu WhatsApp');
 });
 
 for (const modo of ['dia', 'noche']) {

@@ -29,61 +29,88 @@ const catalogo = defineCatalog(schema, {
 });
 
 const TableroDeConsumo = createRenderer(catalogo, {
-  Tablero: ({ children }) => <div className="grid min-w-0 gap-4">{children}</div>,
-  Indicadores: ({ children }) => <dl className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">{children}</dl>,
+  Tablero: ({ children }) => <div className="turno-tablero">{children}</div>,
+  Indicadores: ({ children }) => <dl className="turno-balance" aria-label="Balance del período">{children}</dl>,
   Indicador: ({ element: { props } }) => (
-    <div className="min-w-0 rounded-tarjeta border border-line bg-raised p-3 sm:p-5">
-      <dt className="text-sm text-muted">{props.titulo}</dt>
-      <dd className="mt-1 break-words font-mono text-lg font-semibold tabular-nums text-ink sm:text-2xl">{props.valor}</dd>
-      <dd className="mt-1 text-xs text-muted">{props.detalle}</dd>
+    <div>
+      <dt>{props.titulo}</dt>
+      <dd className="turno-numero">{props.valor}</dd>
+      <dd className="turno-detalle">{props.detalle}</dd>
     </div>
   ),
-  Consumo: ({ element: { props: { dias } } }) => {
-    const maximo = Math.max(1, ...dias.map((d) => d.tokensIn + d.tokensOut));
-    const primera = dias[0]?.clave;
-    const ultima = dias.at(-1)?.clave;
-    const textoFecha = (clave: string) => fecha.format(new Date(clave + 'T00:00:00Z'));
-    return (
-      <section aria-labelledby="consumo-ia" className="min-w-0 rounded-tarjeta border border-line bg-raised p-4 sm:p-5">
-        <h2 id="consumo-ia" className="text-lg font-semibold text-ink">Tokens por día</h2>
-        <p className="text-sm text-muted">Entrada y salida · UTC</p>
-        <div aria-hidden="true" className="mt-4 flex items-center gap-4 text-xs text-muted">
-          <span className="flex items-center gap-2"><i className="size-2 bg-action" /> Entrada</span>
-          <span className="flex items-center gap-2"><i className="size-2 bg-line-strong" /> Salida</span>
-        </div>
-        <div aria-hidden="true" className="mt-3 flex items-stretch gap-2">
-          <div className="flex w-11 shrink-0 flex-col justify-between text-right font-mono text-xs text-muted">
-            <span>{compacto.format(maximo)}</span>
-            <span>{compacto.format(maximo / 2)}</span>
-            <span>0</span>
-          </div>
-          <div className="flex h-36 min-w-0 flex-1 items-end gap-px border-b border-line sm:gap-1">
-            {dias.map((d) => (
-              <div key={d.clave} className="flex h-full min-w-0 flex-1 flex-col-reverse" title={`${textoFecha(d.clave)}: ${entero.format(d.tokensIn + d.tokensOut)} tokens`}>
-                <span className="bg-action" style={{ height: `${100 * d.tokensIn / maximo}%` }} />
-                <span className="bg-line-strong" style={{ height: `${100 * d.tokensOut / maximo}%` }} />
-              </div>
-            ))}
-          </div>
-        </div>
-        {primera && ultima && <div aria-hidden="true" className="dato mt-2 flex pl-[3.25rem] justify-between text-xs text-muted"><span>{textoFecha(primera)}</span><span>{textoFecha(ultima)}</span></div>}
-        <details className="mt-4 border-t border-line pt-3">
-          <summary className="cursor-pointer py-2 text-sm text-ink">Ver datos por día</summary>
-          <table className="w-full text-right text-sm">
-            <caption className="sr-only">Consumo de tokens por día, UTC</caption>
-            <thead><tr className="text-muted"><th scope="col" className="text-left">Día</th><th scope="col">Entrada</th><th scope="col">Salida</th></tr></thead>
-            <tbody>{dias.map((d) => (
-              <tr key={d.clave} className="dato border-t border-line">
-                <th scope="row" className="py-1.5 text-left font-normal"><time dateTime={d.clave}>{textoFecha(d.clave)}</time></th>
-                <td>{entero.format(d.tokensIn)}</td><td>{entero.format(d.tokensOut)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </details>
-      </section>
-    );
-  },
+  Consumo: ({ element: { props: { dias } } }) => <SerieDeTokens dias={dias} />,
 });
+
+type ConsumoDiario = z.infer<typeof consumoDiario>;
+const anchoSerie = 1000;
+const altoSerie = 248;
+const textoFecha = (clave: string) => fecha.format(new Date(clave + 'T00:00:00Z'));
+
+function SerieDeTokens({ dias }: { dias: ConsumoDiario[] }) {
+  const [indice, setIndice] = useState(dias.length - 1);
+  const dia = dias[indice];
+  const maximo = Math.max(1, ...dias.flatMap(({ tokensIn, tokensOut }) => [tokensIn, tokensOut]));
+  const x = (i: number) => 4 + (anchoSerie - 8) * i / Math.max(1, dias.length - 1);
+  const y = (valor: number) => altoSerie - 4 - (altoSerie - 8) * valor / maximo;
+  const puntos = (tipo: 'tokensIn' | 'tokensOut') =>
+    dias.map((d, i) => `${x(i)},${y(d[tipo])}`).join(' ');
+  if (!dia) return null;
+
+  return (
+    <section aria-labelledby="consumo-ia" className="turno-serie">
+      <div className="turno-serie-cabecera">
+        <h2 id="consumo-ia">Tokens por día</h2>
+        <div aria-hidden="true" className="turno-leyenda">
+          <span data-serie="entrada">Entrada</span>
+          <span data-serie="salida">Salida</span>
+        </div>
+      </div>
+      <div className="turno-grafica" aria-hidden="true">
+        <div className="turno-eje turno-numero">
+          <span>{compacto.format(maximo)}</span>
+          <span>{compacto.format(maximo / 2)}</span>
+          <span>0</span>
+        </div>
+        <svg viewBox={`0 0 ${anchoSerie} ${altoSerie}`} preserveAspectRatio="none">
+          {[4, altoSerie / 2, altoSerie - 4].map((linea) => (
+            <line key={linea} x1="0" x2={anchoSerie} y1={linea} y2={linea} className="turno-guia" vectorEffect="non-scaling-stroke" />
+          ))}
+          <line x1={x(indice)} x2={x(indice)} y1="4" y2={altoSerie - 4} className="turno-guia-dia" vectorEffect="non-scaling-stroke" />
+          <polyline points={puntos('tokensOut')} className="turno-linea-salida" vectorEffect="non-scaling-stroke" />
+          <polyline points={puntos('tokensIn')} className="turno-linea-entrada" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <div className="turno-fechas turno-numero">
+          <span>{textoFecha(dias[0].clave)}</span><span>{textoFecha(dias[dias.length - 1].clave)} UTC</span>
+        </div>
+      </div>
+      <div className="turno-lector">
+        <label htmlFor="turno-dia">Día de consulta</label>
+        <input id="turno-dia" type="range" min={0} max={dias.length - 1} value={indice}
+          onChange={(evento) => setIndice(Number(evento.target.value))}
+          aria-valuetext={`${textoFecha(dia.clave)} UTC`}
+        />
+        <output htmlFor="turno-dia">
+          <time dateTime={dia.clave}>{textoFecha(dia.clave)}</time>
+          <span><b className="turno-numero">{entero.format(dia.tokensIn)}</b> entrada</span>
+          <span><b className="turno-numero">{entero.format(dia.tokensOut)}</b> salida</span>
+        </output>
+      </div>
+      <details className="turno-datos">
+        <summary>Ver datos por día</summary>
+        <table className="w-full text-right text-sm">
+          <caption className="sr-only">Consumo de tokens por día, UTC</caption>
+          <thead><tr className="text-muted"><th scope="col" className="text-left">Día</th><th scope="col">Entrada</th><th scope="col">Salida</th></tr></thead>
+          <tbody>{dias.map((d) => (
+            <tr key={d.clave} className="turno-numero border-t border-line">
+              <th scope="row" className="py-1.5 text-left font-normal"><time dateTime={d.clave}>{textoFecha(d.clave)}</time></th>
+              <td>{entero.format(d.tokensIn)}</td><td>{entero.format(d.tokensOut)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </details>
+    </section>
+  );
+}
 
 type Fila = z.infer<typeof respuesta>['filas'][number];
 type Lectura = { ventana: number; filas: Fila[]; hasta: string };
@@ -106,8 +133,9 @@ function prepararTablero({ filas, hasta, ventana }: Lectura) {
   return {
     root: 'tablero',
     elements: {
-      tablero: { type: 'Tablero', props: {}, children: ['indicadores', 'consumo'] },
-      indicadores: { type: 'Indicadores', props: {}, children: ['entrada', 'salida', 'costo', 'ejecuciones'] },
+      tablero: { type: 'Tablero', props: {}, children: ['consumo', 'indicadores'] },
+      indicadores: { type: 'Indicadores', props: {}, children: ['total', 'entrada', 'salida', 'costo', 'ejecuciones'] },
+      total: { type: 'Indicador', props: { titulo: 'Tokens del período', valor: entero.format(totales.entrada + totales.salida), detalle: 'Entrada más salida' } },
       entrada: { type: 'Indicador', props: { titulo: 'Tokens de entrada', valor: entero.format(totales.entrada), detalle: 'Enviados a los modelos' } },
       salida: { type: 'Indicador', props: { titulo: 'Tokens de salida', valor: entero.format(totales.salida), detalle: 'Generados por los modelos' } },
       costo: { type: 'Indicador', props: { titulo: 'Costo de IA', valor: usd.format(totales.costo), detalle: 'USD registrados' } },
@@ -149,10 +177,10 @@ export function UsoDeIa() {
   }, [config.apiUrl, intento, token, ventana]);
 
   return (
-    <section aria-labelledby="uso-ia" className="min-w-0 space-y-4" aria-busy={!actual}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby="uso-ia" className="turno-consumo" aria-busy={!actual}>
+      <div className="turno-consumo-cabecera">
         <div>
-          <h2 id="uso-ia" className="text-xl font-semibold text-ink">Uso de inteligencia artificial</h2>
+          <h2 id="uso-ia">Uso de inteligencia artificial</h2>
           <p className="text-sm text-muted">Consumo registrado en toda la plataforma.</p>
         </div>
         <div role="group" aria-label="Período" className="flex flex-wrap gap-1.5">

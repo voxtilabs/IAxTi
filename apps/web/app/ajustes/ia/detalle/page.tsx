@@ -42,7 +42,9 @@ export default async function PaginaDetalleDelAsistente() {
       <PorQueLaIaNoTrabaja />
       <AjustesDeIa />
       <Configurador />
-      <Asistente />
+      <div id="crear-asistente" className="scroll-mt-4">
+        <Asistente />
+      </div>
       {/* Debajo del asistente: primero quién es y qué objetivo tiene,
           después qué puede hacer (#1285). */}
       <QuePuedeHacer />
