@@ -169,11 +169,11 @@ export function Asistente() {
       )}
 
       {agentes.length > 0 && (
-        <ul className="flex flex-col gap-2">
+        <ul className="turno-agentes">
           {agentes.map((a) => (
             <li
               key={a.id}
-              className="flex flex-wrap items-center justify-between gap-3 pulso-panel rounded-tarjeta border border-line bg-raised p-4"
+              className="turno-agente"
             >
               <div className="flex flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-2">
@@ -202,27 +202,20 @@ export function Asistente() {
       )}
 
       {mostrarFormulario && (
-        /* El mismo ancho y relleno que las `Seccion` de esta pantalla (#1125):
-           era el único bloque a ancho completo entre otros de 680, y `p-5`
-           entre otros de `p-6`. Se escriben las clases en vez de usar la
-           primitiva porque esto es un `<form>` y `Seccion` es un `<section>`:
-           envolverlo agregaría un marco dentro de otro marco. */
-        <Formulario onSubmit={crear} className="flex w-full max-w-seccion flex-col gap-5 pulso-panel rounded-tarjeta border border-line bg-raised p-4 sm:p-6">
-          <div>
-            <h3 className="text-sm font-semibold text-ink">¿Qué tiene que lograr?</h3>
-          </div>
+        <Formulario onSubmit={crear} className="turno-objetivos w-full max-w-seccion">
+          <h3 className="turno-objetivos-titulo">¿Qué tiene que lograr?</h3>
 
           {elegido && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="turno-objetivo-elegido">
               <span className="font-medium text-ink">{elegido.titulo}</span>
               <Button type="button" variant="fantasma" onClick={() => setElegido(null)}>Cambiar objetivo</Button>
             </div>
           )}
           {!elegido && porDestinatario.map((grupo) => (
-            <div key={grupo.clave} className="flex flex-col gap-2">
+            <div key={grupo.clave} className="turno-destinatario">
               <div>
                 <h4 className="text-sm font-semibold text-ink">{grupo.titulo}</h4>
-                <p className="text-xs text-muted">{grupo.ayuda}</p>
+                {grupo.ayuda && <p className="text-xs text-muted">{grupo.ayuda}</p>}
               </div>
             {grupo.items.map((o) => {
               // Dos asistentes con el mismo objetivo no se contradicen, pero
@@ -235,13 +228,7 @@ export function Asistente() {
                   type="button"
                   disabled={!o.disponible || repetido}
                   onClick={() => elegir(o)}
-                  className={[
-                    'flex flex-col items-start gap-1 rounded-campo border p-4 text-left transition-colors',
-                    'border-line bg-bg',
-                    o.disponible && !repetido
-                      ? 'hover:border-line-strong'
-                      : 'cursor-not-allowed opacity-60',
-                  ].join(' ')}
+                  className="turno-objetivo"
                 >
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-ink">{o.titulo}</span>

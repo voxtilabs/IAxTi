@@ -37,6 +37,7 @@
       "default": "./dist/react/index.js"
     },
     "./pulso-vivo.css": "./pulso-vivo.css",
+    "./pulso-turno.css": "./pulso-turno.css",
     "./react/grafico": {
       "types": "./dist/react/grafico-series.d.ts",
       "default": "./dist/react/grafico-series.js"

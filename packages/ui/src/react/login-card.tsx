@@ -193,11 +193,11 @@ export function LoginCard({
             <span className="marca" aria-label={titulo ? 'VoxTi Labs' : 'IAxTi'} dangerouslySetInnerHTML={{ __html: marcaCabecera }} />
             <ModeToggle />
           </header>
+          <aside className="pulso-access-story" data-kind="brand" aria-hidden="true">
+            <MarcaJelly />
+            <p>{titulo ? 'Administra la operación de IAxTi.' : 'Atiende a tus clientes en un solo lugar.'}</p>
+          </aside>
           <main className="pulso-access-main">
-            <section className="pulso-access-story" aria-hidden="true">
-              <MarcaJelly />
-              <p>{titulo ? 'Administra la operación de IAxTi.' : 'Atiende a tus clientes en un solo lugar.'}</p>
-            </section>
             <section aria-labelledby="acceso-titulo" className="pulso-access-card">
               <h1 id="acceso-titulo">{titulo ?? 'Entra a IAxTi'}</h1>
               <p className="mt-2 text-sm text-body">

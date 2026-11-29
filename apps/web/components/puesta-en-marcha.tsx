@@ -127,33 +127,40 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
     );
   }
 
-  const siguiente = estado.pasos.find((p) => p.id === estado.siguiente) ?? null;
-  const faltan = estado.pasos.filter((p) => !p.hecho && !p.bloqueado && !p.opcional).length;
+  const obligatorios = estado.pasos.filter((p) => !p.opcional && !p.bloqueado);
+  const realizados = obligatorios.filter((p) => p.hecho).length;
+  const faltan = obligatorios.length - realizados;
+  const siguiente = estado.completo ? null : estado.pasos.find((p) => p.id === estado.siguiente);
+  const pasos = siguiente
+    ? [siguiente, ...estado.pasos.filter((p) => p.id !== siguiente.id)]
+    : estado.pasos;
 
   return (
-    <section aria-label="Puesta en marcha de tu negocio" className="flex flex-col gap-6">
-      <header className="pulso-hero">
-        <div>
-      <EncabezadoDePagina
-        titulo={estado.completo ? 'Tu negocio está en marcha' : 'Pon tu negocio en marcha'}
-        apoyo={
-          estado.completo
-            ? 'Ya está todo lo necesario. Desde acá se atiende: las conversaciones llegan a la bandeja.'
-            : faltan === 1
-              ? 'Te falta un paso para empezar a atender.'
-              : `Te faltan ${faltan} pasos para empezar a atender.`
-        }
-        className="mb-0"
-      />
-        </div>
-        <MarcaJelly className="hidden sm:block" />
-      </header>
+    <section aria-label="Puesta en marcha de tu negocio" className="turno-arranque">
+      <div className="turno-arranque-cabecera">
+        <EncabezadoDePagina
+          titulo={estado.completo ? 'Tu negocio está en marcha' : 'Pon tu negocio en marcha'}
+          apoyo={
+            estado.completo
+              ? 'Las conversaciones de tus clientes llegan a la bandeja.'
+              : faltan === 1
+                ? 'Te falta un paso para empezar a atender.'
+                : `Te faltan ${faltan} pasos para empezar a atender.`
+          }
+          accion={estado.completo
+            ? <Link href="/bandeja" className="inline-flex min-h-11 items-center rounded-boton bg-action px-4 text-sm font-medium text-action-contrast hover:bg-action-hover">Ir a la bandeja</Link>
+            : undefined}
+          className="mb-0"
+        />
+        {!estado.completo && (
+          <div className="turno-avance">
+            <p id="turno-avance-etiqueta"><strong className="turno-numero">{realizados}/{obligatorios.length}</strong> pasos obligatorios completados</p>
+            <progress aria-labelledby="turno-avance-etiqueta" max={Math.max(1, obligatorios.length)} value={realizados} />
+          </div>
+        )}
+      </div>
 
-      {/* En marcha: lo primero que se ve es cómo va el negocio HOY, no el
-          checklist de lo que ya hizo (#517). La lista se queda abajo, porque
-          un negocio que conecta un segundo canal quiere volver a mirarla. */}
       {estado.completo && <WidgetsDelInicio widgets={widgets} />}
-      <OnboardingCostos tenant={tenant} />
 
       {estado.desfase.length > 0 && (
         <div
@@ -162,99 +169,53 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
         >
           <span className="font-medium">Esto figura hecho y hoy no está</span>
           <ul className="flex flex-col gap-1">
-            {estado.desfase.map((d) => (
-              <li key={d}>{d}</li>
-            ))}
+            {estado.desfase.map((d) => <li key={d}>{d}</li>)}
           </ul>
         </div>
       )}
 
-      {!estado.completo && <progress aria-label="Pasos obligatorios completados" className="h-2 w-full appearance-none overflow-hidden rounded-boton border-0 bg-rest [&::-webkit-progress-bar]:bg-rest [&::-webkit-progress-value]:bg-action [&::-moz-progress-bar]:bg-action"
-        max={Math.max(1, estado.pasos.filter((p) => !p.opcional && !p.bloqueado).length)}
-        value={estado.pasos.filter((p) => !p.opcional && !p.bloqueado && p.hecho).length} />}
-
-      <ol aria-label="Pasos de puesta en marcha" className="pulso-step-list">
-        {estado.pasos.map((p, indice) => {
-          const etiqueta = etiquetaDe(p);
-          const esSiguiente = p.id === estado.siguiente;
-          return (
-            <li
-              key={p.id}
-              data-next={esSiguiente}
-              className="pulso-step flex flex-wrap items-start justify-between gap-4 pulso-panel rounded-tarjeta border border-line bg-raised"
-            >
-              <div className="pulso-step-heading">
-              <span className="pulso-step-number hidden sm:grid" aria-hidden="true">{String(indice + 1).padStart(2, '0')}</span>
-              <div className="flex flex-col gap-1">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-ink">{p.titulo}</span>
-                  <Badge role={etiqueta.rol}>{etiqueta.texto}</Badge>
-                </span>
-                <span className="max-w-prose text-sm text-body">
-                  {p.bloqueado
-                    ? 'Este paso no aplica por ahora: el módulo que lo resuelve está apagado.'
-                    : p.ayuda}
-                </span>
-                {p.detalle && <span className="text-xs text-muted">{p.detalle}</span>}
-                {p.hecho && p.fuente === 'historial' && p.id !== 'registered' && (
-                  // No es lo mismo "lo comprobamos" que "quedó anotado". El
-                  // paso de la cuenta NO la lleva (#1400): es el único que no
-                  // tiene verificador por diseño —nadie va a re-comprobar que
-                  // la dueña se registró, acaba de hacerlo— y leer «no lo
-                  // comprobamos ahora» en el primer paso del primer día
-                  // sonaba a que el registro estaba en duda.
-                  <span className="text-xs text-muted">Quedó anotado; no lo comprobamos ahora.</span>
-                )}
-              </div>
-              </div>
-              {p.id === 'whatsapp_connected' && !p.hecho && !p.bloqueado && (
-                // El botón de invitación era el alta de Zavu y se fue con
-                // Zavu (#1339). Desde #1393 el número se conecta en la app: Canales pide el
-                // enlace de Meta y, al volver, se elige el número. El paso
-                // lleva ahí y se marca solo cuando el canal queda activo.
-                <p className="max-w-prose text-xs text-muted">
-                  Te llevamos a Meta para autorizarlo; tu número sigue en tu teléfono. Este paso se
-                  marca solo al conectar.
-                </p>
-              )}
-              {p.ruta && !p.hecho && !p.bloqueado && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    href={p.ruta}
-                    className={`inline-flex min-h-11 items-center rounded-boton px-4 text-sm font-medium ${esSiguiente ? 'bg-action text-action-contrast hover:bg-action-hover' : 'text-body hover:bg-rest'}`}
-                  >
-                    {esSiguiente ? 'Hacerlo ahora' : 'Ir'}
-                  </Link>
-                  {p.id === 'configured' && (
-                    <Link href="/ajustes/ia/detalle" className="inline-flex min-h-11 items-center rounded-boton px-3 text-sm text-action-text hover:bg-rest">
-                      Configurar manualmente
-                    </Link>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
+      <ol aria-label="Pasos de puesta en marcha" className="turno-tareas">
+        {pasos.map((paso) => <PasoDeArranque key={paso.id} paso={paso} siguiente={paso.id === siguiente?.id} />)}
       </ol>
 
-      {estado.completo && (
-        <div className="pulso-panel rounded-tarjeta border border-line bg-raised p-5">
-          <p className="text-sm text-body">
-            Lo que sigue ya no es puesta en marcha: es atender. Los mensajes de tus clientes llegan a
-            la bandeja.
+      <OnboardingCostos tenant={tenant} />
+    </section>
+  );
+}
+
+function PasoDeArranque({ paso: p, siguiente }: { paso: PasoDto; siguiente: boolean }) {
+  const etiqueta = etiquetaDe(p);
+  return (
+    <li className="turno-tarea" data-next={siguiente}>
+      <h2>{p.titulo}</h2>
+      <div className="turno-tarea-estado"><Badge role={etiqueta.rol}>{etiqueta.texto}</Badge></div>
+      <div className="turno-tarea-texto">
+        <p>{p.bloqueado ? 'El módulo que resuelve este paso está apagado.' : p.ayuda}</p>
+        {p.detalle && <p className="turno-tarea-nota">{p.detalle}</p>}
+        {p.hecho && p.fuente === 'historial' && p.id !== 'registered' && (
+          <p className="turno-tarea-nota">Quedó anotado; no lo comprobamos ahora.</p>
+        )}
+        {p.id === 'whatsapp_connected' && !p.hecho && !p.bloqueado && (
+          <p className="turno-tarea-nota">
+            Te llevamos a Meta para autorizarlo; tu número sigue en tu teléfono. Este paso se marca solo al conectar.
           </p>
-          <Link href="/bandeja" className="mt-4 inline-block">
-            <Button variant="primario">Ir a la bandeja</Button>
+        )}
+      </div>
+      {p.ruta && !p.hecho && !p.bloqueado && (
+        <div className="turno-tarea-enlaces">
+          <Link
+            href={p.ruta}
+            className={`inline-flex min-h-11 items-center rounded-boton px-4 text-sm font-medium ${siguiente ? 'bg-action text-action-contrast hover:bg-action-hover' : 'text-action-text hover:bg-rest'}`}
+          >
+            {siguiente ? 'Hacerlo ahora' : 'Ir'}
           </Link>
+          {p.id === 'configured' && (
+            <Link href="/ajustes/ia/detalle#crear-asistente" className="inline-flex min-h-11 items-center rounded-boton px-3 text-sm text-action-text hover:bg-rest">
+              Configurar manualmente
+            </Link>
+          )}
         </div>
       )}
-
-      {!estado.completo && siguiente?.ruta && (
-        <p className="text-xs text-muted">
-          {/* Solo la primera letra (#1400): bajar el título entero dejaba «conecta tu whatsapp». */}
-          Lo siguiente: {siguiente.titulo.charAt(0).toLowerCase() + siguiente.titulo.slice(1)}.
-        </p>
-      )}
-    </section>
+    </li>
   );
 }

@@ -88,9 +88,10 @@ export function ProveedorDeNegocios({ children }: { children: ReactNode }) {
 }
 
 /** Selector de negocio: muestra lo que cargó `ProveedorDeNegocios` (SPEC §9). */
-export function TenantSwitcher() {
+export function TenantSwitcher({ compacto = false }: { compacto?: boolean }) {
   const memberships = useContext(Negocios);
   const selected = useSelectedTenant() ?? '';
+  const negocio = compacto ? memberships.find((m) => m.tenantId === selected) : undefined;
 
   if (memberships.length === 0) return null;
 
@@ -104,8 +105,8 @@ export function TenantSwitcher() {
         value={selected}
         onValueChange={(valor) => selectTenant(valor)}
       >
-        <SelectTrigger className="h-control w-full bg-field" aria-label="Negocio">
-          <SelectValue />
+        <SelectTrigger className={compacto ? 'h-control w-full gap-1 bg-field px-1.5 [&>svg]:size-3' : 'h-control w-full bg-field'} aria-label="Negocio">
+          <SelectValue>{negocio?.tenantName}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           {memberships.map((m) => (

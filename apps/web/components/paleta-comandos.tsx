@@ -61,7 +61,7 @@ export function PaletaComandos({ nav, enBarra = false }: { nav: Array<{ path: st
     <DialogTrigger asChild>{enBarra
       /* En la barra lateral (Mesón, #1346): una fila con su icono y la tecla. */
       ? <Button variant="fantasma" className="pulso-fila-de-barra" aria-label="Buscar o ir a" aria-keyshortcuts="Control+k Meta+k"><Search aria-hidden /><span className="pulso-fila-texto">Buscar</span><kbd className="pulso-tecla">Ctrl K</kbd></Button>
-      : <Button variant="fantasma" aria-label="Buscar o ir a" aria-keyshortcuts="Control+k Meta+k"><span className="sm:hidden">Buscar</span><span className="hidden sm:inline">Buscar o ir a</span></Button>}</DialogTrigger>
+      : <Button variant="fantasma" size="icono" aria-label="Buscar o ir a" aria-keyshortcuts="Control+k Meta+k"><Search aria-hidden /></Button>}</DialogTrigger>
     <DialogContent className="pulso-entrada">
       <DialogTitle>Buscar o ir a una pantalla</DialogTitle>
       <DialogDescription>Ctrl+K o ⌘K abre la paleta. Usa las flechas para elegir y Enter para abrir.</DialogDescription>
