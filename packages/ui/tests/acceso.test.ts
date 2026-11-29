@@ -2,70 +2,28 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/**
- * El acceso (#113).
- *
- * GoTrue fuerza `redirect_to` al `site_url` aunque la URL pedida esté en la
- * allowlist. La consecuencia no es un error: es que el operador que entra al
- * panel de plataforma por el enlace del correo aterriza en la app de CLIENTES
- * y se queda mirando una bandeja de conversaciones, preguntándose qué hizo
- * mal. No hizo nada mal.
- *
- * Mientras eso siga así, el panel se entra con el código de 6 dígitos, que no
- * pisa ningún redirect. Lo que estas pruebas sostienen es que la interfaz lo
- * DIGA — y no que se arregló, porque no se arregló: es una limitación del
- * proveedor y está afuera de este código.
- */
 const RAIZ = join(__dirname, '..', '..', '..');
 const TARJETA = readFileSync(join(__dirname, '..', 'src', 'react', 'login-card.tsx'), 'utf8');
 
-const login = (app: string) =>
-  readFileSync(join(RAIZ, 'apps', app, 'app', 'login', 'page.tsx'), 'utf8');
-
-describe('acceso al panel de plataforma (#113)', () => {
-  it('el panel dice que se entra con el código, no con el enlace', () => {
-    expect(login('admin')).toContain('recibeLosRedirects={false}');
+describe('acceso por código de correo', () => {
+  it.each(['web', 'admin'])('%s usa la misma tarjeta de acceso', (app) => {
+    const login = readFileSync(join(RAIZ, 'apps', app, 'app', 'login', 'page.tsx'), 'utf8');
+    expect(login).toContain('<LoginCard');
   });
 
-  it('la app de clientes no hereda esa restricción', () => {
-    // Vive en el `site_url`: ahí el enlace y Google funcionan, y quitarlos
-    // sería cobrarle a todos los negocios el problema del panel.
-    const web = login('web');
-    expect(web).not.toContain('recibeLosRedirects');
-  });
-
-  it('la tarjeta ofrece las dos instrucciones, no una sola para todos', () => {
-    // Un texto fijo es lo que había: decía "abre el enlace" también donde el
-    // enlace lleva a otra aplicación.
-    expect(TARJETA).toContain('o abre el enlace desde este mismo dispositivo');
-    expect(TARJETA).toContain('Acá se entra con el código, no con el enlace');
-  });
-
-  it('el código no se ofrece como algo que PUEDE venir', () => {
-    // Decía «escribe aquí el código de 6 dígitos SI VIENE en el correo»,
-    // porque la plantilla de Supabase Auth no mandaba `{{ .Token }}` — así que
-    // la pantalla pedía algo que el correo no traía. Ahora lo manda
-    // (docs/correos-de-auth), y en el panel de plataforma el código es el
-    // ÚNICO camino: dejarlo en duda mandaba a buscar algo que parecía
-    // opcional.
-    expect(TARJETA).not.toContain('si viene en el correo');
-    // Y en los dos dominios se nombra el código, no solo en uno.
-    const veces = [...TARJETA.matchAll(/código de 6 dígitos del correo/g)].length;
-    expect(veces, 'las dos instrucciones piden el código').toBe(2);
-  });
-
-  it('no se entra con Google: un solo camino, el correo y su código', () => {
-    // Decisión de Lino (26-11). Antes el botón dependía de
-    // `recibeLosRedirects` porque en el panel dejaba al operador en la app
-    // de clientes (#113); ahora no existe en ninguna de las dos.
-    expect(TARJETA).not.toContain('signInWithOAuth');
-    expect(TARJETA).not.toMatch(/>\s*Entrar con Google/);
-  });
-
-  it('el código de 6 dígitos entra por verifyOtp, que no depende de redirects', () => {
-    // Es el camino que sostiene todo lo demás: si alguien lo cambiara por un
-    // enlace, el panel se quedaría sin forma de entrar.
+  it('pide y verifica un código de seis dígitos con Supabase', () => {
+    expect(TARJETA).toContain('Escribe el código de 6 dígitos del correo');
+    expect(TARJETA).toContain('supabase.auth.signInWithOtp(');
     expect(TARJETA).toContain('supabase.auth.verifyOtp(');
     expect(TARJETA).toContain("type: 'email'");
+    expect(TARJETA).toContain('autoComplete="one-time-code"');
+    expect(TARJETA).not.toContain('signInWithOAuth');
+    expect(TARJETA).not.toContain('emailRedirectTo');
+  });
+
+  it.each(['magic-link.html', 'confirmar-correo.html'])('%s entrega solo el código', (nombre) => {
+    const plantilla = readFileSync(join(RAIZ, 'docs', 'correos-de-auth', nombre), 'utf8');
+    expect(plantilla).toContain('{{ .Token }}');
+    expect(plantilla).not.toMatch(/\.ConfirmationURL|\.TokenHash|<a\s/i);
   });
 });
