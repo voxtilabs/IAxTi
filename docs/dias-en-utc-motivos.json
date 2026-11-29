@@ -2,6 +2,12 @@
   "issue": 1076,
   "alcance": "Cada toISOString().slice(0, 10) del codigo de produccion, declarado como CLAVE (UTC deliberado) o MOSTRADO (tiene que salir de la zona del negocio). La guarda no prohibe el patron: obliga a decir cual de los dos es.",
   "entradas": {
+    "apps/admin/components/uso-de-ia.tsx": {
+      "veces": 2,
+      "tipo": "clave",
+      "motivo": "Las claves internas empatan el día agregado de la API con el eje y rellenan huecos. El gráfico y su tabla indican UTC y formatean la misma fecha de cada cubeta con Intl.",
+      "evidencia": "GET /v1/platform/ia?groupBy=dia; docs/evidencias/1422/README.md"
+    },
     "apps/api/src/agenda.controller.ts": {
       "veces": 1,
       "tipo": "ventana",

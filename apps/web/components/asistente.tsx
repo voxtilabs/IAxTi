@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Badge, Button, Formulario, Input, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, mensajeDeError } from '../lib/api';
@@ -49,6 +49,7 @@ export function Asistente() {
   const tenant = useSelectedTenant();
   const [agentes, setAgentes] = useState<AgenteDto[] | null>(null);
   const [objetivos, setObjetivos] = useState<ObjetivoDto[]>([]);
+  const campoObjetivo = useRef<HTMLInputElement>(null);
   const [elegido, setElegido] = useState<ObjetivoDto | null>(null);
   const [nombre, setNombre] = useState('');
   const [detalle, setDetalle] = useState('');
@@ -101,6 +102,10 @@ export function Asistente() {
     },
   ].filter((g) => g.items.length > 0);
 
+  useEffect(() => {
+    if (elegido) campoObjetivo.current?.focus();
+  }, [elegido]);
+
   function elegir(o: ObjetivoDto) {
     if (!o.disponible) return;
     setElegido(o);
@@ -124,6 +129,7 @@ export function Asistente() {
         }),
       });
       setElegido(null);
+      setAbriendoOtro(false);
       setNombre('');
       setDetalle('');
       setError(null);
@@ -201,19 +207,24 @@ export function Asistente() {
            entre otros de `p-6`. Se escriben las clases en vez de usar la
            primitiva porque esto es un `<form>` y `Seccion` es un `<section>`:
            envolverlo agregaría un marco dentro de otro marco. */
-        <Formulario onSubmit={crear} className="flex w-full max-w-seccion flex-col gap-5 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
+        <Formulario onSubmit={crear} className="flex w-full max-w-seccion flex-col gap-5 pulso-panel rounded-tarjeta border border-line bg-raised p-4 sm:p-6">
           <div>
             <h3 className="text-sm font-semibold text-ink">¿Qué tiene que lograr?</h3>
           </div>
 
-          {porDestinatario.map((grupo) => (
+          {elegido && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-ink">{elegido.titulo}</span>
+              <Button type="button" variant="fantasma" onClick={() => setElegido(null)}>Cambiar objetivo</Button>
+            </div>
+          )}
+          {!elegido && porDestinatario.map((grupo) => (
             <div key={grupo.clave} className="flex flex-col gap-2">
               <div>
                 <h4 className="text-sm font-semibold text-ink">{grupo.titulo}</h4>
                 <p className="text-xs text-muted">{grupo.ayuda}</p>
               </div>
             {grupo.items.map((o) => {
-              const puesto = elegido?.id === o.id;
               // Dos asistentes con el mismo objetivo no se contradicen, pero
               // tampoco suman: el segundo no se usaría nunca, porque el
               // producto toma el primero activo.
@@ -222,12 +233,11 @@ export function Asistente() {
                 <button
                   key={o.id}
                   type="button"
-                  aria-pressed={puesto}
                   disabled={!o.disponible || repetido}
                   onClick={() => elegir(o)}
                   className={[
                     'flex flex-col items-start gap-1 rounded-campo border p-4 text-left transition-colors',
-                    puesto ? 'border-action bg-action-soft' : 'border-line bg-bg',
+                    'border-line bg-bg',
                     o.disponible && !repetido
                       ? 'hover:border-line-strong'
                       : 'cursor-not-allowed opacity-60',
@@ -269,6 +279,7 @@ export function Asistente() {
               <label className="flex flex-col gap-1 text-sm font-medium text-ink">
                 {elegido.destinatario === 'dueño' ? 'De qué se trata' : 'Cómo lo llamas en tu negocio'}
                 <Input
+                  ref={campoObjetivo}
                   required
                   value={detalle}
                   onChange={(ev) => setDetalle(ev.target.value)}
