@@ -7,8 +7,9 @@ export const dynamic = 'force-dynamic';
 
 /**
  * «Tus asistentes» (#1429): quiénes trabajan en el negocio, cuál le contesta
- * hoy a los clientes y qué puede hacer cada uno. Es una pestaña de la sección
- * Asistente; «Tu asistente» sigue siendo la conversación con IAxTi (#1135).
+ * hoy a los clientes y qué puede hacer cada uno. Es su propia entrada en el
+ * menú, debajo de «Tu asistente» (la conversación con IAxTi, #1135), y NO una
+ * pestaña al lado: así se leían como la misma cosa.
  */
 export default async function PaginaTusAsistentes() {
   const nav = await navDesdeLaApi(internalApiUrl());

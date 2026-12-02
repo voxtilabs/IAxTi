@@ -25,7 +25,7 @@ events:
 tools: []
 nav:
   - { label: Tu asistente, path: /ajustes/ia, permission: agents.use, grupo: Asistente, seccion: Asistente }
-  - { label: Tus asistentes, path: /ajustes/asistentes, permission: agents.configure, grupo: Asistente, seccion: Asistente }
+  - { label: Tus asistentes, path: /ajustes/asistentes, permission: agents.configure, grupo: Asistente, seccion: Tus asistentes }
 widgets: []
 plan_min: base
 flag: module.agents

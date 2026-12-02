@@ -189,10 +189,14 @@ const POR_SECCION = new Set(['Asistente', 'Ajustes']);
  * El orden es de acá; la pertenencia la declara cada `module.yaml`. Una
  * sección que llegue sin estar en esta lista se dibuja igual, al final.
  */
-const ORDEN_SECCIONES = ['Asistente', 'Canales', 'Tu negocio', 'Integraciones', 'Cuenta'];
+const ORDEN_SECCIONES = ['Asistente', 'Tus asistentes', 'Canales', 'Tu negocio', 'Integraciones', 'Cuenta'];
 
 const ICONO_SECCION: Record<string, LucideIcon> = {
   Asistente: Bot,
+  // Su propia sección y no una pestaña de «Tu asistente» (#1429): como
+  // pestaña, «Tu asistente» y «Tus asistentes» quedaban lado a lado y se
+  // leían como lo mismo. Entrada aparte en el menú, sin pestañas.
+  'Tus asistentes': IdCard,
   Canales: Plug,
   'Tu negocio': SlidersHorizontal,
   Integraciones: Webhook,
