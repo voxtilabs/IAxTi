@@ -95,6 +95,7 @@ agente/conversaciones.tsx#hilos
 api-keys.tsx#keys
 api-keys.tsx#scopes
 asistente.tsx#agentes
+asistentes/archivados.tsx#lista
 bandeja/chat.tsx#herramientas
 bandeja/reasignaciones.tsx#pasos
 bandeja/secuencias-ficha.tsx#inscripciones

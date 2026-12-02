@@ -61,6 +61,9 @@ const SIN_ESQUELETO: Record<string, string> = {
   // motivo: es una SEÑAL que casi nunca aplica, y dibujarle barra gris en
   // cada carga enseñaría a ignorarla el día que sea de verdad.
 
+  'asistentes/archivados.tsx#error':
+    'Los archivados (#1435) son una sección CERRADA al pie de «Tus asistentes», debajo de todo: al llegar no empuja nada. La mayoría de los negocios no tiene ninguno, y una barra gris en cada carga anunciaría algo que no va a aparecer.',
+
   'ui/session.tsx#session':
     'Es el PORTÓN de sesión: mientras no hay sesión no hay pantalla que esquelesar, y dibujar la silueta de algo que quizá nunca aparece —porque hay que iniciar sesión— es peor que el hueco. Devolver null es lo correcto.',
 

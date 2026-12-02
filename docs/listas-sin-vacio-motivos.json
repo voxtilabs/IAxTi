@@ -197,6 +197,13 @@
         "archivo": "apps/web/components/conocimiento.tsx",
         "fragmento": "No quedan entradas por revisar. Si no quieres mantener la fuente, bórrala."
       }
+    },
+    "asistentes/archivados.tsx#lista": {
+      "motivo": "Los archivados (#1435) solo existen cuando alguien archivó un asistente. Sin ninguno la sección no se dibuja: un vacío ahí invitaría a archivar, que no es algo que el negocio tenga que hacer. Los asistentes vigentes sí tienen su EstadoVacio en la misma pantalla.",
+      "evidencia": {
+        "archivo": "apps/web/components/asistentes/archivados.tsx",
+        "fragmento": "if (lista.length === 0 && !error) return null;"
+      }
     }
   }
 }
