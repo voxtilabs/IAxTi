@@ -149,6 +149,32 @@ describe('/v1/agents (#47)', () => {
     expect((await ajeno.json()).code).toBe('AGENT_NOT_FOUND');
   });
 
+  it('historial: cada cambio queda, se le pone nombre y se vuelve (#1439)', async () => {
+    const json = async (r: Response) => JSON.parse(await r.text());
+    const a = await json(await pedir(duena, '/agents', { method: 'POST', body: JSON.stringify({ name: 'Temporada' }) }));
+    const poner = (cuerpo: object) => pedir(duena, `/agents/${a.id}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
+    const lista = async () => (await json(await pedir(duena, `/agents/${a.id}/versiones`))).versiones;
+    expect((await lista()).map((v: { numero: number }) => v.numero)).toEqual([1]);
+
+    expect((await poner({ personality: 'Navideña' })).status).toBe(200);
+    const nombrada = await pedir(duena, `/agents/${a.id}/versiones`, { method: 'POST', body: JSON.stringify({ nombre: 'Navidad' }) });
+    expect(nombrada.status).toBe(201);
+    const dos = await lista();
+    expect(dos[0]).toMatchObject({ numero: 2, nombre: 'Navidad' });
+    expect(dos[0].quien.userId).toBe(duena);
+
+    const vuelta = await pedir(duena, `/agents/${a.id}/versiones/1/volver`, { method: 'POST' });
+    expect(vuelta.status).toBe(201);
+    // Estaba vacía y vuelve a estarlo: un COALESCE la habría dejado navideña.
+    expect((await json(vuelta)).personality).toBeNull();
+    expect((await lista())[0]).toMatchObject({ numero: 3, vuelveA: 1 });
+
+    expect((await pedir(vendedor, `/agents/${a.id}/versiones`)).status).toBe(403);
+    expect((await pedir(vendedor, `/agents/${a.id}/versiones/1/volver`, { method: 'POST' })).status).toBe(403);
+    expect((await pedir(duena, `/agents/${a.id}/versiones/99/volver`, { method: 'POST' })).status).toBe(404);
+    expect((await pedir(duena, `/agents/${a.id}/versiones/nada/volver`, { method: 'POST' })).status).toBe(400);
+  });
+
   it('sin llave del proveedor, correr avisa claro (503) — jamás tier gratis', async () => {
     const [agente] = await (await pedir(duena, '/agents')).json();
     const res = await pedir(vendedor, `/agents/${agente.id}/run`, {

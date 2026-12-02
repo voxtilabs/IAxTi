@@ -5,6 +5,7 @@ import { PROVIDERS, iaSettings, type Provider } from '../domain/config';
 import { esObjetivo, type Objetivo } from '../domain/objetivo';
 import { providerAvailable } from './models';
 import { semillaCacheada } from './defecto-de-la-plataforma';
+import { guardarFoto, tomarElAsistente } from './versiones';
 
 // Agent (#47): el asistente del tenant, con TODO configurable.
 
@@ -155,6 +156,7 @@ export async function createAgent(
     requestId: input.requestId,
     metadata: { name: agent.name, provider: agent.provider, model: agent.model },
   });
+  await guardarFoto(client, { tenantId: input.tenantId, agentId: agent.id, actor: input.actor ?? 'system' });
   return agent;
 }
 
@@ -174,6 +176,11 @@ export async function updateAgent(
   if (input.provider && !PROVIDERS.includes(input.provider)) {
     throw new Error(`Proveedor desconocido: ${input.provider}.`);
   }
+  // Cómo estaba ANTES de este cambio, si nadie lo había guardado (#1439): es a
+  // lo que se va a querer volver.
+  const version = { tenantId: input.tenantId, agentId: input.agentId, actor: input.actor ?? 'system' };
+  await tomarElAsistente(client, version);
+  await guardarFoto(client, version);
   // Renombrar reescribe el nombre viejo DENTRO del prompt configurado (#1015).
   //
   // El nombre vivía en dos lugares y el update corregía uno: el modelo abría
@@ -249,6 +256,7 @@ export async function updateAgent(
     requestId: input.requestId,
     metadata: { provider: agent.provider, model: agent.model, mode: agent.defaultMode },
   });
+  await guardarFoto(client, version);
   return agent;
 }
 

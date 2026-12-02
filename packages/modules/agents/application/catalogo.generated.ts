@@ -1081,6 +1081,33 @@ export const OPERACIONES_DE_LA_API: Record<string, OperacionDeLaApi> = {
       "additionalProperties": false
     }
   },
+  "AgentsController_nombrarVersion": {
+    "metodo": "POST",
+    "ruta": "/v1/agents/{id}/versiones",
+    "resumen": "Le pone nombre a cómo está hoy el asistente («Navidad»), para volver después",
+    "permiso": "agents.configure",
+    "modulo": "agents",
+    "soloSesion": false,
+    "argumentos": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-iaxti-en": "ruta"
+        },
+        "nombre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        }
+      },
+      "required": [
+        "id",
+        "nombre"
+      ],
+      "additionalProperties": false
+    }
+  },
   "AgentsController_objetivo": {
     "metodo": "GET",
     "ruta": "/v1/agents/{id}/objetivo",
@@ -1447,6 +1474,57 @@ export const OPERACIONES_DE_LA_API: Record<string, OperacionDeLaApi> = {
     "argumentos": {
       "type": "object",
       "properties": {},
+      "additionalProperties": false
+    }
+  },
+  "AgentsController_versiones": {
+    "metodo": "GET",
+    "ruta": "/v1/agents/{id}/versiones",
+    "resumen": "Historial de un asistente: cómo estuvo configurado en cada cambio y quién lo cambió",
+    "permiso": "agents.configure",
+    "modulo": "agents",
+    "soloSesion": false,
+    "argumentos": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-iaxti-en": "ruta"
+        },
+        "antesDe": {
+          "type": "string",
+          "x-iaxti-en": "query"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "AgentsController_volver": {
+    "metodo": "POST",
+    "ruta": "/v1/agents/{id}/versiones/{numero}/volver",
+    "resumen": "Vuelve la configuración del asistente a una versión anterior; no lo prende ni lo apaga",
+    "permiso": "agents.configure",
+    "modulo": "agents",
+    "soloSesion": false,
+    "argumentos": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-iaxti-en": "ruta"
+        },
+        "numero": {
+          "type": "string",
+          "x-iaxti-en": "ruta"
+        }
+      },
+      "required": [
+        "id",
+        "numero"
+      ],
       "additionalProperties": false
     }
   },

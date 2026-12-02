@@ -58,6 +58,8 @@ const LO_QUE_ES: Record<string, string> = {
   'agents.update': 'Cambiar tu asistente',
   'agents.archivar': 'Archivar tu asistente',
   'agents.restaurar': 'Restaurar tu asistente',
+  'agents.volver': 'Volver tu asistente a una versión anterior',
+  'agents.nombrarVersion': 'Guardar con nombre cómo está tu asistente',
 };
 
 const comoTexto = (valor: unknown) => (typeof valor === 'object' && valor !== null ? JSON.stringify(valor) : String(valor));

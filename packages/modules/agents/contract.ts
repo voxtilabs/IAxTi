@@ -77,6 +77,13 @@ export {
 } from './application/copilot';
 export type { Suggestion } from './application/copilot';
 export { elegirQuienAtiende, NoAtiendeClientes } from './application/quien-atiende';
+export {
+  LARGO_DEL_NOMBRE,
+  leerVersion,
+  listarVersiones,
+  nombrarVersionDeHoy,
+  volverAVersion,
+} from './application/versiones';
 export { archivarAsistente, restaurarAsistente } from './application/archivar-asistente';
 export { parseSuggestion, FORMATO_SUGERENCIA } from './domain/parser';
 export type { AccionPropuesta } from './domain/parser';
