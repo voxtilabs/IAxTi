@@ -71,9 +71,11 @@ export {
   conversationAnalysis,
   activeAgent,
   atiendeClientes,
+  quienAtiende,
   transcribeInboundAudio,
 } from './application/copilot';
 export type { Suggestion } from './application/copilot';
+export { elegirQuienAtiende, NoAtiendeClientes } from './application/quien-atiende';
 export { parseSuggestion, FORMATO_SUGERENCIA } from './domain/parser';
 export type { AccionPropuesta } from './domain/parser';
 export { aplicarAccionDeLaSugerencia } from './application/acciones-que-se-proponen';

@@ -44,7 +44,12 @@ const NOMBRE_MODULO: Record<string, string> = {
   payments: 'Pagos',
 };
 
-export function Asistente() {
+/**
+ * `soloCrear` (#1429): en «Tus asistentes» la lista ya la dibuja el gestor,
+ * con su estado y sus herramientas; acá queda solo la puerta para crear uno,
+ * abierta. `onCreado` avisa para que el gestor recargue su lista.
+ */
+export function Asistente({ soloCrear = false, onCreado }: { soloCrear?: boolean; onCreado?: () => void } = {}) {
   const { config, session } = useSession();
   const tenant = useSelectedTenant();
   const [agentes, setAgentes] = useState<AgenteDto[] | null>(null);
@@ -134,6 +139,7 @@ export function Asistente() {
       setDetalle('');
       setError(null);
       await cargar();
+      onCreado?.();
     } catch (err) {
       setError(mensajeDeError(err));
     } finally {
@@ -155,7 +161,7 @@ export function Asistente() {
   const tituloDe = (objetivo: string | null) =>
     objetivos.find((o) => o.id === objetivo)?.titulo ?? objetivo ?? null;
   const yaCreados = new Set(agentes.map((a) => a.objetivo).filter(Boolean) as string[]);
-  const mostrarFormulario = agentes.length === 0 || abriendoOtro;
+  const mostrarFormulario = soloCrear || agentes.length === 0 || abriendoOtro;
 
   return (
     <section className="mt-4 flex flex-col gap-4">
@@ -168,7 +174,7 @@ export function Asistente() {
         </p>
       )}
 
-      {agentes.length > 0 && (
+      {agentes.length > 0 && !soloCrear && (
         <ul className="turno-agentes">
           {agentes.map((a) => (
             <li
@@ -193,7 +199,7 @@ export function Asistente() {
         </ul>
       )}
 
-      {agentes.length > 0 && !abriendoOtro && (
+      {agentes.length > 0 && !abriendoOtro && !soloCrear && (
         <div>
           <Button variant="secundario" onClick={() => setAbriendoOtro(true)}>
             Crear otro asistente
@@ -203,7 +209,8 @@ export function Asistente() {
 
       {mostrarFormulario && (
         <Formulario onSubmit={crear} className="turno-objetivos w-full max-w-seccion">
-          <h3 className="turno-objetivos-titulo">¿Qué tiene que lograr?</h3>
+          {/* En el gestor el título ya lo pone su sección (#1429). */}
+          {!soloCrear && <h3 className="turno-objetivos-titulo">¿Qué tiene que lograr?</h3>}
 
           {elegido && (
             <div className="turno-objetivo-elegido">
@@ -306,7 +313,9 @@ export function Asistente() {
             <Button type="submit" variant="primario" disabled={!elegido || creando}>
               {creando ? 'Creando…' : 'Crear asistente'}
             </Button>
-            {agentes.length > 0 && (
+            {/* En el gestor el formulario está siempre abierto: «Cancelar» no
+                cerraría nada, así que solo se ofrece volver a elegir. */}
+            {agentes.length > 0 && !soloCrear && (
               <Button
                 type="button"
                 variant="secundario"

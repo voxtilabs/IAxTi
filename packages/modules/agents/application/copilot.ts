@@ -118,7 +118,22 @@ function rowToSuggestion(row: Record<string, unknown>): Suggestion {
  * agregarlo acá.
  */
 export async function activeAgent(client: PoolClient, tenantId: string): Promise<Agent | null> {
-  const agentes = await listAgents(client, tenantId);
+  return quienAtiende(await listAgents(client, tenantId));
+}
+
+/**
+ * De todos los asistentes del negocio, el que le contesta a sus clientes hoy
+ * (#1429). Es la regla de `activeAgent` sin la base, para que la pantalla
+ * «Tus asistentes» diga lo MISMO que hace el despacho: si las dos la
+ * escribieran por separado, el día que una cambie la pantalla mentiría.
+ *
+ * Gana el PRIMERO (`listAgents` ordena por creación) que está activo, no
+ * apagado y atiende clientes; los demás que cumplen también existen, pero no
+ * contestan. Para el MVP atiende uno a la vez (ver `elegirQuienAtiende`).
+ */
+export function quienAtiende<T extends Pick<Agent, 'active' | 'defaultMode' | 'objetivo'>>(
+  agentes: T[],
+): T | null {
   return agentes.find((a) => a.active && a.defaultMode !== 'off' && atiendeClientes(a)) ?? null;
 }
 

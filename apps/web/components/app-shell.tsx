@@ -52,6 +52,7 @@ import {
   Workflow,
   type LucideIcon,
   ChevronDown,
+  IdCard,
 } from 'lucide-react';
 import { AvisoResultado } from '@iaxti/ui/react';
 import { ProveedorDeArranque, useArranque, usePieza } from './arranque';
@@ -231,6 +232,7 @@ const ICONOS: Record<string, LucideIcon> = {
   '/ajustes/plantillas': FileText,
   '/ajustes/automatizaciones': Workflow,
   '/ajustes/ia': Bot,
+  '/ajustes/asistentes': IdCard,
   '/ajustes/conocimiento': BookOpen,
   '/ajustes/equipo': Users,
   '/ajustes/roles': KeyRound,

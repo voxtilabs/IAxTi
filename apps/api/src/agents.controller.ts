@@ -33,9 +33,12 @@ import {
   getQuota,
   herramientasExpuestas,
   iaSettings,
+  elegirQuienAtiende,
   listAgents,
   listExecutions,
   motivoDelProveedor,
+  NoAtiendeClientes,
+  quienAtiende,
   probarLaIa,
   type QuienFallo,
   PROVIDERS,
@@ -614,10 +617,42 @@ export class AgentsController {
 
   @Get()
   @RequirePermission('agents.use')
-  @ApiOperation({ summary: 'Asistentes del negocio' })
+  @ApiOperation({ summary: 'Asistentes del negocio, y cuál de ellos le contesta hoy a los clientes' })
   async list(@Req() request: WithUser) {
     const actor = actorOf(request);
-    return withTenant(pool(), actor.tenantId, (c) => listAgents(c, actor.tenantId));
+    return withTenant(pool(), actor.tenantId, async (c) => {
+      const agentes = await listAgents(c, actor.tenantId);
+      // `atiende` sale de la MISMA regla que usa el despacho (#1429): la
+      // pantalla no puede decir «atiende Sofía» y contestar otro.
+      const atiende = quienAtiende(agentes);
+      return agentes.map((a) => ({ ...a, atiende: a.id === atiende?.id }));
+    });
+  }
+
+  @Post(':id/atender')
+  @RequirePermission('agents.configure')
+  @ApiOperation({
+    summary: 'Que este asistente atienda a los clientes: los otros que los atienden quedan apagados',
+  })
+  async atender(@Req() request: WithUser, @Param('id') id: string) {
+    const actor = actorOf(request);
+    try {
+      return await withTenant(pool(), actor.tenantId, (c) =>
+        elegirQuienAtiende(c, {
+          tenantId: actor.tenantId,
+          agentId: id,
+          actor: actor.userId,
+          requestId: request.requestId,
+        }),
+      );
+    } catch (err) {
+      if (err instanceof NoAtiendeClientes) {
+        throw new BadRequestException({ code: 'AGENT_NOT_FOR_CLIENTS', message: err.message });
+      }
+      const message = (err as Error).message;
+      if (/No encontramos/.test(message)) throw new NotFoundException({ code: 'AGENT_NOT_FOUND', message });
+      throw err;
+    }
   }
 
   @Post()

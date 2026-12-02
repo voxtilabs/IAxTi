@@ -125,6 +125,8 @@ const TASA: TasaDto = {
 const ASISTENTES = [
   { id: '00000000-0000-4000-8000-00000000a001', name: 'Vendedora', provider: 'openai', model: 'gpt-5-mini', objetivo: 'agendar_visita' },
 ];
+/** Los paneles de cada asistente viven en su propia página desde #1429. */
+const PAGINA_DEL_ASISTENTE = `/ajustes/asistentes/${ASISTENTES[0].id}`;
 
 /**
  * Lo que un asistente de `agendar` tiene a la vista: seis de mirar y dos de
@@ -153,11 +155,11 @@ const PANELES: Array<{
   { titulo: 'Horario de atención', pantalla: '/agenda', ruta: '**/v1/agenda/disponibilidad', cuerpo: FRANJAS },
   { titulo: 'Recordatorios de cita', pantalla: '/agenda', ruta: '**/v1/agenda/recordatorios', cuerpo: RECORDATORIOS },
   { titulo: 'Días que no abro', pantalla: '/agenda', ruta: '**/v1/agenda/cierres*', cuerpo: CIERRES },
-  { titulo: 'Evaluaciones del asistente', pantalla: '/ajustes/ia/detalle', ruta: '**/v1/agents/*/evals', cuerpo: CORRIDAS,
+  { titulo: 'Evaluaciones del asistente', pantalla: PAGINA_DEL_ASISTENTE, ruta: '**/v1/agents/*/evals', cuerpo: CORRIDAS,
     previas: [{ ruta: '**/v1/agents', cuerpo: ASISTENTES }] },
-  { titulo: 'Logro del objetivo', pantalla: '/ajustes/ia/detalle', ruta: '**/v1/agents/*/objetivo', cuerpo: TASA,
+  { titulo: 'Logro del objetivo', pantalla: PAGINA_DEL_ASISTENTE, ruta: '**/v1/agents/*/objetivo', cuerpo: TASA,
     previas: [{ ruta: '**/v1/agents', cuerpo: ASISTENTES }] },
-  { titulo: 'Qué puede hacer', pantalla: '/ajustes/ia/detalle', ruta: '**/v1/agents/*/herramientas', cuerpo: QUE_PUEDE_HACER,
+  { titulo: 'Qué puede hacer', pantalla: PAGINA_DEL_ASISTENTE, ruta: '**/v1/agents/*/herramientas', cuerpo: QUE_PUEDE_HACER,
     previas: [{ ruta: '**/v1/agents', cuerpo: ASISTENTES }] },
 ];
 

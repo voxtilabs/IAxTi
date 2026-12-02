@@ -93,8 +93,8 @@ for (const identity of auth.registrations) {
     await page.screenshot({ path: capturaAvance });
     await testInfo.attach('Puesta en marcha a 360 px', { path: capturaAvance, contentType: 'image/png' });
     await pasoAsistente.getByRole('link', { name: 'Configurar manualmente' }).click();
-    await expect(page).toHaveURL(/#crear-asistente$/);
-    await expect(page.getByRole('textbox', { name: 'Descripción del negocio' })).toHaveValue('Barbería con reservas de hora en Ñuñoa.');
+    // Crear el asistente vive en «Tus asistentes» desde #1429.
+    await expect(page).toHaveURL(/\/ajustes\/asistentes#crear-asistente$/);
     const objetivo = page.getByRole('button', { name: /^Agendar/ });
     await objetivo.click();
     await expect(page.getByLabel('Cómo lo llamas en tu negocio')).toBeFocused();
@@ -112,6 +112,11 @@ for (const identity of auth.registrations) {
     expect(creado.ok()).toBe(true);
     expect(await creado.json()).toMatchObject({ name: nombre, objetivo: 'agendar', defaultMode: 'assist', active: true });
     await expect(page.getByText(nombre, { exact: true })).toBeVisible();
+
+    // La descripción del registro sigue llegando al configurador, que se quedó
+    // en la configuración general del negocio (#1429).
+    await page.goto('/ajustes/ia/detalle');
+    await expect(page.getByRole('textbox', { name: 'Descripción del negocio' })).toHaveValue('Barbería con reservas de hora en Ñuñoa.');
 
     await page.goto('/');
     await expect(pasos.getByText(`Asistente «${nombre}»`, { exact: true })).toBeVisible();

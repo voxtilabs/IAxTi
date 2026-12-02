@@ -566,6 +566,27 @@ export const OPERACIONES_DE_LA_API: Record<string, OperacionDeLaApi> = {
       "additionalProperties": false
     }
   },
+  "AgentsController_atender": {
+    "metodo": "POST",
+    "ruta": "/v1/agents/{id}/atender",
+    "resumen": "Que este asistente atienda a los clientes: los otros que los atienden quedan apagados",
+    "permiso": "agents.configure",
+    "modulo": "agents",
+    "soloSesion": false,
+    "argumentos": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-iaxti-en": "ruta"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
   "AgentsController_configuradorAplicar": {
     "metodo": "POST",
     "ruta": "/v1/agents/configurador/{pid}/aplicar",
@@ -1016,7 +1037,7 @@ export const OPERACIONES_DE_LA_API: Record<string, OperacionDeLaApi> = {
   "AgentsController_list": {
     "metodo": "GET",
     "ruta": "/v1/agents",
-    "resumen": "Asistentes del negocio",
+    "resumen": "Asistentes del negocio, y cuál de ellos le contesta hoy a los clientes",
     "permiso": "agents.use",
     "modulo": "agents",
     "soloSesion": false,

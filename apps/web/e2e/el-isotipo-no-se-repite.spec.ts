@@ -24,7 +24,7 @@ import { join } from 'node:path';
  */
 const auth = JSON.parse(readFileSync(join(__dirname, '.auth.json'), 'utf8'));
 
-const RUTAS = ['/ajustes/canales', '/ajustes/ia/detalle', '/ajustes/conocimiento', '/agenda',
+const RUTAS = ['/ajustes/canales', '/ajustes/ia/detalle', '/ajustes/asistentes', '/ajustes/conocimiento', '/agenda',
   '/campanas', '/empresas', '/contactos', '/oportunidades', '/pendientes', '/reportes',
   '/ajustes/etiquetas', '/ajustes/campos', '/ajustes/plantillas', '/ajustes/automatizaciones'];
 
