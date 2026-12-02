@@ -258,7 +258,7 @@ function Portada({
   return (
     <article
       aria-labelledby={titulo}
-      className="grid overflow-hidden rounded-panel border border-line bg-raised md:grid-cols-[17rem_1fr]"
+      className="grid overflow-hidden rounded-bloque border border-line bg-raised md:grid-cols-[17rem_1fr]"
     >
       <div className="flex items-center justify-center bg-action p-6">
         <MarcaDelAsistente id={asistente.id} nombre={asistente.name} atiende size="portada" />
@@ -372,7 +372,7 @@ function Tarjeta({
         <Link href={`/ajustes/asistentes/${asistente.id}`} className={ENLACE_CALLADO}>
           Ver y ajustar
         </Link>
-        <span className="ml-auto">{archivar}</span>
+        <span className="sm:ml-auto">{archivar}</span>
       </div>
     </article>
   );

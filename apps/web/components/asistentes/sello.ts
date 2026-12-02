@@ -6,7 +6,7 @@
  *
  * Son curvas y nada más: sin degradado ni brillo (ADR-0034).
  */
-const PETALOS = [5, 6, 7, 8, 9, 11];
+const PETALOS = [2, 3, 4, 5, 7, 8, 10, 13];
 
 /** FNV-1a: chico, sin dependencias y estable entre servidor y navegador. */
 function semilla(texto: string): number {
@@ -22,16 +22,18 @@ function semilla(texto: string): number {
 export function trazosDelSello(id: string, vueltas: number): string[] {
   const s = semilla(id);
   const petalos = PETALOS[s % PETALOS.length];
-  const onda = 7 + ((s >>> 4) % 5);
+  // El hueco del medio y lo hondo del pétalo: es lo que más los distingue a
+  // tamaño chico. El borde no pasa de 48 de 50.
+  const onda = 7 + ((s >>> 4) % 8);
   const giro = (((s >>> 8) % 100) / 100) * Math.PI;
-  const doble = (s >>> 16) % 2 === 0 ? 2 : 3;
+  const doble = 1 + ((s >>> 16) % 4);
   const PUNTOS = 144;
   return Array.from({ length: vueltas }, (_, v) => {
     const fase = (v / vueltas) * Math.PI * 2;
     const puntos: string[] = [];
     for (let i = 0; i < PUNTOS; i++) {
       const t = (i / PUNTOS) * Math.PI * 2;
-      const r = 36 + onda * Math.sin(petalos * t + fase) + 2 * Math.cos(doble * petalos * t - fase);
+      const r = 46 - onda + onda * Math.sin(petalos * t + fase) + 2 * Math.cos(doble * petalos * t - fase);
       const x = (50 + r * Math.cos(t + giro)).toFixed(1);
       const y = (50 + r * Math.sin(t + giro)).toFixed(1);
       puntos.push(`${x} ${y}`);
