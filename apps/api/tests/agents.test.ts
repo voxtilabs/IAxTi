@@ -688,3 +688,41 @@ describe('el asistente no se come un valor inválido (#1232)', () => {
     expect((await (await pedir(duena, '/agents')).json()).length).toBe(antes);
   });
 });
+
+describe('quién atiende a los clientes (#1429)', () => {
+  it('la lista dice cuál atiende; elegir es del ADMIN; uno del dueño no atiende clientes', async () => {
+    const crear = async (body: Record<string, unknown>) => {
+      const r = await pedir(duena, '/agents', { method: 'POST', body: JSON.stringify(body) });
+      expect(r.status).toBe(201);
+      return (await r.json()) as { id: string };
+    };
+    // El tenant ya puede traer asistentes de las pruebas de arriba: se miden
+    // los dos nuevos contra la regla, no contra una lista vacía.
+    const agenda = await crear({ name: 'Agenda 1429', objetivo: 'agendar', fallbackSystemPrompt: 'Eres Agenda.' });
+    const numeros = await crear({ name: 'Números 1429', objetivo: 'estadisticas', fallbackSystemPrompt: 'Eres Números.' });
+
+    const lista = async () =>
+      (await (await pedir(vendedor, '/agents')).json()) as Array<{ id: string; atiende: boolean; active: boolean }>;
+    const antes = await lista();
+    expect(antes.filter((a) => a.atiende).length).toBeLessThanOrEqual(1);
+    expect(antes.find((a) => a.id === numeros.id)!.atiende).toBe(false);
+
+    // Sin agents.configure no se elige (formato único).
+    const negado = await pedir(vendedor, `/agents/${agenda.id}/atender`, { method: 'POST' });
+    expect(negado.status).toBe(403);
+    expect(await negado.json()).toMatchObject({ code: expect.any(String), message: expect.any(String) });
+
+    const r = await pedir(duena, `/agents/${agenda.id}/atender`, { method: 'POST' });
+    expect(r.status).toBe(201);
+    const ahora = await lista();
+    expect(ahora.filter((a) => a.atiende).map((a) => a.id)).toEqual([agenda.id]);
+    expect(ahora.find((a) => a.id === numeros.id)!.active).toBe(true);
+
+    const delDueno = await pedir(duena, `/agents/${numeros.id}/atender`, { method: 'POST' });
+    expect(delDueno.status).toBe(400);
+    expect(await delDueno.json()).toMatchObject({ code: 'AGENT_NOT_FOR_CLIENTS' });
+
+    const noExiste = await pedir(duena, `/agents/00000000-0000-0000-0000-000000000000/atender`, { method: 'POST' });
+    expect(noExiste.status).toBe(404);
+  });
+});
