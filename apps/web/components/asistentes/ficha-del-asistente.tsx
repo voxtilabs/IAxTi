@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { Badge, Button, EncabezadoDePagina, EstadoVacio, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from '../tenant-switcher';
-import { apiFetch, mensajeDeError } from '../../lib/api';
+import { apiFetch, avisoDe, type Aviso } from '../../lib/api';
 import { AsistenteFijo } from '../selector-de-asistente';
 import { QuePuedeHacer } from '../que-puede-hacer';
 import { ModoAutonomo } from '../modo-autonomo';
@@ -36,7 +36,7 @@ export function FichaDelAsistente({ id }: { id: string }) {
   const tenant = useSelectedTenant();
   const [asistentes, setAsistentes] = useState<AsistenteDto[] | null>(null);
   const [objetivos, setObjetivos] = useState<ObjetivoDto[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Aviso | null>(null);
   // Cambia cuando «Que atienda este» deja a otro atendiendo: los bloques de
   // abajo se vuelven a montar y leen el modo nuevo, no el de antes.
   const [version, setVersion] = useState(0);
@@ -52,7 +52,7 @@ export function FichaDelAsistente({ id }: { id: string }) {
       setObjetivos(cat);
       setError(null);
     } catch (err) {
-      setError(mensajeDeError(err));
+      setError(avisoDe(err));
     }
   }, [config, session, tenant]);
 
@@ -73,7 +73,10 @@ export function FichaDelAsistente({ id }: { id: string }) {
       <>
         {volver}
         <div role="alert" className="flex max-w-seccion flex-col items-start gap-3 rounded-tarjeta border border-bad-soft-br bg-bad-soft p-4">
-          <p className="text-sm text-bad-text">No pudimos cargar este asistente. {error}</p>
+          <p className="text-sm text-bad-text">
+            No pudimos cargar este asistente. {error.texto}
+            {error.rastro && <span className="dato mt-1 block break-all text-xs">{error.rastro}</span>}
+          </p>
           <Button variant="secundario" size="chico" onClick={() => void cargar()}>
             Reintentar
           </Button>

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Bot, Check } from 'lucide-react';
 import { Badge, Button, EncabezadoDePagina, EstadoVacio, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from '../tenant-switcher';
-import { apiFetch, mensajeDeError } from '../../lib/api';
+import { apiFetch, avisoDe, type Aviso } from '../../lib/api';
 import { Asistente } from '../asistente';
 import { MarcaDelAsistente } from './marca-del-asistente';
 import { QueAtiendaEste } from './que-atienda-este';
@@ -54,7 +54,7 @@ export function TusAsistentes() {
   const { config, session } = useSession();
   const tenant = useSelectedTenant();
   const [datos, setDatos] = useState<Datos | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Aviso | null>(null);
 
   const cargar = useCallback(async () => {
     if (!session || !tenant) return;
@@ -85,7 +85,7 @@ export function TusAsistentes() {
       setDatos({ asistentes, objetivos, herramientas });
       setError(null);
     } catch (err) {
-      setError(mensajeDeError(err));
+      setError(avisoDe(err));
     }
   }, [config, session, tenant]);
 
@@ -106,7 +106,10 @@ export function TusAsistentes() {
       <div className="flex max-w-seccion flex-col gap-10">
         {error && !datos && (
           <div role="alert" className="flex flex-col items-start gap-3 rounded-tarjeta border border-bad-soft-br bg-bad-soft p-4">
-            <p className="text-sm text-bad-text">No pudimos cargar tus asistentes. {error}</p>
+            <p className="text-sm text-bad-text">
+              No pudimos cargar tus asistentes. {error.texto}
+              {error.rastro && <span className="dato mt-1 block break-all text-xs">{error.rastro}</span>}
+            </p>
             <Button variant="secundario" size="chico" onClick={() => void cargar()}>
               Reintentar
             </Button>

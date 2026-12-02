@@ -13,7 +13,7 @@ import {
   useSession,
 } from '@iaxti/ui/react';
 import { useSelectedTenant } from '../tenant-switcher';
-import { apiFetch, mensajeDeError } from '../../lib/api';
+import { apiFetch, avisoDe, type Aviso } from '../../lib/api';
 import type { AsistenteDto } from './textos';
 
 /**
@@ -39,7 +39,7 @@ export function QueAtiendaEste({
   const tenant = useSelectedTenant();
   const [abierto, setAbierto] = useState(false);
   const [guardando, setGuardando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Aviso | null>(null);
   const atiendeHoy = todos.find((a) => a.atiende && a.id !== asistente.id) ?? null;
 
   const elegir = async () => {
@@ -52,7 +52,7 @@ export function QueAtiendaEste({
       toast.success(`Ahora atiende ${asistente.name}`);
       onListo();
     } catch (err) {
-      setError(mensajeDeError(err));
+      setError(avisoDe(err));
     } finally {
       setGuardando(false);
     }
@@ -82,7 +82,8 @@ export function QueAtiendaEste({
           </DialogHeader>
           {error && (
             <p role="alert" className="rounded-campo border border-bad-soft-br bg-bad-soft px-4 py-3 text-sm text-bad-text">
-              {error}
+              {error.texto}
+              {error.rastro && <span className="dato mt-1 block break-all text-xs">{error.rastro}</span>}
             </p>
           )}
           <DialogFooter>

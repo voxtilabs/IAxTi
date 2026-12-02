@@ -41,7 +41,7 @@
       "motivo": "Cuando no hay asistentes se muestra el formulario para crear el primero; la lista solo se dibuja con agentes. El formulario es la salida que existe para ese caso, sin EstadoVacio.",
       "evidencia": {
         "archivo": "apps/web/components/asistente.tsx",
-        "fragmento": "const mostrarFormulario = agentes.length === 0 || abriendoOtro;"
+        "fragmento": "const mostrarFormulario = soloCrear || agentes.length === 0 || abriendoOtro;"
       }
     },
     "bandeja/chat.tsx#herramientas": {
