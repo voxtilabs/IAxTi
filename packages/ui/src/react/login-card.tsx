@@ -10,7 +10,7 @@ import { useMarcaSvg } from './use-marca-svg';
 const CAMPO =
   'h-control rounded-campo border border-line-strong bg-field px-4 text-base text-ink placeholder:text-faint';
 
-function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
+function Formulario() {
   const { supabase } = useSession();
   const [email, setEmail] = useState('');
   const [codigo, setCodigo] = useState('');
@@ -25,7 +25,6 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
     try {
       const { error } = await supabase.auth.signInWithOtp({
         email: email.trim(),
-        options: { emailRedirectTo: window.location.origin },
       });
       setEstado(error ? 'error' : 'enviado');
     } catch {
@@ -35,8 +34,6 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
     }
   }
 
-  // El CÓDIGO entra siempre, sin importar redirects (issue 113: GoTrue
-  // fuerza los enlaces al site_url — con verifyOtp ese camino ni se pisa).
   async function entrarConCodigo(e: FormEvent) {
     e.preventDefault();
     if (verificando) return;
@@ -60,10 +57,7 @@ function Formulario({ recibeLosRedirects }: { recibeLosRedirects: boolean }) {
     return (
       <form onSubmit={entrarConCodigo} className="flex flex-col gap-4">
         <p id="acceso-codigo-ayuda" className="break-words text-sm text-body">
-          Código enviado a <strong>{email}</strong>.{' '}
-          {recibeLosRedirects
-            ? 'Escribe el código de 6 dígitos del correo o abre el enlace desde este mismo dispositivo.'
-            : 'Escribe el código de 6 dígitos del correo. Acá se entra con el código, no con el enlace.'}
+          Código enviado a <strong>{email}</strong>. Escribe el código de 6 dígitos del correo.
         </p>
         <label className="flex flex-col gap-1 text-sm font-medium text-ink">
           Código
@@ -155,22 +149,6 @@ export interface LoginCardProps {
   marcaSvg: string;
   titulo?: string;
   subtitulo?: string;
-  /**
-   * ¿Los redirects de autenticación aterrizan en ESTE dominio? (#113)
-   *
-   * Es una sola pregunta porque las dos consecuencias tienen la misma causa:
-   * GoTrue fuerza `redirect_to` al `site_url` aunque la URL pedida esté en la
-   * allowlist. Donde eso no aplica —la app de clientes, que vive en el
-   * site_url— todo funciona. En el panel de plataforma, no:
-   *
-   * - Decirle "abre el enlace del correo" lo manda al mismo lugar, y se queda
-   *   preguntándose por qué ve una bandeja en vez del panel.
-   *
-   * Con `false` la instrucción dice lo único que sí funciona: el código de 6
-   * dígitos, que no pisa ningún redirect. (El botón «Entrar con Google» se
-   * quitó del todo el 26-11: un solo camino de entrada, el correo.)
-   */
-  recibeLosRedirects?: boolean;
 }
 
 export function LoginCard({
@@ -178,7 +156,6 @@ export function LoginCard({
   marcaSvg,
   titulo,
   subtitulo,
-  recibeLosRedirects = true,
 }: LoginCardProps) {
   const marcaCabecera = useMarcaSvg(marcaSvg);
   const marcaPie = useMarcaSvg(MARCA_LOCKUP_SVG);
@@ -203,7 +180,7 @@ export function LoginCard({
               <p className="mt-2 text-sm text-body">
                 {subtitulo ?? 'Te enviamos un código a tu correo para entrar.'}
               </p>
-              <Formulario recibeLosRedirects={recibeLosRedirects} />
+              <Formulario />
             </section>
           </main>
           <footer className="pulso-access-footer">
