@@ -210,7 +210,7 @@ function PasoDeArranque({ paso: p, siguiente }: { paso: PasoDto; siguiente: bool
             {siguiente ? 'Hacerlo ahora' : 'Ir'}
           </Link>
           {p.id === 'configured' && (
-            <Link href="/ajustes/ia/detalle#crear-asistente" className="inline-flex min-h-11 items-center rounded-boton px-3 text-sm text-action-text hover:bg-rest">
+            <Link href="/ajustes/asistentes#crear-asistente" className="inline-flex min-h-11 items-center rounded-boton px-3 text-sm text-action-text hover:bg-rest">
               Configurar manualmente
             </Link>
           )}
