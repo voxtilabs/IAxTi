@@ -144,8 +144,9 @@ describe('los grupos por sección declaran su sección', () => {
    */
   const SOLAS_A_PROPOSITO: Record<string, string> = {
     'Tus asistentes':
-      'El gestor de asistentes (#1429). Como pestaña de «Tu asistente» quedaban lado a lado y se ' +
-      'leían como lo mismo (lo dijo el dueño del producto); va como entrada propia del menú.',
+      'El gestor de asistentes (#1429). Como pestaña del chat con IAxTi (entonces «Tu asistente») ' +
+      'quedaban lado a lado y se leían como lo mismo (lo dijo el dueño del producto); va como ' +
+      'entrada propia del menú.',
   };
 
   it('ninguna sección se anuncia vacía, y ninguna queda con una sola', () => {

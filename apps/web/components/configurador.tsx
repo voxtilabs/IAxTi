@@ -179,7 +179,7 @@ function ConfiguradorDelNegocio({ tenant }: { tenant: string }) {
           <Badge role="neutral">{quien.agente.model}</Badge>
           {!quien.propio && (
             <span className="text-muted">
-              — es el que atiende a tus clientes. Puedes crear uno dedicado a esto en Tu asistente.
+              — es el que atiende a tus clientes. Pídele a IAxTi uno dedicado a esto.
             </span>
           )}
         </p>

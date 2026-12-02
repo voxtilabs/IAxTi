@@ -433,7 +433,7 @@ export function ModoAutonomo() {
           <p className="mt-2 max-w-prose rounded-campo border border-warn-soft-br bg-warn-soft p-3 text-rotulo text-warn-text">
             Este asistente tiene un prompt propio escrito, y ese prompt manda sobre el tono: lo que
             escribas acá se guarda, pero el modelo no lo va a leer. Para cambiarle la voz, pídeselo
-            conversando en «Tu asistente».
+            a IAxTi conversando.
           </p>
         )}
 

@@ -96,10 +96,10 @@ test.describe('la barra lateral a 1440 px', () => {
         const entradas = await page
           .locator('[data-sidebar="menu-button"]')
           .evaluateAll((nodos) => nodos.map((n) => (n.textContent ?? '').trim()));
-        const asistente = entradas.filter((t) => t === 'Tu asistente');
+        const asistente = entradas.filter((t) => t === 'IAxTi');
         expect(
           asistente.length,
-          '«Tu asistente» aparece más de una vez en la barra: el asistente volvió ' +
+          '«IAxTi» aparece más de una vez en la barra: el asistente volvió ' +
             'a quedar partido en dos casas (#1324).',
         ).toBe(1);
         // «Tus asistentes» va como entrada propia del menú, no como pestaña al
@@ -126,7 +126,7 @@ test.describe('la barra lateral a 1440 px', () => {
       const pestañas = page.getByRole('navigation', { name: 'Ajustes de Asistente' });
       await expect(pestañas).toBeVisible();
       await expect(
-        pestañas.getByRole('link', { name: 'Tu asistente', exact: true }),
+        pestañas.getByRole('link', { name: 'IAxTi', exact: true }),
       ).toBeVisible();
       // El negocio de tablas no tiene el plan de Conocimiento ni el de
       // Automatizaciones, así que las pestañas salen con candado — el nombre
@@ -163,7 +163,7 @@ test.describe('la barra lateral a 360 px', () => {
       const entradas = await page
         .locator('[data-sidebar="menu-button"]')
         .evaluateAll((nodos) => nodos.map((n) => (n.textContent ?? '').trim()));
-      expect(entradas.filter((t) => t === 'Tu asistente').length).toBe(1);
+      expect(entradas.filter((t) => t === 'IAxTi').length).toBe(1);
 
       await page.screenshot({ path: join(evidencias, `barra-celular-${modo}.png`) });
     });

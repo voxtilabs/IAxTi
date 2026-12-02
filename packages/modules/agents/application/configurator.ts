@@ -120,7 +120,7 @@ export async function proposeConfiguration(
     return { status: 'failed', error: 'Cuéntanos primero de qué se trata el negocio.' };
   }
   const agent = await agenteQueConfigura(client, input.tenantId);
-  if (!agent) return { status: 'failed', error: 'Primero crea tu asistente en Ajustes → IA.' };
+  if (!agent) return { status: 'failed', error: 'Primero crea tu asistente en «Tus asistentes».' };
   const vertical: Vertical = (VERTICALS as readonly string[]).includes(input.vertical ?? '')
     ? (input.vertical as Vertical)
     : 'otro';
