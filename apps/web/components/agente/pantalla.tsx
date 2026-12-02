@@ -38,7 +38,9 @@ export function PantallaDelAsistente() {
           encabezado visible, que es exactamente lo que el dueño pidió.
           El `h1` se queda porque la pantalla tiene que tener uno, y
           `densidad` lo sigue midiendo. */}
-      <h1 className="sr-only">Tu asistente</h1>
+      {/* «IAxTi» y no «Tu asistente» (#1433): el maestro tiene su nombre, y
+          «asistente» queda para los que atienden a tus clientes. */}
+      <h1 className="sr-only">IAxTi</h1>
       <SenalDeLaIa />
       <Conversaciones />
       {/* Sin borde ni fondo: el hilo ES la pantalla. Una tarjeta alrededor de

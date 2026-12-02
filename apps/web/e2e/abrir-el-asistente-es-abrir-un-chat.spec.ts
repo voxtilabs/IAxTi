@@ -61,7 +61,7 @@ test('sigue teniendo un solo h1 y sigue diciendo cómo se llama', async ({ page 
   // Con la miga fuera (#1323) no hay nombre visible a propósito (#1163):
   // la conversación ocupa la pantalla entera, como abrir ChatGPT.
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tu asistente');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('IAxTi'); // el maestro se llama por su nombre (#1433)
 });
 
 test('la conversación no vive dentro de una tarjeta', async ({ page }) => {

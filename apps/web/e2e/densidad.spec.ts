@@ -81,7 +81,7 @@ test('la pantalla del asistente abre con su nombre, y el detalle con el suyo', a
 
   await page.goto('/ajustes/ia');
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tu asistente');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('IAxTi'); // el maestro se llama por su nombre (#1433)
   // Y es una pantalla de chat: el compositor, no una pila de paneles.
   await expect(page.getByLabel('Pídele algo a IAxTi')).toBeVisible();
 

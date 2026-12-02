@@ -50,12 +50,12 @@ const CATALOGO: Record<CodigoSinSugerencia, Omit<SinSugerencia, 'codigo'>> = {
   },
   sin_asistente: {
     texto: 'No hay ningún asistente que atienda conversaciones.',
-    queHacer: 'Crea tu asistente en Ajustes → IA y elige qué tiene que lograr.',
+    queHacer: 'Crea tu asistente en «Tus asistentes» y elige qué tiene que lograr.',
     loArreglaElNegocio: true,
   },
   asistente_apagado: {
     texto: 'Tu asistente está apagado.',
-    queHacer: 'Enciéndelo en Ajustes → IA cuando quieras que vuelva a sugerir.',
+    queHacer: 'Enciéndelo en «Tus asistentes» cuando quieras que vuelva a sugerir.',
     loArreglaElNegocio: true,
   },
   no_contesto_a_tiempo: {
