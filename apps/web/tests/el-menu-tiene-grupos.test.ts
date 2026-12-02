@@ -138,6 +138,16 @@ describe('los grupos por sección declaran su sección', () => {
     ).toEqual([]);
   });
 
+  /**
+   * Secciones que van solas A PROPÓSITO, con su motivo. No es una pestaña
+   * suelta: es una entrada del menú que no debe ir en las pestañas de otra.
+   */
+  const SOLAS_A_PROPOSITO: Record<string, string> = {
+    'Tus asistentes':
+      'El gestor de asistentes (#1429). Como pestaña de «Tu asistente» quedaban lado a lado y se ' +
+      'leían como lo mismo (lo dijo el dueño del producto); va como entrada propia del menú.',
+  };
+
   it('ninguna sección se anuncia vacía, y ninguna queda con una sola', () => {
     const usadas = new Map<string, number>();
     for (const d of porSeccion) usadas.set(d.seccion!, (usadas.get(d.seccion!) ?? 0) + 1);
@@ -146,7 +156,12 @@ describe('los grupos por sección declaran su sección', () => {
     // Una sección de una pantalla es una pestaña sola: ruido con forma de
     // navegación. La pantalla lo evita no dibujándolas, pero si pasa es que
     // la agrupación quedó mal.
-    const solitarias = [...usadas].filter(([, n]) => n < 2).map(([s]) => s);
+    const solitarias = [...usadas]
+      .filter(([s, n]) => n < 2 && !(s in SOLAS_A_PROPOSITO))
+      .map(([s]) => s);
     expect(solitarias, `secciones con una sola pantalla: ${solitarias.join(', ')}`).toEqual([]);
+    // Y la excepción no queda vieja: si su sección deja de existir o crece a
+    // dos pantallas, el motivo ya no aplica y se borra.
+    for (const s of Object.keys(SOLAS_A_PROPOSITO)) expect(usadas.get(s), `«${s}» ya no está sola`).toBe(1);
   });
 });

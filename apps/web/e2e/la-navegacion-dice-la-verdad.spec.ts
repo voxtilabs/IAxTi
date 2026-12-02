@@ -102,6 +102,12 @@ test.describe('la barra lateral a 1440 px', () => {
           '«Tu asistente» aparece más de una vez en la barra: el asistente volvió ' +
             'a quedar partido en dos casas (#1324).',
         ).toBe(1);
+        // «Tus asistentes» va como entrada propia del menú, no como pestaña al
+        // lado de «Tu asistente»: lado a lado se leían como lo mismo (#1429).
+        expect(
+          entradas.filter((t) => t === 'Tus asistentes').length,
+          '«Tus asistentes» tiene que estar UNA vez en la barra (#1429).',
+        ).toBe(1);
 
         await page.screenshot({ path: join(evidencias, `barra-${nombre}-${modo}.png`) });
       });
@@ -131,6 +137,8 @@ test.describe('la barra lateral a 1440 px', () => {
       await expect(
         pestañas.getByRole('link', { name: /^Automatizaciones\b/ }),
       ).toBeVisible();
+      // El gestor no es una pestaña de esta sección: va en el menú (#1429).
+      await expect(pestañas.getByRole('link', { name: /^Tus asistentes\b/ })).toHaveCount(0);
       await page.screenshot({ path: join(evidencias, `pestanas-asistente-${modo}.png`) });
     });
   }
