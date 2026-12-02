@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { Badge, Button, EncabezadoDePagina, EstadoVacio, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from '../tenant-switcher';
@@ -11,12 +12,14 @@ import { QuePuedeHacer } from '../que-puede-hacer';
 import { ModoAutonomo } from '../modo-autonomo';
 import { LogroDelObjetivo } from '../logro-del-objetivo';
 import { Evaluaciones } from '../evaluaciones';
+import { ArchivarAsistente } from './archivar-asistente';
 import { MarcaDelAsistente } from './marca-del-asistente';
 import { QueAtiendaEste } from './que-atienda-este';
 import {
   aQuienLeHabla,
   comoTrabaja,
   destinatarioDe,
+  estaApagado,
   estadoDe,
   tituloDelObjetivo,
   type AsistenteDto,
@@ -34,6 +37,7 @@ import {
 export function FichaDelAsistente({ id }: { id: string }) {
   const { config, session } = useSession();
   const tenant = useSelectedTenant();
+  const router = useRouter();
   const [asistentes, setAsistentes] = useState<AsistenteDto[] | null>(null);
   const [objetivos, setObjetivos] = useState<ObjetivoDto[]>([]);
   const [error, setError] = useState<Aviso | null>(null);
@@ -105,7 +109,7 @@ export function FichaDelAsistente({ id }: { id: string }) {
         <EstadoVacio
           className="max-w-seccion"
           titulo="No encontramos ese asistente"
-          descripcion="Puede que lo hayan borrado o que sea de otro negocio. En tus asistentes están todos los de este."
+          descripcion="Puede que esté archivado o que sea de otro negocio. En tus asistentes están todos los de este."
           accion={{ etiqueta: 'Volver a tus asistentes', href: '/ajustes/asistentes' }}
         />
       </>
@@ -141,7 +145,13 @@ export function FichaDelAsistente({ id }: { id: string }) {
         }
       />
       <section aria-label={`Quién es ${asistente.name}`} className="mb-6 flex max-w-seccion flex-wrap items-start gap-5 rounded-tarjeta border border-line bg-raised p-5">
-        <MarcaDelAsistente nombre={asistente.name} atiende={asistente.atiende} size="grande" />
+        <MarcaDelAsistente
+          id={asistente.id}
+          nombre={asistente.name}
+          atiende={asistente.atiende}
+          apagado={estaApagado(asistente)}
+          size="grande"
+        />
         <div className="flex min-w-0 flex-1 basis-56 flex-col gap-3">
           <dl className="grid gap-x-6 gap-y-2 text-dato sm:grid-cols-[8rem_1fr]">
             <dt className="text-muted">Estado</dt>
@@ -165,6 +175,12 @@ export function FichaDelAsistente({ id }: { id: string }) {
             .
           </p>
         </div>
+        <ArchivarAsistente
+          asistente={asistente}
+          todos={asistentes}
+          objetivos={objetivos}
+          onListo={() => router.push('/ajustes/asistentes')}
+        />
       </section>
 
       <AsistenteFijo key={version} id={asistente.id}>

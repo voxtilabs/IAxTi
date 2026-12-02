@@ -56,6 +56,8 @@ LO_QUE_DECIDE['agents.update'] = LO_QUE_DECIDE['agents.create'];
 const LO_QUE_ES: Record<string, string> = {
   'agents.create': 'Crear tu asistente',
   'agents.update': 'Cambiar tu asistente',
+  'agents.archivar': 'Archivar tu asistente',
+  'agents.restaurar': 'Restaurar tu asistente',
 };
 
 const comoTexto = (valor: unknown) => (typeof valor === 'object' && valor !== null ? JSON.stringify(valor) : String(valor));

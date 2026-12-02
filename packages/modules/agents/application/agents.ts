@@ -40,6 +40,8 @@ export interface Agent {
   /** La palabra del negocio: "una visita a terreno", "una reunión por Meet". */
   objetivoDetalle: string | null;
   active: boolean;
+  /** Archivado (#1435): fuera de las listas y del despacho. Null si está vigente. */
+  archivedAt: string | null;
 }
 
 function rowToAgent(row: Record<string, unknown>): Agent {
@@ -61,6 +63,7 @@ function rowToAgent(row: Record<string, unknown>): Agent {
     objetivo: esObjetivo(row.objetivo) ? row.objetivo : null,
     objetivoDetalle: (row.objetivo_detalle as string) ?? null,
     active: row.active as boolean,
+    archivedAt: row.archived_at ? new Date(row.archived_at as string | Date).toISOString() : null,
   };
 }
 
@@ -212,7 +215,7 @@ export async function updateAgent(
        objetivo_detalle = COALESCE($17, objetivo_detalle),
        active = COALESCE($15, active),
        updated_at = now()
-     WHERE tenant_id = $1 AND id = $2 RETURNING *`,
+     WHERE tenant_id = $1 AND id = $2 AND archived_at IS NULL RETURNING *`,
     [
       input.tenantId,
       input.agentId,
@@ -249,10 +252,22 @@ export async function updateAgent(
   return agent;
 }
 
+/** Los vigentes. El despacho, el pulso y las pantallas leen de acá, así que un
+ *  archivado (#1435) deja de existir para todos en un solo lugar. */
 export async function listAgents(client: PoolClient, tenantId: string): Promise<Agent[]> {
-  const r = await client.query('SELECT * FROM agents WHERE tenant_id = $1 ORDER BY created_at', [
-    tenantId,
-  ]);
+  const r = await client.query(
+    'SELECT * FROM agents WHERE tenant_id = $1 AND archived_at IS NULL ORDER BY created_at',
+    [tenantId],
+  );
+  return r.rows.map(rowToAgent);
+}
+
+/** Los archivados, el último primero (#1435). */
+export async function listArchivedAgents(client: PoolClient, tenantId: string): Promise<Agent[]> {
+  const r = await client.query(
+    'SELECT * FROM agents WHERE tenant_id = $1 AND archived_at IS NOT NULL ORDER BY archived_at DESC',
+    [tenantId],
+  );
   return r.rows.map(rowToAgent);
 }
 

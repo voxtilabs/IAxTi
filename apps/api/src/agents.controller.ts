@@ -33,8 +33,10 @@ import {
   getQuota,
   herramientasExpuestas,
   iaSettings,
+  archivarAsistente,
   elegirQuienAtiende,
   listAgents,
+  listArchivedAgents,
   listExecutions,
   motivoDelProveedor,
   NoAtiendeClientes,
@@ -44,6 +46,7 @@ import {
   PROVIDERS,
   providerAvailable,
   resolverObjetivo,
+  restaurarAsistente,
   runAgentTask,
   updateAgent,
 } from '@iaxti/module-agents';
@@ -649,6 +652,41 @@ export class AgentsController {
       if (err instanceof NoAtiendeClientes) {
         throw new BadRequestException({ code: 'AGENT_NOT_FOR_CLIENTS', message: err.message });
       }
+      const message = (err as Error).message;
+      if (/No encontramos/.test(message)) throw new NotFoundException({ code: 'AGENT_NOT_FOUND', message });
+      throw err;
+    }
+  }
+
+  @Get('archivados')
+  @RequirePermission('agents.configure')
+  @ApiOperation({ summary: 'Asistentes archivados del negocio' })
+  async archivados(@Req() request: WithUser) {
+    const actor = actorOf(request);
+    return withTenant(pool(), actor.tenantId, (c) => listArchivedAgents(c, actor.tenantId));
+  }
+
+  @Post(':id/archivar')
+  @RequirePermission('agents.configure')
+  @ApiOperation({ summary: 'Archiva un asistente: deja de contestar y sale de la lista, sin perder su historial' })
+  async archivar(@Req() request: WithUser, @Param('id') id: string) {
+    return this.cambiarArchivo(request, id, archivarAsistente);
+  }
+
+  @Post(':id/restaurar')
+  @RequirePermission('agents.configure')
+  @ApiOperation({ summary: 'Restaura un asistente archivado: vuelve apagado' })
+  async restaurar(@Req() request: WithUser, @Param('id') id: string) {
+    return this.cambiarArchivo(request, id, restaurarAsistente);
+  }
+
+  private async cambiarArchivo(request: WithUser, id: string, accion: typeof archivarAsistente) {
+    const actor = actorOf(request);
+    try {
+      return await withTenant(pool(), actor.tenantId, (c) =>
+        accion(c, { tenantId: actor.tenantId, agentId: id, actor: actor.userId, requestId: request.requestId }),
+      );
+    } catch (err) {
       const message = (err as Error).message;
       if (/No encontramos/.test(message)) throw new NotFoundException({ code: 'AGENT_NOT_FOUND', message });
       throw err;

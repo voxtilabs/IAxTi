@@ -566,6 +566,40 @@ export const OPERACIONES_DE_LA_API: Record<string, OperacionDeLaApi> = {
       "additionalProperties": false
     }
   },
+  "AgentsController_archivados": {
+    "metodo": "GET",
+    "ruta": "/v1/agents/archivados",
+    "resumen": "Asistentes archivados del negocio",
+    "permiso": "agents.configure",
+    "modulo": "agents",
+    "soloSesion": false,
+    "argumentos": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  "AgentsController_archivar": {
+    "metodo": "POST",
+    "ruta": "/v1/agents/{id}/archivar",
+    "resumen": "Archiva un asistente: deja de contestar y sale de la lista, sin perder su historial",
+    "permiso": "agents.configure",
+    "modulo": "agents",
+    "soloSesion": false,
+    "argumentos": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-iaxti-en": "ruta"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
   "AgentsController_atender": {
     "metodo": "POST",
     "ruta": "/v1/agents/{id}/atender",
@@ -1121,6 +1155,27 @@ export const OPERACIONES_DE_LA_API: Record<string, OperacionDeLaApi> = {
           "type": "string"
         }
       },
+      "additionalProperties": false
+    }
+  },
+  "AgentsController_restaurar": {
+    "metodo": "POST",
+    "ruta": "/v1/agents/{id}/restaurar",
+    "resumen": "Restaura un asistente archivado: vuelve apagado",
+    "permiso": "agents.configure",
+    "modulo": "agents",
+    "soloSesion": false,
+    "argumentos": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-iaxti-en": "ruta"
+        }
+      },
+      "required": [
+        "id"
+      ],
       "additionalProperties": false
     }
   },
