@@ -26,12 +26,48 @@ import { INSTRUCCION_DE_VISTA, extraerVista, type Vista } from './vistas';
  * espera a cada uno (#712).
  *
  * Buscar la herramienta, a veces mirar de nuevo, preparar la acción, y
- * contestar. Treinta segundos por paso: generoso para una llamada normal —lo
+ * contestar. Ocho y no seis desde #1436: cambiar un asistente pide además ver
+ * cómo está y qué puede hacer, y el último paso queda reservado para el texto.
+ * Treinta segundos por paso: generoso para una llamada normal —lo
  * normal son segundos— y suficiente para que un proveedor lento no corte la
  * conversación en el primer viaje.
  */
-const PASOS = 6;
+const PASOS = 8;
 const MS_POR_PASO = 30_000;
+
+/** Lo que se le dice en el último paso, que ya no puede usar herramientas. */
+const CIERRE =
+  'Este es tu último mensaje de la vuelta y ya no puedes usar herramientas. Contesta en pocas líneas ' +
+  'qué alcanzaste a ver y qué quedó esperando el visto bueno, si algo quedó. NO digas que hiciste, ' +
+  'cambiaste o propusiste nada que una herramienta no te haya confirmado: si no alcanzaste, dilo y ' +
+  'ofrece seguir.';
+
+/**
+ * El respaldo si aun así llega vacío: la persona nunca ve un globo en blanco.
+ * Dice solo lo que consta —si hay una propuesta esperando o no—.
+ */
+export function textoSiVinoVacio(propuesta: boolean): string {
+  return propuesta
+    ? 'Te dejé el cambio propuesto. Revísalo antes de aprobarlo: todavía no se aplicó nada.'
+    : 'No alcancé a terminar lo que me pediste y no quedó ningún cambio esperando. Pídemelo de nuevo, si puedes en partes más cortas.';
+}
+
+/** Palabras que aparecen en casi todas las rutas y no distinguen ninguna. */
+const SIN_PESO = new Set(
+  'que del las los una uno con por para como cual este esta hoy sus les hay mis'.split(' '),
+);
+const sinTildes = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/**
+ * Las palabras que de verdad buscan (#1436). «a», «y» o «de» coincidían por
+ * subcadena con casi cualquier ruta, así que una frase larga empataba todo y
+ * el modelo gastaba los pasos volviendo a buscar.
+ */
+export function palabrasQueBuscan(consulta: string): string[] {
+  const todas = sinTildes(consulta).split(/[^a-z0-9ñ]+/).filter((p) => p.length >= 3 && !SIN_PESO.has(p));
+  // La raíz: «asistentes» encuentra «asistente» y «cambiar», «cambia».
+  return [...new Set(todas.map((p) => (p.length > 5 ? p.replace(/(es|s|r)$/, '') : p)))];
+}
 
 /**
  * El Agente General (#493, ADR-0025).
@@ -283,7 +319,7 @@ const INSTRUCCION = [
   '  herramienta o no se dice.',
   '- Una acción por respuesta. Si hacen falta varias, haz la primera y ofrece la siguiente.',
   '',
-  'Sobre los asistentes del negocio (puedes crearlos):',
+  'Sobre los asistentes del negocio (puedes crearlos, cambiarlos y archivarlos):',
   '- Un negocio puede tener VARIOS, cada uno con un objetivo distinto: vender, responder sobre los',
   '  números, confirmar horas. Que sean varios no es un lujo: un asistente con dos objetivos',
   '  contesta peor los dos.',
@@ -302,6 +338,11 @@ const INSTRUCCION = [
   '  inventan: si la persona ya los dio, van en el detalle con sus palabras; si no, ofrece cargarlos',
   '  después en el conocimiento del negocio. No pidas el proveedor ni el modelo: eso lo pone el producto.',
   '- Nace en modo asistido: propone y una persona manda. Nunca ofrezcas dejarlo solo de entrada.',
+  '- Para CAMBIAR uno: agents.list trae cómo está hoy y agents.update lo cambia. Cambia solo lo que',
+  '  pidieron y conserva el resto. No agregues ofertas, pruebas gratis, precios ni plazos que la',
+  '  persona no escribió.',
+  '- Si el asistente necesita hacer algo en el negocio (dejar una nota, agendar, pasar a una persona),',
+  '  mira primero qué herramientas admite y cuáles tiene: prometerlo en el texto no se las da.',
   '- No te presentes de nuevo en cada respuesta.',
 ].join('\n');
 
@@ -456,10 +497,10 @@ export async function conversarConElAgenteGeneral(
       additionalProperties: false,
     },
     ejecutar: async (args) => {
-      const palabras = String(args.consulta ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const palabras = palabrasQueBuscan(String(args.consulta ?? ''));
       if (!palabras.length) return { error: 'Dime qué buscar.' };
       const puntuar = (h: Herramienta) => {
-        const heno = `${h.nombre} ${h.descripcion} ${h.modulo ?? ''}`.toLowerCase();
+        const heno = sinTildes(`${h.nombre} ${h.descripcion} ${h.modulo ?? ''}`);
         return palabras.reduce((n, p) => n + (heno.includes(p) ? 1 : 0), 0);
       };
       const halladas = disponibles
@@ -624,6 +665,7 @@ export async function conversarConElAgenteGeneral(
       tools: queFalta ? [buscar, preparar, queFalta] : [buscar, preparar],
       // Buscar, a veces mirar de nuevo, preparar, y contestar.
       maxSteps: PASOS,
+      cierre: CIERRE,
       /**
        * Su propio presupuesto, porque son seis viajes y no uno (#712).
        *
@@ -701,7 +743,11 @@ export async function conversarConElAgenteGeneral(
    * prosa, sin el bloque ```vista crudo. Si el bloque no valida, se descarta
    * la vista y la respuesta queda como siempre fue.
    */
-  const { texto, vista } = extraerVista(res.text);
+  const extraido = extraerVista(res.text);
+  const { vista } = extraido;
+  // Un globo vacío no dice nada y la corrida figura «ok» (#1436). Con una
+  // vista, la vista ES la respuesta.
+  const texto = extraido.texto.trim() || vista ? extraido.texto : textoSiVinoVacio(propuesta !== null);
 
   const registro = await registrarCorrida(client, {
     tenantId: input.tenantId,
