@@ -171,7 +171,7 @@ export async function porQueNoHaySugerencia(
     // Se distingue "no hay ninguno" de "el que hay está apagado": son dos
     // arreglos distintos y el segundo es un interruptor.
     const hay = await client.query(
-      `SELECT 1 FROM agents WHERE tenant_id = $1 AND (objetivo IS NULL OR objetivo <> 'estadisticas') LIMIT 1`,
+      `SELECT 1 FROM agents WHERE tenant_id = $1 AND archived_at IS NULL AND (objetivo IS NULL OR objetivo <> 'estadisticas') LIMIT 1`,
       [input.tenantId],
     );
     return describirSinSugerencia((hay.rowCount ?? 0) > 0 ? 'asistente_apagado' : 'sin_asistente');

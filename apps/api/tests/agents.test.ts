@@ -124,6 +124,31 @@ describe('/v1/agents (#47)', () => {
     expect(pirata.status).toBe(400);
   });
 
+  it('archivar es del ADMIN; archivado sale de la lista y restaurado vuelve apagado (#1435)', async () => {
+    const creado = await (
+      await pedir(duena, '/agents', { method: 'POST', body: JSON.stringify({ name: 'De paso' }) })
+    ).json();
+    const negado = await pedir(vendedor, `/agents/${creado.id}/archivar`, { method: 'POST' });
+    expect(negado.status).toBe(403);
+    expect((await pedir(vendedor, '/agents/archivados')).status).toBe(403);
+
+    expect((await pedir(duena, `/agents/${creado.id}/archivar`, { method: 'POST' })).status).toBe(201);
+    const ids = async (ruta: string) =>
+      (await (await pedir(duena, ruta)).json()).map((a: { id: string }) => a.id);
+    expect(await ids('/agents')).not.toContain(creado.id);
+    expect(await ids('/agents/archivados')).toContain(creado.id);
+    const editar = await pedir(duena, `/agents/${creado.id}`, { method: 'PUT', body: JSON.stringify({ active: true }) });
+    expect(editar.status).toBe(404);
+
+    const restaurado = await (await pedir(duena, `/agents/${creado.id}/restaurar`, { method: 'POST' })).json();
+    expect(restaurado.active).toBe(false);
+    expect(await ids('/agents')).toContain(creado.id);
+
+    const ajeno = await pedir(duena, `/agents/${randomUUID()}/archivar`, { method: 'POST' });
+    expect(ajeno.status).toBe(404);
+    expect((await ajeno.json()).code).toBe('AGENT_NOT_FOUND');
+  });
+
   it('sin llave del proveedor, correr avisa claro (503) — jamás tier gratis', async () => {
     const [agente] = await (await pedir(duena, '/agents')).json();
     const res = await pedir(vendedor, `/agents/${agente.id}/run`, {

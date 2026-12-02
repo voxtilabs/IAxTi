@@ -239,7 +239,7 @@ export async function promptsActivos(pool: Pool, tenantId?: string): Promise<Pro
           WHERE r.tenant_id = a.tenant_id
           ORDER BY created_at DESC LIMIT 1
        ) ev ON true
-      ${tenantId ? 'WHERE a.tenant_id = $1' : ''}
+      WHERE a.archived_at IS NULL ${tenantId ? 'AND a.tenant_id = $1' : ''}
       ORDER BY a.tenant_id, a.name
       LIMIT 200`,
     tenantId ? [tenantId] : [],

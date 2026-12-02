@@ -88,3 +88,17 @@ export function cuantasCosas(n: number): string {
   if (n === 0) return 'Todavía solo conversa';
   return n === 1 ? 'Puede hacer 1 cosa' : `Puede hacer ${n} cosas`;
 }
+
+/**
+ * Qué les pasa a los clientes si se archiva este (#1435). El despacho toma el
+ * PRIMERO prendido que atiende clientes, así que archivar al que atiende puede
+ * poner a contestar a otro sin que nadie lo haya elegido: se dice con nombre.
+ * La lista llega en el orden del servidor, que es el del despacho.
+ */
+export function loQuePasaAlArchivar(a: AsistenteDto, todos: AsistenteDto[], objetivos: ObjetivoDto[]): string {
+  if (!a.atiende) return 'Sale de tu lista y deja de trabajar.';
+  const sigue = todos.find((x) => x.id !== a.id && !estaApagado(x) && destinatarioDe(x, objetivos) === 'cliente');
+  return sigue
+    ? `Deja de atender a tus clientes y desde ahora les contesta ${sigue.name}.`
+    : 'Deja de atender a tus clientes y nadie más les contesta: quedan para ti en la bandeja.';
+}

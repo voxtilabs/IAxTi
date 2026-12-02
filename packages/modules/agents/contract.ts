@@ -13,6 +13,7 @@ export {
   createAgent,
   updateAgent,
   listAgents,
+  listArchivedAgents,
   getAgent,
   MODOS_DEL_ASISTENTE,
 } from './application/agents';
@@ -76,6 +77,7 @@ export {
 } from './application/copilot';
 export type { Suggestion } from './application/copilot';
 export { elegirQuienAtiende, NoAtiendeClientes } from './application/quien-atiende';
+export { archivarAsistente, restaurarAsistente } from './application/archivar-asistente';
 export { parseSuggestion, FORMATO_SUGERENCIA } from './domain/parser';
 export type { AccionPropuesta } from './domain/parser';
 export { aplicarAccionDeLaSugerencia } from './application/acciones-que-se-proponen';

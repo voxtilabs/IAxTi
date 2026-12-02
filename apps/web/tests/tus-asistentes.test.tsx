@@ -38,6 +38,8 @@ vi.mock('next/link', () => ({
 }));
 
 import { apiFetch } from '../lib/api';
+import { loQuePasaAlArchivar } from '../components/asistentes/textos';
+import { trazosDelSello } from '../components/asistentes/sello';
 import { TusAsistentes } from '../components/asistentes/tus-asistentes';
 import {
   AsistenteFijo,
@@ -96,12 +98,25 @@ const herramienta = (nombre: string, rotulo: string, escribe: boolean) => ({
 });
 
 let asistentes = [SOFIA, PRECIOS, NUMEROS];
+let archivados: Array<{ id: string; name: string; archivedAt: string }> = [];
 
 beforeEach(() => {
   asistentes = [SOFIA, PRECIOS, NUMEROS];
+  archivados = [];
   pedir.mockReset();
   pedir.mockImplementation(async (_c, _s, _t, ruta: string, init?: RequestInit) => {
     if (ruta === '/agents') return asistentes as never;
+    if (ruta === '/agents/archivados') return archivados as never;
+    if (ruta === '/agents/sofia/archivar' && init?.method === 'POST') {
+      archivados = [{ id: 'sofia', name: 'Sofía', archivedAt: '2026-12-02T15:00:00Z' }];
+      asistentes = [{ ...PRECIOS, atiende: true }, NUMEROS];
+      return SOFIA as never;
+    }
+    if (ruta === '/agents/sofia/restaurar' && init?.method === 'POST') {
+      archivados = [];
+      asistentes = [{ ...SOFIA, active: false, atiende: false }, { ...PRECIOS, atiende: true }, NUMEROS];
+      return SOFIA as never;
+    }
     if (ruta === '/agents/objetivos') return OBJETIVOS.map((o) => ({ ...o, disponible: true, faltan: [], requiere: [], datosMinimos: [], detallePorDefecto: '', mide: false })) as never;
     if (ruta === '/agents/sofia/herramientas') {
       return {
@@ -167,6 +182,56 @@ describe('Tus asistentes (#1429)', () => {
     expect(within(ayudan).getByRole('article', { name: 'IAxTi' })).toBeTruthy();
     const atienden = screen.getByRole('region', { name: 'Atienden a tus clientes' });
     expect(within(atienden).queryByRole('article', { name: 'Números' })).toBeNull();
+  });
+});
+
+describe('archivar un asistente (#1435)', () => {
+  it('archivar al que atiende nombra a quien va a contestar, y después aparece en archivados', async () => {
+    const usuario = userEvent.setup();
+    render(<TusAsistentes />);
+    const sofia = await screen.findByRole('article', { name: 'Sofía' });
+    await usuario.click(within(sofia).getByRole('button', { name: 'Archivar' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(within(dialogo).getByText(/desde ahora les contesta Precios/)).toBeTruthy();
+    // Abrir el diálogo no archiva nada.
+    expect(pedir.mock.calls.some(([, , , r]) => String(r).endsWith('/archivar'))).toBe(false);
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Archivar Sofía' }));
+    const seccion = await screen.findByRole('region', { name: 'Asistentes archivados' });
+    expect(within(seccion).getByText('Sofía')).toBeTruthy();
+    expect(screen.queryByRole('article', { name: 'Sofía' })).toBeNull();
+  });
+
+  it('cancelar no llama a nadie', async () => {
+    const usuario = userEvent.setup();
+    render(<TusAsistentes />);
+    const precios = await screen.findByRole('article', { name: 'Precios' });
+    await usuario.click(within(precios).getByRole('button', { name: 'Archivar' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(within(dialogo).getByText(/Sale de tu lista y deja de trabajar/)).toBeTruthy();
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }));
+    expect(pedir.mock.calls.some(([, , , r]) => String(r).endsWith('/archivar'))).toBe(false);
+  });
+
+  it('restaurar lo devuelve a la lista, apagado', async () => {
+    archivados = [{ id: 'sofia', name: 'Sofía', archivedAt: '2026-12-02T15:00:00Z' }];
+    asistentes = [{ ...PRECIOS, atiende: true }, NUMEROS];
+    const usuario = userEvent.setup();
+    render(<TusAsistentes />);
+    const seccion = await screen.findByRole('region', { name: 'Asistentes archivados' });
+    await usuario.click(within(seccion).getByText('Archivados'));
+    await usuario.click(within(seccion).getByRole('button', { name: 'Restaurar' }));
+    const sofia = await screen.findByRole('article', { name: 'Sofía' });
+    expect(within(sofia).getByText('Apagado')).toBeTruthy();
+  });
+
+  it('sin otro que conteste, lo dice: nadie más les contesta', () => {
+    const objetivos = OBJETIVOS as never;
+    expect(loQuePasaAlArchivar(SOFIA as never, [SOFIA, { ...PRECIOS, active: false }, NUMEROS] as never, objetivos)).toMatch(/nadie más les contesta/);
+  });
+
+  it('el sello es estable para el mismo asistente y distinto entre dos', () => {
+    expect(trazosDelSello('sofia', 4)).toEqual(trazosDelSello('sofia', 4));
+    expect(trazosDelSello('sofia', 4)).not.toEqual(trazosDelSello('precios', 4));
   });
 });
 
