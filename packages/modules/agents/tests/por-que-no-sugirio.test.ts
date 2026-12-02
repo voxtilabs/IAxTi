@@ -89,7 +89,9 @@ describe('por qué no hay sugerencia', () => {
     const r = await preguntar();
     expect(r.codigo).toBe('sin_asistente');
     expect(r.loArreglaElNegocio).toBe(true);
-    expect(r.queHacer).toContain('Ajustes');
+    // Dice DÓNDE se crea: desde #1433 es «Tus asistentes» (antes «Ajustes → IA»,
+    // un nombre que la app ya no usa).
+    expect(r.queHacer).toContain('«Tus asistentes»');
   });
 
   it('con el asistente APAGADO dice eso, que es otro arreglo', async () => {
@@ -100,7 +102,9 @@ describe('por qué no hay sugerencia', () => {
       createAgent(c, { tenantId: tenant, name: 'Sofía', objetivo: 'vender' }),
     );
     await en((c) => updateAgent(c, { tenantId: tenant, agentId: agente.id, active: false }));
-    expect((await preguntar()).codigo).toBe('asistente_apagado');
+    const apagado = await preguntar();
+    expect(apagado.codigo).toBe('asistente_apagado');
+    expect(apagado.queHacer).toContain('«Tus asistentes»');
     await en((c) => updateAgent(c, { tenantId: tenant, agentId: agente.id, active: true }));
   });
 
