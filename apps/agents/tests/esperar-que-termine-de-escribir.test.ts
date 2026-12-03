@@ -115,6 +115,8 @@ describe('el respiro al encolar (#1223)', () => {
   it('el job de la IA se encola con delay y sale del entorno', () => {
     expect(MAIN).toMatch(/const ESPERA_PARA_TERMINAR_MS = enteroDeEntorno\('AGENTS_ESPERA_MS', [1-9]/);
     const bloque = MAIN.slice(MAIN.indexOf("'suggest',"), MAIN.indexOf('.catch(', MAIN.indexOf("'suggest',")));
-    expect(bloque).toContain('delay: ESPERA_PARA_TERMINAR_MS');
+    // La espera depende del mensaje desde #1447, con la del entorno de base.
+    expect(bloque).toMatch(/delay: esperaParaTerminar\(/);
+    expect(bloque).toContain('base: ESPERA_PARA_TERMINAR_MS');
   });
 });

@@ -213,6 +213,26 @@ describe('la corrida autónoma (#49)', () => {
     expect(eventos.rows.map((r) => r.name).sort()).toEqual(['agent.escalated', 'conversation.handoff_requested']);
   });
 
+  it('a un «gracias» después de una afirmación no se le contesta, y no gasta un token (#1447)', async () => {
+    const decir = async (nuestro: string) => {
+      const conv = await conversacionNueva('Gracias!');
+      await withTenant(admin, tenant, (c) =>
+        setConversationMode(c, { tenantId: tenant, conversationId: conv, mode: 'autonomous', actor: 'user-1' }),
+      );
+      await admin.query(
+        `INSERT INTO messages (tenant_id, conversation_id, direction, type, body, author_kind) VALUES ($1,$2,'out','texto',$3,'agent')`,
+        [tenant, conv, nuestro],
+      );
+      return alAire(conv, fabricaOk);
+    };
+    const cuantas = async () => (await admin.query('SELECT count(*)::int AS n FROM agent_executions WHERE tenant_id = $1', [tenant])).rows[0].n;
+    const antes = await cuantas();
+    expect(await decir('Le aviso al equipo.')).toEqual({ action: 'silencio' });
+    expect(await cuantas()).toBe(antes);
+    // Después de una pregunta puede ser la respuesta: se contesta.
+    expect((await decir('¿Le acomoda el jueves?')).action).toBe('reply');
+  });
+
   it('al escalar, el cliente recibe un aviso — nunca silencio (#1019)', async () => {
     const conv = await conversacionNueva('quiero hablar con una persona');
     await withTenant(admin, tenant, (c) =>

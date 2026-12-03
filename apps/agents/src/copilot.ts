@@ -442,6 +442,9 @@ export async function processSuggest(
       }
       return { autoReplied, oportunidad, transcribed };
     }
+    if (auto.action === 'silencio') {
+      return { skipped: 'la persona cerró y no pidió nada: no se le contesta', transcribed };
+    }
     if (auto.action === 'none') {
       return { skipped: 'sin agente activo', transcribed };
     }
