@@ -31,6 +31,11 @@ import {
   createAgent,
   getAgent,
   getQuota,
+  LARGO_DEL_NOMBRE,
+  leerVersion,
+  listarVersiones,
+  nombrarVersionDeHoy,
+  type Objetivo,
   herramientasExpuestas,
   iaSettings,
   archivarAsistente,
@@ -49,11 +54,14 @@ import {
   restaurarAsistente,
   runAgentTask,
   updateAgent,
+  volverAVersion,
 } from '@iaxti/module-agents';
 import { getTenantSettings, updateTenantSettings } from '@iaxti/module-organizations';
 import { catalogoDeMetricas, metricaEnRango } from '@iaxti/module-analytics';
 // El tipo de cambio sale del contrato de `billing`, que es su dueño (#575).
 import { usdClpRate } from '@iaxti/module-billing';
+import type { PoolClient } from 'pg';
+import { quienFue, quienesSon } from '@iaxti/module-identity';
 import { z } from 'zod';
 import {
   agenteQueConfigura,
@@ -435,6 +443,18 @@ const CambiosDelAsistente = objetoCerrado(
   'el asistente',
 );
 
+const NombreDeVersion = objetoCerrado(
+  {
+    nombre: textoRequerido('Ponle un nombre a la versión, por ejemplo «Navidad».').max(
+      LARGO_DEL_NOMBRE,
+      `El nombre de la versión va en hasta ${LARGO_DEL_NOMBRE} caracteres.`,
+    ),
+  },
+  'la versión',
+);
+
+const esUuid = (t: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t);
+
 @ApiTags('agents')
 @Controller('agents')
 @RequireModule('agents')
@@ -710,6 +730,150 @@ export class AgentsController {
     }
   }
 
+  /** Lo que se valida al editar y también al volver a una versión (#1439). */
+  private async validarCambio(
+    c: PoolClient,
+    tenantId: string,
+    id: string,
+    cambio: {
+      allowedTools?: string[];
+      objetivo?: Objetivo | null;
+      provider?: string;
+      model?: string;
+      promptVersion?: string | null;
+    },
+  ): Promise<void> {
+    /*
+     * Las herramientas que manda se validan ACÁ y no solo en la pantalla
+     * (#1285).
+     *
+     * La pantalla filtra por destinatario, pero una llave de API entra por
+     * la misma puerta sin pasar por ninguna pantalla. Sin esta validación,
+     * un `PUT` con `allowedTools: ['analytics.metrica']` sobre un asistente
+     * de WhatsApp le colgaría las cifras del negocio a un bot que habla con
+     * clientes — el agujero exacto que la #410 cerró por el otro lado.
+     *
+     * Y lo segundo: una herramienta que no existe se guardaba sin chistar.
+     * No rompía nada porque `allowedToolsFor` la filtra después, pero el
+     * dueño guardaba algo que no hacía nada y nadie se lo decía.
+     */
+    if (cambio.allowedTools !== undefined) {
+      const agente = await getAgentContract(c, tenantId, id);
+      // El objetivo puede venir cambiado en el MISMO cuerpo, y entonces
+      // manda el nuevo: validar contra el viejo rechazaría una
+      // configuración legítima.
+      const objetivo = cambio.objetivo === undefined ? agente.objetivo : cambio.objetivo;
+      const destinatario = objetivo ? DEFINICIONES[objetivo].destinatario : ('cliente' as const);
+      const malas = cambio.allowedTools.filter((t) => !sirveParaEseAsistente(t, destinatario));
+      if (malas.length) {
+        throw new BadRequestException({
+          code: 'AGENT_TOOL_INVALID',
+          message:
+            `Estas no se le pueden dar a este asistente: ${malas.join(', ')}. ` +
+            (destinatario === 'cliente'
+              ? 'Las cifras del negocio son del asistente del dueño, no de uno que atiende clientes.'
+              : 'Un asistente del dueño no toma ni mueve horas de clientes.'),
+        });
+      }
+    }
+    // El gate (#53): a una config con score MENOR no se pasa. Solo
+    // bloquea cuando hay evaluaciones de ambas versiones.
+    const cambiaConfig =
+      cambio.provider !== undefined || cambio.model !== undefined || cambio.promptVersion !== undefined;
+    if (cambiaConfig) {
+      const agente = await getAgentContract(c, tenantId, id);
+      const gate = await evalGate(c, tenantId, agente, {
+        provider: cambio.provider ?? agente.provider,
+        model: cambio.model ?? agente.model,
+        promptVersion: cambio.promptVersion ?? agente.promptVersion,
+      });
+      if (!gate.allowed) {
+        throw new ConflictException({
+          code: 'EVAL_REGRESSION',
+          message: `Esa versión rinde peor en la evaluación (${gate.candidata} vs ${gate.actual}). Mejora el prompt o el dataset antes de cambiar.`,
+        });
+      }
+    }
+  }
+
+  @Get(':id/versiones')
+  @RequirePermission('agents.configure')
+  @ApiOperation({ summary: 'Historial de un asistente: cómo estuvo configurado en cada cambio y quién lo cambió' })
+  @ApiQuery({ name: 'antesDe', required: false, type: Number })
+  async versiones(@Req() request: WithUser, @Param('id') id: string, @Query('antesDe') antesDe?: string) {
+    const actor = actorOf(request);
+    const cursor = antesDe === undefined ? undefined : this.numeroDeVersion(antesDe);
+    return withTenant(pool(), actor.tenantId, async (c) => {
+      const pagina = await listarVersiones(c, { tenantId: actor.tenantId, agentId: id, antesDe: cursor });
+      const quien = await quienesSon(c, actor.tenantId, pagina.versiones.map((v) => v.actor).filter(esUuid));
+      return {
+        ...pagina,
+        versiones: pagina.versiones.map((v) => ({ ...v, quien: esUuid(v.actor) ? quienFue(quien, v.actor) : null })),
+      };
+    });
+  }
+
+  @Post(':id/versiones')
+  @RequirePermission('agents.configure')
+  @ApiOperation({ summary: 'Le pone nombre a cómo está hoy el asistente («Navidad»), para volver después' })
+  async nombrarVersion(
+    @Req() request: WithUser,
+    @Param('id') id: string,
+    @Cuerpo(NombreDeVersion) body: z.infer<typeof NombreDeVersion>,
+  ) {
+    const actor = actorOf(request);
+    return this.conVersiones(() =>
+      withTenant(pool(), actor.tenantId, (c) =>
+        nombrarVersionDeHoy(c, {
+          tenantId: actor.tenantId,
+          agentId: id,
+          nombre: body.nombre,
+          actor: actor.userId,
+          requestId: request.requestId,
+        }),
+      ),
+    );
+  }
+
+  @Post(':id/versiones/:numero/volver')
+  @RequirePermission('agents.configure')
+  @ApiOperation({ summary: 'Vuelve la configuración del asistente a una versión anterior; no lo prende ni lo apaga' })
+  async volver(@Req() request: WithUser, @Param('id') id: string, @Param('numero') numero: string) {
+    const actor = actorOf(request);
+    const n = this.numeroDeVersion(numero);
+    return this.conVersiones(() =>
+      withTenant(pool(), actor.tenantId, async (c) => {
+        const de = { tenantId: actor.tenantId, agentId: id, numero: n };
+        const { config } = await leerVersion(c, de);
+        await this.validarCambio(c, actor.tenantId, id, {
+          ...config,
+          objetivo: config.objetivo as Objetivo | null,
+        });
+        await volverAVersion(c, { ...de, actor: actor.userId, requestId: request.requestId });
+        return getAgent(c, actor.tenantId, id);
+      }),
+    );
+  }
+
+  private numeroDeVersion(texto: string): number {
+    const n = Number(texto);
+    if (!Number.isInteger(n) || n < 1 || n > 2_147_483_647) {
+      throw new BadRequestException({ code: 'VERSION_INVALID', message: 'La versión va por su número, por ejemplo 4.' });
+    }
+    return n;
+  }
+
+  private async conVersiones<T>(hacer: () => Promise<T>): Promise<T> {
+    try {
+      return await hacer();
+    } catch (err) {
+      const message = (err as Error).message;
+      if (/No encontramos esa versión/.test(message)) throw new NotFoundException({ code: 'VERSION_NOT_FOUND', message });
+      if (/No encontramos/.test(message)) throw new NotFoundException({ code: 'AGENT_NOT_FOUND', message });
+      throw err;
+    }
+  }
+
   @Put(':id')
   @RequirePermission('agents.configure')
   @ApiOperation({ summary: 'Edita el asistente — cambiar de modelo no es deploy' })
@@ -721,57 +885,7 @@ export class AgentsController {
     const actor = actorOf(request);
     try {
       return await withTenant(pool(), actor.tenantId, async (c) => {
-        /*
-         * Las herramientas que manda se validan ACÁ y no solo en la pantalla
-         * (#1285).
-         *
-         * La pantalla filtra por destinatario, pero una llave de API entra por
-         * la misma puerta sin pasar por ninguna pantalla. Sin esta validación,
-         * un `PUT` con `allowedTools: ['analytics.metrica']` sobre un asistente
-         * de WhatsApp le colgaría las cifras del negocio a un bot que habla con
-         * clientes — el agujero exacto que la #410 cerró por el otro lado.
-         *
-         * Y lo segundo: una herramienta que no existe se guardaba sin chistar.
-         * No rompía nada porque `allowedToolsFor` la filtra después, pero el
-         * dueño guardaba algo que no hacía nada y nadie se lo decía.
-         */
-        if (body.allowedTools !== undefined) {
-          const agente = await getAgentContract(c, actor.tenantId, id);
-          // El objetivo puede venir cambiado en el MISMO cuerpo, y entonces
-          // manda el nuevo: validar contra el viejo rechazaría una
-          // configuración legítima.
-          const objetivo = body.objetivo === undefined ? agente.objetivo : body.objetivo;
-          const destinatario = objetivo ? DEFINICIONES[objetivo].destinatario : ('cliente' as const);
-          const malas = body.allowedTools.filter((t) => !sirveParaEseAsistente(t, destinatario));
-          if (malas.length) {
-            throw new BadRequestException({
-              code: 'AGENT_TOOL_INVALID',
-              message:
-                `Estas no se le pueden dar a este asistente: ${malas.join(', ')}. ` +
-                (destinatario === 'cliente'
-                  ? 'Las cifras del negocio son del asistente del dueño, no de uno que atiende clientes.'
-                  : 'Un asistente del dueño no toma ni mueve horas de clientes.'),
-            });
-          }
-        }
-        // El gate (#53): a una config con score MENOR no se pasa. Solo
-        // bloquea cuando hay evaluaciones de ambas versiones.
-        const cambiaConfig =
-          body.provider !== undefined || body.model !== undefined || body.promptVersion !== undefined;
-        if (cambiaConfig) {
-          const agente = await getAgentContract(c, actor.tenantId, id);
-          const gate = await evalGate(c, actor.tenantId, agente, {
-            provider: body.provider ?? agente.provider,
-            model: body.model ?? agente.model,
-            promptVersion: body.promptVersion ?? agente.promptVersion,
-          });
-          if (!gate.allowed) {
-            throw new ConflictException({
-              code: 'EVAL_REGRESSION',
-              message: `Esa versión rinde peor en la evaluación (${gate.candidata} vs ${gate.actual}). Mejora el prompt o el dataset antes de cambiar.`,
-            });
-          }
-        }
+        await this.validarCambio(c, actor.tenantId, id, body);
         return updateAgent(c, {
           ...body,
           tenantId: actor.tenantId,

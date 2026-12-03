@@ -13,6 +13,7 @@ import { ModoAutonomo } from '../modo-autonomo';
 import { LogroDelObjetivo } from '../logro-del-objetivo';
 import { Evaluaciones } from '../evaluaciones';
 import { ArchivarAsistente } from './archivar-asistente';
+import { Historial } from './historial';
 import { MarcaDelAsistente } from './marca-del-asistente';
 import { QueAtiendaEste } from './que-atienda-este';
 import {
@@ -182,6 +183,15 @@ export function FichaDelAsistente({ id }: { id: string }) {
           onListo={() => router.push('/ajustes/asistentes')}
         />
       </section>
+
+      <Historial
+        id={asistente.id}
+        nombre={asistente.name}
+        onVuelta={() => {
+          void cargar();
+          setVersion((v) => v + 1);
+        }}
+      />
 
       <AsistenteFijo key={version} id={asistente.id}>
         <QuePuedeHacer />

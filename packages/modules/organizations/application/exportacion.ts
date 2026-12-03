@@ -90,6 +90,8 @@ export const TABLAS_EXPORTADAS = [
   // contacto: se exporta con él, como todo lo que decimos que guardamos.
   'agent_goal_attempts',
   'agents',
+  // Cómo estuvo configurado cada asistente (#1439): es texto del negocio.
+  'agent_versions',
   // Las conversaciones de configuración con el Agente General (#1131). Es
   // texto que la persona escribió sobre su negocio: se exporta como todo lo
   // que decimos que guardamos. Caducan solas a los 30 días (ADR-0029), así
