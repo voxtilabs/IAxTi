@@ -127,6 +127,8 @@ export interface Message {
    * con foto se veía vacío en la bandeja (#460).
    */
   attachments: Array<{ key: string; name: string; contentType: string }>;
+  /** Lo que dice el audio, transcrito (#48). Se proyecta desde #1444. */
+  transcription: string | null;
   /**
    * Cuántos llegaron y NO se alcanzaron a guardar. El inbound tolera que la
    * descarga falle —perder el texto por un adjunto sería peor— y las URLs
@@ -203,6 +205,7 @@ function rowToMessage(row: Record<string, unknown>): Message {
     authorId: (row.author_id as string) ?? null,
     providerMessageId: (row.provider_message_id as string) ?? null,
     attachments: adjuntosDeLaFila(row.attachments),
+    transcription: (row.transcription as string) ?? null,
     lostAttachments:
       (Array.isArray(row.attachments) ? row.attachments.length : 0) -
       adjuntosDeLaFila(row.attachments).length,
