@@ -66,6 +66,7 @@ import {
   conversationMode,
   listAgents,
   negociosDelPulso,
+  esperaParaTerminar,
   restaurarPausasVencidas,
   objetivoConsumers,
   purgarHilosViejos,
@@ -183,10 +184,14 @@ const REGLAS_DE_ENTRADA_MS = 2_000;
 
 /**
  * Cuánto se espera antes de que la IA conteste, para que la persona termine de
- * escribir (#1223). Cinco segundos: alcanza para juntar el «Hola» con lo que
- * viene atrás y no se siente como una espera.
+ * escribir (#1223). Es la espera NORMAL, desde su último mensaje: un saludo, una
+ * frase a medias o una foto esperan más, y una pregunta terminada, menos
+ * (#1447). Eran 5 s fijos: con gente que explica en varios mensajes, el bot
+ * contestaba en la mitad.
  */
-const ESPERA_PARA_TERMINAR_MS = enteroDeEntorno('AGENTS_ESPERA_MS', 5_000);
+const ESPERA_PARA_TERMINAR_MS = enteroDeEntorno('AGENTS_ESPERA_MS', 12_000);
+/** Más que esto ya no es esperar: es dejar a alguien sin respuesta. */
+const ESPERA_MAXIMA_POR_MENSAJE_MS = 30_000;
 
   const automationDeps: EngineDeps = {
     activeModules: ['conversations', 'crm'].filter((m) => registry.isActive(m)),
@@ -942,7 +947,10 @@ const ESPERA_PARA_TERMINAR_MS = enteroDeEntorno('AGENTS_ESPERA_MS', 5_000);
                  * El costo es honesto: la respuesta tarda estos segundos más.
                  * Es lo que cuesta no contestar dos veces.
                  */
-                delay: ESPERA_PARA_TERMINAR_MS,
+                delay: esperaParaTerminar(data.body, data.type, {
+                  base: ESPERA_PARA_TERMINAR_MS,
+                  tope: ESPERA_MAXIMA_POR_MENSAJE_MS,
+                }),
               },
             )
             .catch(() => {});

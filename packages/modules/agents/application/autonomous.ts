@@ -20,6 +20,7 @@ import { isAutonomousPaused } from './quota';
 import { activeAgent, refreshedContext } from './copilot';
 import { accionQueSePuedeProponer, accionesParaElPrompt } from './acciones-en-la-conversacion';
 import { fechaDeHoy } from '../domain/contexto';
+import { noPideRespuesta } from '../domain/turnos-de-la-persona';
 import type { Agent } from './agents';
 import { abrirIntento } from './objetivo-medido';
 import { quienesSon, quienFue, type Quien } from '@iaxti/module-identity';
@@ -323,6 +324,8 @@ export async function escalate(
 export type AutonomousOutcome =
   | { action: 'none' }
   | { action: 'assist' }
+  /** La persona cerró y no pidió nada (#1447): callarse es la respuesta. */
+  | { action: 'silencio' }
   | { action: 'escalated'; reason: string; aviso: string }
   /**
    * `firma` ya resuelta acá y no en el worker (#1227).
@@ -403,6 +406,17 @@ export async function autoRespondForInbound(
   );
   const detectado = detectEscalation(entrante.rows[0]?.body, limits.gatillos);
   if (detectado) return escalar(detectado);
+
+  // Después de los detectores: pedir una persona o reclamar nunca es cortesía.
+  // Contestarle a un «gracias» con otro párrafo es lo que delata a un bot
+  // (#1447), y no hace falta gastar un token para saberlo.
+  const nuestro = await client.query(
+    `SELECT body FROM messages
+      WHERE tenant_id = $1 AND conversation_id = $2 AND direction = 'out'
+      ORDER BY seq DESC LIMIT 1`,
+    [input.tenantId, input.conversationId],
+  );
+  if (noPideRespuesta(entrante.rows[0]?.body, nuestro.rows[0]?.body)) return { action: 'silencio' };
 
   // Más de N turnos sin avanzar: respuestas del asistente sin que un humano
   // del equipo haya intervenido desde entonces (SPEC §13, default 5).

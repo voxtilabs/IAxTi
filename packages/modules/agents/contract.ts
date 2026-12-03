@@ -84,6 +84,7 @@ export {
   nombrarVersionDeHoy,
   volverAVersion,
 } from './application/versiones';
+export { esperaParaTerminar } from './domain/turnos-de-la-persona';
 export { archivarAsistente, restaurarAsistente } from './application/archivar-asistente';
 export { parseSuggestion, FORMATO_SUGERENCIA } from './domain/parser';
 export type { AccionPropuesta } from './domain/parser';
