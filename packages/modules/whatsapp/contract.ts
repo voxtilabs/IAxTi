@@ -3,7 +3,7 @@ export const MODULE_ID = 'whatsapp' as const;
 // Zernio (#1317, ADR-0032): el adaptador de WhatsApp que queda. `baseDeZernio`
 // lo usa el worker de entrada para que la llave de una cuenta de Zernio pueda
 // ir a SU dominio al bajar adjuntos (#1335).
-export { createZernioProvider, entrantesSinTelefono } from './application/zernio';
+export { createZernioProvider, ecosDelTelefono, entrantesSinTelefono } from './application/zernio';
 export { baseDeZernio, ErrorDeZernio } from './application/zernio-base';
 export { llamarAZernio } from './application/zernio-base';
 export type { ConfigDeZernio } from './application/zernio-base';

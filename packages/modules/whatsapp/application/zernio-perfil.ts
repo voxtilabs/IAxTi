@@ -358,7 +358,7 @@ interface WebhookDeZernio {
 }
 
 /** Lo que hoy entiende el camino de entrada. Lo demás se suscribe cuando tenga quien lo lea. */
-const EVENTOS = ['message.received'] as const;
+const EVENTOS = ['message.received', 'message.sent'] as const;
 
 /**
  * El webhook de la cuenta, atado a su perfil y a su cuenta.

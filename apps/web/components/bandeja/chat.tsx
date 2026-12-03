@@ -8,7 +8,7 @@ import { ImagenDelMensaje } from './imagen-del-mensaje';
 import { PilotoAutomatico } from './piloto-automatico';
 import { Sugerencia, type OnSugerencia } from './sugerencia';
 
-import { Bot, Paperclip } from 'lucide-react';
+import { Bot, Paperclip, Smartphone } from 'lucide-react';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -664,6 +664,11 @@ export function Chat({
                 {m.authorKind === 'agent' && (
                   <p className="rotulo mb-1 flex items-center gap-1">
                     <Bot className="size-3.5" aria-hidden />Respondió el asistente
+                  </p>
+                )}
+                {m.desdeElTelefono && (
+                  <p className="rotulo mb-1 flex items-center gap-1">
+                    <Smartphone className="size-3.5" strokeWidth={1.5} aria-hidden />Desde el teléfono
                   </p>
                 )}
                 <p className="whitespace-pre-wrap text-cuerpo text-ink">{m.body}</p>

@@ -22,7 +22,7 @@ import {
   type ResultadoDeWebhook,
 } from '@iaxti/module-channels';
 import type { Pool } from 'pg';
-import { entrantesSinTelefono, eventoDeZernioEsDeLaCuenta } from '@iaxti/module-whatsapp';
+import { ecosDelTelefono, entrantesSinTelefono, eventoDeZernioEsDeLaCuenta } from '@iaxti/module-whatsapp';
 import { apiPool } from './db';
 import { conReintentoDeConexion, esFalloDeConexion } from './lib/arranque-en-frio';
 import type { WithRequestId } from './request-id';
@@ -264,6 +264,25 @@ export class WebhooksController {
         { jobId: `in-${account.id}-${m.providerMessageId}` },
       ));
       queued++;
+    }
+    // Lo que el negocio escribió desde su teléfono (#1449): por la misma cola y con
+    // su propio nombre, para que nunca se confunda con un mensaje del cliente.
+    if (esZernio) {
+      for (const eco of ecosDelTelefono(request.body)) {
+        await encolar(() => queue.add(
+          'eco-del-telefono',
+          {
+            moduleId: 'conversations',
+            tenantId: account.tenantId,
+            channelAccountId: account.id,
+            channel: account.kind,
+            ...eco,
+            requestId: request.requestId,
+          },
+          { jobId: `eco-${account.id}-${eco.providerMessageId}` },
+        ));
+        queued++;
+      }
     }
     return { received: queued, statuses: 0 };
   }

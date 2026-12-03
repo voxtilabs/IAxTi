@@ -284,7 +284,7 @@ describe('el webhook queda atado a su perfil y su cuenta', () => {
     expect(r.creado).toBe(true);
     expect(r.secreto).toMatch(/^[0-9a-f]{64}$/);
     const post = peticiones.find((p) => p.method === 'POST')!;
-    expect(post.body).toMatchObject({ profileIds: ['prof_A'], accountIds: ['acc_A'], secret: r.secreto, events: ['message.received'] });
+    expect(post.body).toMatchObject({ profileIds: ['prof_A'], accountIds: ['acc_A'], secret: r.secreto, events: ['message.received', 'message.sent'] });
   });
 
   it('correr el alta otra vez actualiza el mismo webhook: no deja dos que dupliquen cada mensaje', async () => {

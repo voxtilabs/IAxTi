@@ -47,6 +47,21 @@ export async function hiloDe(client: PoolClient, clave: ClaveDelHilo): Promise<s
   return r.rows[0]?.provider_thread_id ?? null;
 }
 
+/** De quién es un hilo: el camino inverso, para el eco del teléfono (#1449).
+ *  Acotado a la cuenta: el mismo id en otra cuenta no es esta conversación. */
+export async function peerDelHilo(
+  client: PoolClient,
+  input: { tenantId: string; cuentaId: string; hilo: string },
+): Promise<string | null> {
+  const r = await client.query<{ peer: string }>(
+    `SELECT peer FROM channel_threads
+      WHERE tenant_id = $1 AND channel_account_id = $2 AND provider_thread_id = $3
+      ORDER BY updated_at DESC LIMIT 1`,
+    [input.tenantId, input.cuentaId, input.hilo],
+  );
+  return r.rows[0]?.peer ?? null;
+}
+
 /**
  * Último gana: el proveedor es la fuente de verdad del hilo. Si Zernio rehace
  * una conversación, el próximo mensaje que entra trae el id nuevo y ese es el

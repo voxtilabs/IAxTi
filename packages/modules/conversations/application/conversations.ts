@@ -127,6 +127,8 @@ export interface Message {
    * con foto se veía vacío en la bandeja (#460).
    */
   attachments: Array<{ key: string; name: string; contentType: string }>;
+  /** Lo escribió el negocio desde su teléfono, no desde IAxTi (#1449). */
+  desdeElTelefono: boolean;
   /** Lo que dice el audio, transcrito (#48). Se proyecta desde #1444. */
   transcription: string | null;
   /**
@@ -206,6 +208,7 @@ function rowToMessage(row: Record<string, unknown>): Message {
     providerMessageId: (row.provider_message_id as string) ?? null,
     attachments: adjuntosDeLaFila(row.attachments),
     transcription: (row.transcription as string) ?? null,
+    desdeElTelefono: (row.meta as { eco?: unknown } | null)?.eco === '1',
     lostAttachments:
       (Array.isArray(row.attachments) ? row.attachments.length : 0) -
       adjuntosDeLaFila(row.attachments).length,
@@ -1023,6 +1026,22 @@ export async function registrarSalienteDelCanal(
     ...(input.requestId ? { requestId: input.requestId } : {}),
   });
   return { message, creado: true };
+}
+
+/** La conversación más reciente de un teléfono en un canal (#1449). No crea
+ *  ninguna: escribirle a alguien desde el teléfono no abre una acá. */
+export async function conversacionDeTelefono(
+  client: PoolClient,
+  input: { tenantId: string; phone: string; channel: string },
+): Promise<string | null> {
+  const r = await client.query(
+    `SELECT c.id FROM conversations c
+       JOIN contacts k ON k.tenant_id = c.tenant_id AND k.id = c.contact_id
+      WHERE c.tenant_id = $1 AND k.phone = $2 AND c.channel = $3 AND c.archived_at IS NULL
+      ORDER BY c.last_message_at DESC NULLS LAST LIMIT 1`,
+    [input.tenantId, input.phone, input.channel],
+  );
+  return (r.rows[0]?.id as string) ?? null;
 }
 
 export async function updateDeliveryStatusByProviderId(

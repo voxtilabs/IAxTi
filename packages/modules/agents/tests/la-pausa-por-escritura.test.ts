@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { createPool, runMigrations, withTenant } from '@iaxti/db';
-import { setConversationMode, conversationMode, pausarAutonomoPorEscritura, restaurarPausasVencidas } from '../application/autonomous';
+import { setConversationMode, conversationMode, pausarAutonomoPorEscritura, pausarSiContestaSolo, restaurarPausasVencidas } from '../application/autonomous';
+import { createAgent, updateAgent } from '../application/agents';
 
 /**
  * La regla de #1416: escribir de humano apaga la IA, con duración elegida.
@@ -94,5 +95,27 @@ describe('la pausa por escritura', () => {
       pausarAutonomoPorEscritura(cl, { tenantId: tenant, conversationId: c, duracion: '1h', actor: 'duena' }),
     );
     expect(await modo(c)).toBe('assist');
+  });
+});
+
+describe('con un asistente que contesta por horario (#1449)', () => {
+  it('escribir lo pausa aunque nadie lo haya marcado a mano, y al vencer manda otra vez su horario', async () => {
+    const c = convs[3]!;
+    await admin.query('DELETE FROM agent_conversation_modes WHERE tenant_id = $1', [tenant]);
+    const a = await withTenant(admin, tenant, (cl) =>
+      createAgent(cl, { tenantId: tenant, actor: 'test', name: 'Bot', defaultMode: 'autonomous', autonomousHours: { start: '00:00', end: '23:59', days: [0, 1, 2, 3, 4, 5, 6] } }),
+    );
+    const pausar = () => withTenant(admin, tenant, (cl) => pausarSiContestaSolo(cl, { tenantId: tenant, conversationId: c, duracion: '1h', actor: 'duena' }));
+    expect(await pausar()).toBe(true);
+    expect(await modo(c)).toBe('assist');
+    // Ya pausado: no hay nada que volver a pausar.
+    expect(await pausar()).toBe(false);
+    await admin.query("UPDATE agent_conversation_modes SET vuelve_el = now() - interval '1 minute' WHERE conversation_id = $1", [c]);
+    expect(await withTenant(admin, tenant, (cl) => restaurarPausasVencidas(cl, tenant))).toBe(1);
+    // Sin marca: ni `autonomous` a mano, que lo dejaría contestando fuera de hora.
+    expect(await modo(c)).toBeNull();
+    await withTenant(admin, tenant, (cl) => updateAgent(cl, { tenantId: tenant, agentId: a.id, defaultMode: 'assist' }));
+    expect(await pausar()).toBe(false);
+    await admin.query('DELETE FROM agents WHERE id = $1', [a.id]);
   });
 });

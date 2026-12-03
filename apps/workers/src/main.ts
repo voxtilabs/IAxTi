@@ -22,6 +22,7 @@ import {
 import { REPETIBLES } from './repetibles';
 import { sinSolaparse, candadoEnRedis } from './sin-solaparse';
 import { processInbound, type InboundJob } from './inbound';
+import { procesarEco, type EcoJob } from './eco-del-telefono';
 
 /**
  * Baja un archivo del negocio por su llave, para reindexar un PDF (#522).
@@ -844,6 +845,9 @@ const ESPERA_PARA_TERMINAR_MS = enteroDeEntorno('AGENTS_ESPERA_MS', 5_000);
         // La confirmación de pagos (#61): verificada y fuera de línea.
         if (job.name === 'payment-webhook') {
           return processPaymentWebhook(pool, job.data as unknown as PaymentWebhookJob);
+        }
+        if (job.name === 'eco-del-telefono') {
+          return procesarEco(pool, job.data as unknown as EcoJob);
         }
         const data = job.data as unknown as InboundJob;
         const res = await processInbound(pool, data);
