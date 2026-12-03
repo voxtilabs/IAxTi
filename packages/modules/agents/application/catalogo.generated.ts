@@ -841,6 +841,10 @@ export const OPERACIONES_DE_LA_API: Record<string, OperacionDeLaApi> = {
               "type": "string",
               "maxLength": 500
             },
+            "saludo": {
+              "type": "string",
+              "maxLength": 900
+            },
             "firma_en_cada_mensaje": {
               "type": "boolean"
             },
@@ -1383,6 +1387,10 @@ export const OPERACIONES_DE_LA_API: Record<string, OperacionDeLaApi> = {
             "escalation_notice": {
               "type": "string",
               "maxLength": 500
+            },
+            "saludo": {
+              "type": "string",
+              "maxLength": 900
             },
             "firma_en_cada_mensaje": {
               "type": "boolean"

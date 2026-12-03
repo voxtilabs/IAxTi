@@ -10,6 +10,7 @@ import { runAgentTask } from './runtime';
 import type { HerramientaExpuesta, ModelPortFactory, TranscribePort } from './models';
 import { aiSdkModelPort, providerAvailable, transcriberPara } from './models';
 import { listAgents, type Agent } from './agents';
+import { saludoQueToca } from './saludo';
 import { accionEnPalabras, accionQueSePuedeProponer, accionesParaElPrompt } from './acciones-en-la-conversacion';
 import { fechaDeHoy } from '../domain/contexto';
 import { abrirIntento } from './objetivo-medido';
@@ -252,6 +253,14 @@ export async function suggestForInbound(
   const agent = await activeAgent(client, input.tenantId);
   if (!agent) return null;
 
+  const fijo = (agent.limits as { saludo?: unknown }).saludo;
+  const saludo = await saludoQueToca(client, {
+    tenantId: input.tenantId,
+    conversationId: input.conversationId,
+    saludo: typeof fijo === 'string' && fijo.trim() !== '' ? fijo.trim() : null,
+  });
+  if (saludo) return guardarSaludoPropuesto(client, { ...input, agent, saludo });
+
   const ctx = await refreshedContext(client, input, agent, modelPortFactory);
   const propuestas = await propuestasSinEnviar(client, input.tenantId, input.conversationId);
 
@@ -359,6 +368,32 @@ export async function suggestForInbound(
       conversationId: input.conversationId,
       confidence: payload.confianza,
       suggestDeal: payload.crearOportunidad,
+    },
+    actor: 'system',
+    requestId: input.requestId,
+  });
+  return rowToSuggestion(fila.rows[0]);
+}
+
+/** El saludo fijo como sugerencia (#1452): en «te propone», hasta lo que escribió
+ *  el propio negocio espera su visto bueno. Sin confianza: no la calculó nadie. */
+async function guardarSaludoPropuesto(
+  client: PoolClient,
+  input: { tenantId: string; conversationId: string; messageId?: string; requestId?: string; agent: Agent; saludo: string },
+): Promise<Suggestion> {
+  const fila = await client.query(
+    `INSERT INTO suggestions (tenant_id, agent_id, conversation_id, message_id, text, suggest_deal)
+     VALUES ($1,$2,$3,$4,$5,false) RETURNING *`,
+    [input.tenantId, input.agent.id, input.conversationId, input.messageId ?? null, input.saludo],
+  );
+  await publishEvent(client, {
+    name: 'agent.suggested',
+    tenantId: input.tenantId,
+    payload: {
+      suggestionId: fila.rows[0].id,
+      conversationId: input.conversationId,
+      confidence: null,
+      suggestDeal: false,
     },
     actor: 'system',
     requestId: input.requestId,

@@ -275,6 +275,10 @@ const LimitesDelAsistente = objetoCerrado(
       .string({ error: 'El aviso de escalada va en texto.' })
       .max(500, 'El aviso de escalada es un mensaje, no una carta: hasta 500 caracteres.')
       .optional(),
+    saludo: z
+      .string({ error: 'El primer mensaje va en texto.' })
+      .max(900, 'El primer mensaje es un saludo: hasta 900 caracteres.')
+      .optional(),
     /*
      * Las tres que llegaron después del #1232 y este esquema no conocía.
      *

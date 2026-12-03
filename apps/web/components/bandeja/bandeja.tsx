@@ -216,8 +216,6 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const [enVivo, setEnVivo] = useState(false);
   /** Si además ya pasó la gracia, o sea: vale la pena decirlo. */
   const [decirSinVivo, setDecirSinVivo] = useState(false);
-  /** La duración de la pausa de la IA para el próximo envío (#1416). */
-  const [pausaElegida, setPausaElegida] = useState<'turno' | '1h' | 'hasta_volver' | null>('turno');
   /** El menú de click derecho sobre una conversación de la lista (#1417 pulido). */
   const [menuContextual, setMenuContextual] = useState<{ id: string; x: number; y: number; resuelta: boolean } | null>(null);
   const [archivando, setArchivando] = useState(false);
@@ -1038,8 +1036,6 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           }}
           modo={analisis?.mode ?? null}
           marcaManual={analisis?.marcaManual}
-          pausaElegida={pausaElegida}
-          onPausaElegida={setPausaElegida}
           miId={miId}
           aviso={aviso}
           onSugerencia={async (accion, extra) => {
@@ -1152,7 +1148,8 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
               ...(adjuntos ? { adjuntos } : {}),
               // La regla de #1416: si la conversación está en autónomo y una
               // persona escribe, la IA se apaga con la duración elegida.
-              ...(analisis?.mode === 'autonomous' && pausaElegida ? { pausa_ia: pausaElegida } : {}),
+              // Siempre una hora (#1452): antes se elegía, y sin elegir no pausaba nada.
+              ...(analisis?.mode === 'autonomous' ? { pausa_ia: '1h' } : {}),
             });
           }}
           onAsignar={(aQuien, motivo) => accion('/assign', { toOwnerId: aQuien, reason: motivo })}

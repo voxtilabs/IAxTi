@@ -233,6 +233,26 @@ describe('la corrida autónoma (#49)', () => {
     expect((await decir('¿Le acomoda el jueves?')).action).toBe('reply');
   });
 
+  it('el saludo fijo sale exacto y sin IA; con una pregunta concreta, o si ya se le habló, contesta la IA (#1452)', async () => {
+    const SALUDO = '¡Hola! Espero que esté bien.\n\nSoy el asistente de Lino.';
+    const antes = await withTenant(admin, tenant, (c) => updateAgent(c, { tenantId: tenant, agentId: agent.id, limits: { ...agent.limits, saludo: SALUDO } }));
+    expect(antes.limits).toMatchObject({ saludo: SALUDO });
+    const abrir = async (texto: string, ya?: string) => {
+      const conv = await conversacionNueva(texto);
+      await withTenant(admin, tenant, (c) => setConversationMode(c, { tenantId: tenant, conversationId: conv, mode: 'autonomous', actor: 'user-1' }));
+      if (ya) await admin.query(`INSERT INTO messages (tenant_id, conversation_id, direction, type, body, author_kind) VALUES ($1,$2,'out','texto',$3,'user')`, [tenant, conv, ya]);
+      return alAire(conv, fabricaOk);
+    };
+    const cuantas = async () => (await admin.query('SELECT count(*)::int AS n FROM agent_executions WHERE tenant_id = $1', [tenant])).rows[0].n;
+    const n = await cuantas();
+    expect(await abrir('Hola. ¿Puedo obtener más información sobre esto?')).toMatchObject({ action: 'reply', text: SALUDO, executionId: null });
+    expect(await cuantas()).toBe(n);
+    expect(await abrir('¿tienen horas para mañana?')).not.toMatchObject({ text: SALUDO });
+    expect(await abrir('Hola', 'Hola, le escribo yo')).not.toMatchObject({ text: SALUDO });
+    expect(await abrir('quiero hablar con una persona')).toMatchObject({ action: 'escalated' });
+    await withTenant(admin, tenant, (c) => updateAgent(c, { tenantId: tenant, agentId: agent.id, limits: agent.limits }));
+  });
+
   it('al escalar, el cliente recibe un aviso — nunca silencio (#1019)', async () => {
     const conv = await conversacionNueva('quiero hablar con una persona');
     await withTenant(admin, tenant, (c) =>

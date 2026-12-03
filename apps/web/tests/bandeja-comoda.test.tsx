@@ -24,22 +24,28 @@ const props = (extra: object = {}) =>
     onVolver: vi.fn(), onVerFicha: vi.fn(), onResponder: vi.fn(async () => true), onAsignar: vi.fn(), onEstado: vi.fn(), onPrioridad: vi.fn(),
     onSugerencia: vi.fn(async () => {}), onModo: vi.fn(async () => {}), onCobrar: vi.fn(), onCrearOportunidad: vi.fn(),
     plantillas: [], onCargarPlantillas: vi.fn(), onEnviarPlantilla: vi.fn(), onAbrirAdjunto: vi.fn(), onAlternarFicha: vi.fn(),
-    pausaElegida: null, onPausaElegida: vi.fn(),
     ...extra,
   }) as unknown as Parameters<typeof Chat>[0];
 
 describe('la sugerencia no tapa el chat', () => {
-  it('de entrada: el texto entero, en qué se apoyó y los botones; el resto a pedido', async () => {
+  it('cerrada es una línea, sin Enviar; abierta trae todo lo que hace falta para decidir (#1452)', async () => {
     const usuario = userEvent.setup();
     render(<Chat {...props()} />);
     const s = screen.getByRole('region', { name: 'Sugerencia del asistente' });
     expect(within(s).getByText(SUGERENCIA.text)).toBeTruthy();
+    // No se puede mandar algo que no se leyó entero.
+    expect(within(s).queryByTestId('enviar-sugerencia')).toBeNull();
+    await usuario.click(within(s).getByRole('button', { name: 'Ver la sugerencia' }));
     expect(within(s).getByText(/90 % · sin consultar nada/)).toBeTruthy();
     expect(within(s).getByTestId('enviar-sugerencia')).toBeTruthy();
-    expect(within(s).queryByText('Crear la oportunidad')).toBeNull();
-    await usuario.click(within(s).getByRole('button', { name: 'Ver el detalle de la sugerencia' }));
     expect(within(s).getByText('Crear la oportunidad')).toBeTruthy();
     expect(within(s).getByRole('button', { name: 'La sugerencia sirvió' })).toBeTruthy();
+  });
+
+  it('no quedan botones de pausa junto al campo: lo dice el propio campo', () => {
+    render(<Chat {...props({ modo: 'autonomous', sugerencia: null })} />);
+    expect(screen.queryByText(/hasta que la vuelvas a prender/)).toBeNull();
+    expect(screen.getByPlaceholderText('Si escribes, la IA se calla una hora')).toBeTruthy();
   });
 
   it('editar la lleva al campo sin pisar lo escrito, y deja de ofrecerla', async () => {
@@ -48,6 +54,7 @@ describe('la sugerencia no tapa el chat', () => {
     render(<Chat {...p} />);
     const campo = screen.getByLabelText('Mensaje') as HTMLTextAreaElement;
     await usuario.type(campo, 'Hola');
+    await usuario.click(screen.getByRole('button', { name: 'Ver la sugerencia' }));
     await usuario.click(screen.getByRole('button', { name: 'Editar' }));
     expect(campo.value).toBe(`Hola\n${SUGERENCIA.text}`);
     expect(p.onSugerencia).toHaveBeenCalledWith('dismiss');

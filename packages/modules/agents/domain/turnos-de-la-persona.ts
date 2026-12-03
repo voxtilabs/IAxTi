@@ -47,3 +47,22 @@ export function noPideRespuesta(entrante: string | null | undefined, ultimoNuest
   const t = limpiar(entrante ?? '');
   return t !== '' && (CORTESIA.test(t) || SOLO_EMOJI.test(t));
 }
+
+const ABRE_SIN_PREGUNTAR =
+  /^((hola+|buenas|buen[oa]s? (dia|dias|tarde|tardes|noche|noches)|alo|que tal|holi|como (esta|estas|estan))[\s!?.,¡¿]*)*((¿?\s*(me )?(puedo|podria|puede|podrian|pueden|quiero|quisiera|me gustaria|necesito|deseo)?\s*(obtener|tener|recibir|saber|pedir|dar|darme|solicitar)?\s*(mas )?(info|informacion)( (sobre|de|acerca de) (esto|el anuncio|ustedes|iaxti))?\s*(por favor|porfa)?)[\s?!.]*)?$/;
+
+/**
+ * ¿La persona abrió la conversación sin preguntar nada concreto? (#1452)
+ *
+ * Un saludo, o el «¿Puedo obtener más información sobre esto?» que el anuncio
+ * escribe solo. Ante la duda, NO: contesta la IA, como siempre.
+ */
+export function abreSinPreguntar(mensajes: Array<string | null | undefined>): boolean {
+  return (
+    mensajes.length > 0 &&
+    mensajes.every((m) => {
+      const t = limpiar(m ?? '');
+      return t !== '' && t.length <= 120 && ABRE_SIN_PREGUNTAR.test(t);
+    })
+  );
+}

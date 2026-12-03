@@ -60,6 +60,7 @@ interface LimitesDto {
   max_agent_turns?: number;
   money_limit_clp?: number;
   escalation_notice?: string;
+  saludo?: string;
   handoff_user_id?: string;
   firma_en_cada_mensaje?: boolean;
   firma?: string;
@@ -87,6 +88,7 @@ const LLAVES_DE_LIMITS = [
   'money_limit_clp',
   'handoff_user_id',
   'escalation_notice',
+  'saludo',
   'firma_en_cada_mensaje',
   'firma',
   'actua_como_user_id',
@@ -449,6 +451,21 @@ export function ModoAutonomo() {
           Apagado, firma solo el primer mensaje de cada conversación. Quien lee sigue sabiendo que
           habla con un asistente y cómo pedir una persona; lo que deja de pasar es que esa línea se
           repita en cada respuesta.
+        </p>
+
+        <label className="mt-4 flex flex-col gap-1 text-sm text-body">
+          Primer mensaje
+          <Textarea
+            rows={4}
+            maxLength={900}
+            placeholder="¡Hola! Gracias por escribirnos. Cuéntanos, ¿en qué te ayudamos?"
+            defaultValue={limits.saludo ?? ''}
+            onBlur={(e) => void guardarLimites({ saludo: e.target.value })}
+          />
+        </label>
+        <p className="mt-1 max-w-prose text-rotulo text-muted">
+          Sale tal cual cuando alguien abre con un saludo o pide más información. Si pregunta algo
+          concreto, contesta {agente.name}. En blanco, lo redacta {agente.name}.
         </p>
 
         <label className="mt-4 flex flex-col gap-1 text-sm text-body">
