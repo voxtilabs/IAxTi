@@ -72,6 +72,15 @@ export interface GenerateArgs {
    * de escribir la primera palabra.
    */
   maxSteps?: number;
+  /**
+   * Reserva el ÚLTIMO paso para contestar (#1436): ahí el modelo no puede
+   * pedir herramientas y recibe además esta instrucción.
+   *
+   * Sin esto, gastar los pasos en herramientas deja el texto vacío y la
+   * corrida figura «ok». Es opcional porque obligar a contestar solo sirve si
+   * la instrucción dice qué NO se puede afirmar.
+   */
+  cierre?: string;
 }
 
 export interface GenerateResult {
@@ -301,6 +310,14 @@ export function aiSdkModelPort(provider: Provider, model: string): ModelPort {
               // siempre y la conversación se queda esperando. Cuatro pasos
               // alcanzan para pedir dos datos y responder.
               stopWhen: stepCountIs(args.maxSteps ?? 4),
+              ...(args.cierre
+                ? {
+                    prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+                      stepNumber === (args.maxSteps ?? 4) - 1
+                        ? { toolChoice: 'none' as const, instructions: `${args.system}\n\n${args.cierre}` }
+                        : undefined,
+                  }
+                : {}),
             }
           : {}),
         }),

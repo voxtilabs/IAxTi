@@ -27,12 +27,6 @@ export const NO_SON_HERRAMIENTA: Record<string, string> = {
   // vez de sobre lo que el cliente está pidiendo.
   DealsController_ficha: 'La ficha completa de una oportunidad es para la pantalla; el agente consulta lo que necesita con crm.find_contact y crm.get_history (#1301).',
 
-  // El catálogo de herramientas es para la pantalla que configura al
-  // asistente (#1285). No se le ofrece al Agente General: lo que un asistente
-  // puede hacer ya viaja en su propio `tools/list`, y darle esta ruta sería
-  // un segundo camino a la misma respuesta — con la diferencia de que esta
-  // habla de OTRO asistente, que no es asunto suyo.
-  AgentsController_herramientas: 'El catálogo de lo que puede hacer un asistente es para su pantalla de configuración; cada asistente ya recibe sus propias herramientas (#1285).',
   // Cerrar un día es configuración del negocio, no una gestión del agente
   // (#1281). Y es la clase de configuración que el agente justamente NO debe
   // poder tocar: su propio límite. Un asistente que puede cerrar días puede
@@ -222,6 +216,15 @@ export const SIN_CONFIRMACION = new Set<string>([
  * conviene decírselo con todas las letras.
  */
 export const DESCRIPCIONES: Record<string, string> = {
+  // IAxTi es quien configura a los asistentes (#1436): necesita ver qué
+  // herramientas admite cada uno. Estaba excluida (#1285) cuando el único que
+  // configuraba era la persona en su pantalla.
+  AgentsController_herramientas:
+    'Qué puede hacer UN asistente en el negocio y qué se le podría dar: nombre, si ya la tiene y si está disponible. Mírala antes de cambiar sus herramientas con agents.update.',
+  AgentsController_list:
+    'Los asistentes del negocio con su configuración de hoy y cuál les contesta a los clientes. Pídela antes de cambiar uno.',
+  AgentsController_update:
+    'Cambia un asistente que ya existe: cómo habla, qué logra, qué puede hacer, horario y límites. Manda solo lo que cambia. Si tiene `fallbackSystemPrompt`, ese texto MANDA sobre `personality`: para cambiar lo que dice o hace, reescribe ese también o seguirá con lo anterior. `limits` y `allowedTools` se reemplazan ENTEROS: parte de lo que trae agents.list.',
   ContactsController_list:
     'Busca contactos del negocio por nombre, teléfono o RUT. Úsala ANTES de crear uno: si la persona ya está, crear otro duplica su historia.',
   ContactsController_create:

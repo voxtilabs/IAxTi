@@ -7,6 +7,7 @@ import { FalloDelProveedor } from '../application/fallo-del-proveedor';
 import {
   aplicarPropuesta,
   conversarConElAgenteGeneral,
+  palabrasQueBuscan,
   repartirArgumentos,
 } from '../application/agente-general';
 import type { ModelPort } from '../application/models';
@@ -74,6 +75,91 @@ describe('los argumentos se reparten donde van', () => {
   it('DELETE tampoco lleva cuerpo', () => {
     const h = CATALOGO.find((x) => x.metodo === 'DELETE')!;
     expect(repartirArgumentos(h, { id: 'x' }).cuerpo).toBeNull();
+  });
+});
+
+describe('nunca contesta en blanco (#1436)', () => {
+  const entrada = () => ({
+    tenantId: tenant,
+    turnos: [{ role: 'user' as const, content: 'cambia mi asistente' }],
+    permisos: TODOS_LOS_PERMISOS,
+    modulosActivos: TODOS_LOS_MODULOS,
+  });
+  const deps = (modelo: ModelPort) => ({
+    provider: 'openai',
+    model: 'gpt-5',
+    modelo,
+    llamarApi: async () => ({ ok: true, estado: 200, datos: [] }),
+  });
+
+  it('vacío y sin propuesta: dice que no terminó y que no quedó nada esperando', async () => {
+    const r = await conversarConElAgenteGeneral(await conexion(), entrada(), deps(modeloQuePide([], '')));
+    expect(r.propuesta).toBeNull();
+    expect(r.texto).toMatch(/No alcancé a terminar/);
+  });
+
+  it('vacío pero con propuesta: la nombra y aclara que no se aplicó', async () => {
+    const guion = [{ tool: 'preparar_accion', args: { herramienta: 'agents.update', argumentos: { id: 'x', name: 'Ana' } } }];
+    const r = await conversarConElAgenteGeneral(await conexion(), entrada(), deps(modeloQuePide(guion, '')));
+    expect(r.propuesta?.herramienta).toBe('agents.update');
+    expect(r.texto).toMatch(/todavía no se aplicó nada/);
+  });
+
+  it('el último paso queda reservado para contestar', async () => {
+    let cierre: string | undefined;
+    await conversarConElAgenteGeneral(
+      await conexion(),
+      entrada(),
+      deps({ async generate(args) { cierre = args.cierre; return { text: 'ok', tokensIn: 1, tokensOut: 1 }; } }),
+    );
+    expect(cierre).toMatch(/ya no puedes usar herramientas/);
+  });
+});
+
+describe('buscar entre las herramientas (#1436)', () => {
+  const buscar = async (consulta: string) => {
+    let nombres: string[] = [];
+    await conversarConElAgenteGeneral(
+      await conexion(),
+      {
+        tenantId: tenant,
+        turnos: [{ role: 'user', content: 'x' }],
+        permisos: TODOS_LOS_PERMISOS,
+        modulosActivos: TODOS_LOS_MODULOS,
+      },
+      {
+        provider: 'openai',
+        model: 'gpt-5',
+        modelo: {
+          async generate(args) {
+            const h = (args.tools ?? []).find((t) => t.name === 'buscar_herramienta')!;
+            const r = (await h.ejecutar({ consulta })) as { herramientas?: Array<{ nombre: string }> };
+            nombres = (r.herramientas ?? []).map((x) => x.nombre);
+            return { text: 'ok', tokensIn: 1, tokensOut: 1 };
+          },
+        },
+        llamarApi: async () => ({ ok: true, estado: 200, datos: [] }),
+      },
+    );
+    return nombres;
+  };
+
+  // Las frases son las que escribió gpt-5 en la medición del 02-12.
+  it('«cambiar asistente existente…» encuentra el cambio a la primera', async () => {
+    expect(await buscar('editar asistente existente cambiar objetivo y guion')).toContain('agents.update');
+    expect(await buscar('actualizar asistente cambiar objetivo a calificar personalidad lenguaje límites')).toContain('agents.update');
+  });
+
+  it('«listar asistentes…» encuentra la lista', async () => {
+    expect(await buscar('listar asistentes del negocio y cuál atiende hoy a los clientes')).toContain('agents.list');
+  });
+
+  it('puede ver qué herramientas admite un asistente', async () => {
+    expect(await buscar('qué herramientas puede tener un asistente')).toContain('agents.herramientas');
+  });
+
+  it('las palabras sueltas no pesan', () => {
+    expect(palabrasQueBuscan('a y de los que')).toEqual([]);
   });
 });
 
