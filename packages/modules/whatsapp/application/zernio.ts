@@ -83,7 +83,27 @@ interface EventoDeZernio {
     attachments?: Array<{ type?: string; url?: string; mimeType?: string }>;
     sender?: { phoneNumber?: string | null };
     sentAt?: string;
+    /** Meta no entregó el contenido (spec v1.20261203): `text` es un relleno. */
+    unsupported?: { code?: number; type?: string } | null;
   };
+}
+
+/** El texto fijo que Zernio pone cuando Meta no entrega el contenido. */
+const RELLENO_DE_ZERNIO = '[Unsupported message]';
+/** Meta no pudo bajar el archivo que mandó la persona. */
+const META_NO_BAJO_EL_ARCHIVO = 131052;
+
+/**
+ * Lo que se muestra en vez del relleno (#1441). Ese texto no lo escribió el
+ * cliente: mostrarlo tal cual hacía creer que sí. Sin la marca `unsupported`,
+ * las mismas palabras son de la persona y se respetan.
+ */
+function cuerpoDelMensaje(m: NonNullable<EventoDeZernio['message']>): string | undefined {
+  if (!m.unsupported || (m.text && m.text !== RELLENO_DE_ZERNIO)) return m.text ?? undefined;
+  if (m.attachments?.some((a) => a.url)) return undefined;
+  return m.unsupported.code === META_NO_BAJO_EL_ARCHIVO
+    ? 'Mandó un archivo que WhatsApp no pudo entregar. Pídele que lo mande de nuevo.'
+    : 'Mandó un mensaje que WhatsApp no deja leer aquí. Míralo en el teléfono o pídele que lo escriba.';
 }
 
 /**
@@ -356,7 +376,7 @@ export function createZernioProvider(
         {
           phone,
           type: adjunto ? (TIPO_POR_ADJUNTO_DE_ZERNIO[adjunto.type ?? ''] ?? 'documento') : 'texto',
-          body: m.text ?? undefined,
+          body: cuerpoDelMensaje(m),
           attachments: adjunto
             ? [{ url: adjunto.url, contentType: adjunto.mimeType, name: adjunto.type }]
             : undefined,

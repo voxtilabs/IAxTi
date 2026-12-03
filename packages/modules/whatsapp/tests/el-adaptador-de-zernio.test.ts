@@ -224,6 +224,24 @@ describe('normalize: solo lo que escribió el cliente', () => {
     expect(m.providerMessageId).toBe('interno-1');
   });
 
+  it('lo que Meta no entrega se dice en español, no con el relleno de Zernio (#1441)', () => {
+    const con = (extra: Record<string, unknown>) =>
+      provider.normalize(
+        evento({ message: { ...evento().message, text: '[Unsupported message]', attachments: [], ...extra } }),
+      )[0];
+    expect(con({ unsupported: { code: 131051, type: 'view_once' } })).toMatchObject({
+      type: 'texto',
+      body: expect.stringMatching(/WhatsApp no deja leer aquí/),
+    });
+    expect(con({ unsupported: { code: 131052 } }).body).toMatch(/mande de nuevo/);
+    // Si trae contenido de verdad, se respeta.
+    expect(con({ unsupported: { code: 131051 }, text: 'el texto de la foto' }).body).toBe('el texto de la foto');
+    const conAdjunto = con({ unsupported: { code: 131051 }, attachments: evento().message.attachments });
+    expect(conAdjunto).toMatchObject({ type: 'imagen', body: undefined });
+    // Sin la marca, esas palabras son de la persona.
+    expect(con({}).body).toBe('[Unsupported message]');
+  });
+
   it('direction outbound se ignora: si no, cada respuesta nuestra reentra', () => {
     // El diseño del issue decía `outbound`; el spec dice `outgoing`. Se
     // ignoran las dos: lo que importa es que SOLO `incoming` entra.
