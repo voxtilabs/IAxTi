@@ -6,7 +6,7 @@ import { AudioDelMensaje } from './audio-del-mensaje';
 import { claseDeLlegada } from './clase-de-adjunto';
 import { ImagenDelMensaje } from './imagen-del-mensaje';
 import { PilotoAutomatico } from './piloto-automatico';
-import { Sugerencia } from './sugerencia';
+import { Sugerencia, type OnSugerencia } from './sugerencia';
 
 import { Bot, Paperclip } from 'lucide-react';
 
@@ -159,7 +159,7 @@ export interface ChatProps {
    * a lo que sí.
    */
   onPrioridad: (prioridad: ConversacionItem['priority']) => Promise<boolean>;
-  onSugerencia: (accion: 'send' | 'dismiss' | 'feedback' | 'accion', extra?: Record<string, unknown>) => Promise<void>;
+  onSugerencia: OnSugerencia;
   /** Retoma el despacho de un saliente que falló (#445). */
   onReintentar: (messageId: string) => Promise<void>;
   /** Qué mensaje se está reintentando ahora, para no ofrecerlo dos veces. */

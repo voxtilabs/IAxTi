@@ -4,7 +4,13 @@ import { useState, type ReactNode } from 'react';
 import { ThumbsDown, ThumbsUp, X } from 'lucide-react';
 import { Button, Formulario, IconoChevronAbajo, Input, cn } from '@iaxti/ui/react';
 import type { SugerenciaDto } from '../../lib/api';
-import type { ChatProps } from './chat';
+
+/** Qué se hace con una sugerencia. Vive acá y no en `chat`, que la usa: al
+ *  revés sería un ciclo. */
+export type OnSugerencia = (
+  accion: 'send' | 'dismiss' | 'feedback' | 'accion',
+  extra?: Record<string, unknown>,
+) => Promise<void>;
 
 /**
  * La sugerencia del asistente, sin tapar el chat (#1443).
@@ -28,7 +34,7 @@ export function Sugerencia({
   sugerencia: SugerenciaDto;
   apoyoBreve: string | null;
   apoyo: ReactNode;
-  onSugerencia: ChatProps['onSugerencia'];
+  onSugerencia: OnSugerencia;
   onEditar: (texto: string) => void;
   onCrearOportunidad: () => void;
 }) {
