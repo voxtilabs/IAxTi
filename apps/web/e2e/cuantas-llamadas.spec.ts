@@ -191,6 +191,9 @@ test('abrir la bandeja y una conversación no cuesta más llamadas que las medid
   await conversaciones.first().click();
   await expect(page.getByRole('region', { name: 'Conversación', exact: true })).toBeVisible();
   // La ficha llega después del chat, así que se espera a verla antes de contar.
+  // Parte oculta en escritorio (#1443) y sus datos se piden igual: abrirla no
+  // suma llamadas, solo la deja a la vista para saber que ya llegó.
+  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
   await expect(page.getByText('Notas del equipo')).toBeVisible();
 
   expect(
