@@ -652,13 +652,44 @@ export async function pausarAutonomoPorEscritura(
   return { vuelveEl };
 }
 
-/** Las pausas ya vencidas que el barrido restaura a `autonomous`. */
+/**
+ * Una persona del negocio escribió: si el asistente estaba contestando solo,
+ * se calla (#1416).
+ *
+ * Mira el modo EFECTIVO (#1449). Antes miraba solo la marca puesta a mano,
+ * así que con un asistente que contesta por horario —el caso más común— la
+ * persona escribía y el bot seguía hablando encima.
+ */
+export async function pausarSiContestaSolo(
+  client: PoolClient,
+  input: Parameters<typeof pausarAutonomoPorEscritura>[1],
+): Promise<boolean> {
+  const agente = await activeAgent(client, input.tenantId);
+  if (!agente) return false;
+  const modo = await effectiveMode(client, agente, input.tenantId, input.conversationId);
+  if (modo !== 'autonomous') return false;
+  await pausarAutonomoPorEscritura(client, input);
+  return true;
+}
+
+/**
+ * Las pausas ya vencidas.
+ *
+ * Con un asistente que contesta por horario, volver es BORRAR la marca: manda
+ * otra vez su horario. Escribir `autonomous` lo dejaría contestando también
+ * fuera de hora, que es más de lo que alguien prendió (#1449).
+ */
 export async function restaurarPausasVencidas(client: PoolClient, tenantId: string): Promise<number> {
+  const porHorario = (await activeAgent(client, tenantId))?.defaultMode === 'autonomous';
   const r = await client.query(
-    `UPDATE agent_conversation_modes
-        SET mode = 'autonomous', set_by = 'system', vuelve_el = NULL, updated_at = now()
-      WHERE tenant_id = $1 AND mode = 'assist' AND vuelve_el IS NOT NULL AND vuelve_el <= now()
-      RETURNING conversation_id`,
+    porHorario
+      ? `DELETE FROM agent_conversation_modes
+          WHERE tenant_id = $1 AND mode = 'assist' AND vuelve_el IS NOT NULL AND vuelve_el <= now()
+          RETURNING conversation_id`
+      : `UPDATE agent_conversation_modes
+            SET mode = 'autonomous', set_by = 'system', vuelve_el = NULL, updated_at = now()
+          WHERE tenant_id = $1 AND mode = 'assist' AND vuelve_el IS NOT NULL AND vuelve_el <= now()
+          RETURNING conversation_id`,
     [tenantId],
   );
   for (const fila of r.rows) {

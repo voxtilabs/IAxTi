@@ -94,7 +94,7 @@ export type { TranscribePort } from './application/models';
 export {
   conversationMode,
   setConversationMode,
-  pausarAutonomoPorEscritura,
+  pausarSiContestaSolo,
   restaurarPausasVencidas,
   type PausaPorEscritura,
   effectiveMode,

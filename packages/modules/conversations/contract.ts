@@ -2,6 +2,8 @@
 export const MODULE_ID = 'conversations' as const;
 export { OutboundRetryError, retryOutboundDelivery } from './application/delivery';
 export {
+  conversacionDeTelefono,
+  registrarSalienteDelCanal,
   receiveInbound,
   tipoQueSePuedeGuardar,
   receiveInboundForContact,

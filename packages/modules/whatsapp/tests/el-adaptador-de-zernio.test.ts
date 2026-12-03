@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { esPermanente, ErrorPermanente } from '../application/outbound';
-import { createZernioProvider, entrantesSinTelefono } from '../application/zernio';
+import { createZernioProvider, ecosDelTelefono, entrantesSinTelefono } from '../application/zernio';
 import { verifyZernioSignature } from '../application/zernio-base';
 import type { ChannelAccountRef, OutboundMessage } from '@iaxti/module-channels';
 
@@ -222,6 +222,26 @@ describe('normalize: solo lo que escribió el cliente', () => {
     delete (sinPlatform.message as Record<string, unknown>).platformMessageId;
     const [m] = provider.normalize(sinPlatform);
     expect(m.providerMessageId).toBe('interno-1');
+  });
+
+  it('el eco del teléfono: solo lo que salió de la app, y nunca como mensaje del cliente (#1449)', () => {
+    const eco = (extra: Record<string, unknown> = {}) => {
+      const e = evento({ event: 'message.sent' });
+      return { ...e, message: { ...evento().message, direction: 'outgoing', attachments: [], source: 'whatsapp_business_app', ...extra } };
+    };
+    expect(ecosDelTelefono(eco())).toEqual([
+      { providerMessageId: 'wamid.ABC', providerThreadId: 'conv-99', type: 'texto', body: 'Hola, tengo una duda' },
+    ]);
+    expect(provider.normalize(eco())).toEqual([]);
+    // Lo nuestro ya está en la base, y un origen desconocido no se adivina.
+    for (const source of ['cloud_api', 'meta_business_agent', undefined]) expect(ecosDelTelefono(eco({ source }))).toEqual([]);
+    expect(ecosDelTelefono(eco({ direction: 'incoming' }))).toEqual([]);
+    expect(ecosDelTelefono(eco({ platformMessageId: undefined }))).toEqual([]);
+    expect(ecosDelTelefono(evento())).toEqual([]);
+    expect(ecosDelTelefono(eco({ text: null, attachments: [{ type: 'image', url: 'https://x' }] }))[0]).toMatchObject({
+      type: 'imagen',
+      body: 'Se mandó un archivo desde el teléfono.',
+    });
   });
 
   it('lo que Meta no entrega se dice en español, no con el relleno de Zernio (#1441)', () => {

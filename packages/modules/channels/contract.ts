@@ -33,7 +33,7 @@ export {
   proveedoresDeCuentas,
 } from './application/accounts';
 // El hilo de cada conversación del proveedor (ADR-0033, #1334).
-export { hiloDe, olvidarHilo, recordarHilo, tomarCandadoDelHilo } from './application/hilos';
+export { hiloDe, olvidarHilo, peerDelHilo, recordarHilo, tomarCandadoDelHilo } from './application/hilos';
 export type { ClaveDelHilo } from './application/hilos';
 export { simuladorProvider, firmarWebhook } from './application/simulador';
 // El rastro de los webhooks y por qué no llegan los mensajes (#434).

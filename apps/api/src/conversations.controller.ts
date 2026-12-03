@@ -51,8 +51,7 @@ import {
   porQueNoHaySugerencia,
   resolveSuggestion,
   setConversationMode,
-  conversationMode,
-  pausarAutonomoPorEscritura,
+  pausarSiContestaSolo,
 } from '@iaxti/module-agents';
 import { RequireModule, RequirePermission } from './authz/decorators';
 import { Cuerpo, textoRequerido } from './validar';
@@ -102,16 +101,13 @@ async function entregarRespuesta(
   // La regla de #1416: si una PERSONA escribe en una conversación autónoma,
   // la IA se apaga ANTES de guardar el mensaje — en la misma transacción.
   if (actor.kind !== 'apikey' && input.pausaIa) {
-    const modo = await conversationMode(c, actor.tenantId, conversationId);
-    if (modo === 'autonomous') {
-      await pausarAutonomoPorEscritura(c, {
-        tenantId: actor.tenantId,
-        conversationId,
-        duracion: input.pausaIa,
-        actor: actor.userId,
-        requestId: input.requestId,
-      });
-    }
+    await pausarSiContestaSolo(c, {
+      tenantId: actor.tenantId,
+      conversationId,
+      duracion: input.pausaIa,
+      actor: actor.userId,
+      requestId: input.requestId,
+    });
   }
   // Responder desde la cola es tomarla: dueño + new → open (SPEC §11).
   if (conversation.ownerId === null) {

@@ -83,6 +83,8 @@ interface EventoDeZernio {
     attachments?: Array<{ type?: string; url?: string; mimeType?: string }>;
     sender?: { phoneNumber?: string | null };
     sentAt?: string;
+    /** Por dónde salió, en `message.sent`. Ver `ecosDelTelefono`. */
+    source?: string;
     /** Meta no entregó el contenido (spec v1.20261203): `text` es un relleno. */
     unsupported?: { code?: number; type?: string } | null;
   };
@@ -388,6 +390,45 @@ export function createZernioProvider(
       ];
     },
   };
+}
+
+/** Algo que el negocio escribió desde la app de su teléfono (#1449). */
+export interface EcoDelTelefono {
+  providerMessageId: string;
+  providerThreadId: string;
+  type: string;
+  body: string | null;
+}
+
+/**
+ * Lo que el negocio escribió desde su teléfono, en un número en coexistencia.
+ *
+ * `message.sent` avisa de TODO lo que sale, también de lo nuestro: se acepta
+ * solo lo que declara venir de la app (`whatsapp_business_app`). Lo que salió
+ * por la API ya está en la base, y un origen que no se reconoce se ignora: un
+ * mensaje de menos se nota, uno duplicado le cambia la conversación al bot.
+ *
+ * El teléfono del cliente NO viene —en este evento `sender` es el negocio—:
+ * se resuelve por el hilo, que ya conocemos de cuando el cliente escribió.
+ */
+export function ecosDelTelefono(payload: unknown): EcoDelTelefono[] {
+  const evento = payload as EventoDeZernio | null;
+  if (!evento || evento.event !== 'message.sent') return [];
+  const m = evento.message;
+  if (!m || m.direction !== 'outgoing' || m.source !== 'whatsapp_business_app') return [];
+  if (!m.platformMessageId || !m.conversationId) return [];
+  const adjunto = m.attachments?.find((a) => a.url);
+  const type = adjunto ? (TIPO_POR_ADJUNTO_DE_ZERNIO[adjunto.type ?? ''] ?? 'documento') : 'texto';
+  const texto = m.unsupported && m.text === RELLENO_DE_ZERNIO ? null : m.text;
+  return [
+    {
+      providerMessageId: m.platformMessageId,
+      providerThreadId: m.conversationId,
+      type,
+      // El archivo se queda en el teléfono: lo que importa es que conste.
+      body: texto?.trim() ? texto : `Se mandó ${adjunto ? 'un archivo' : 'algo que no se puede mostrar aquí'} desde el teléfono.`,
+    },
+  ];
 }
 
 /**
