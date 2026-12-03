@@ -59,7 +59,7 @@ describe('el historial', () => {
     expect(within(dialogo).getByText('Navideña')).toBeTruthy();
     expect(within(dialogo).getByText('Cercana')).toBeTruthy();
     expect(posts()).toHaveLength(0);
-    await usuario.click(within(dialogo).getByRole('button', { name: 'Volver a esta versión' }));
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Volver' }));
     await waitFor(() => expect(onVuelta).toHaveBeenCalled());
     expect(posts()[0][3]).toBe('/agents/sofia/versiones/1/volver');
   });
@@ -91,7 +91,7 @@ describe('el historial', () => {
     const onVuelta = montar();
     await usuario.click(await screen.findByRole('button', { name: 'Volver a esta' }));
     pedir.mockRejectedValueOnce(new Error('caída'));
-    await usuario.click(screen.getByRole('button', { name: 'Volver a esta versión' }));
+    await usuario.click(screen.getByRole('button', { name: 'Volver' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(onVuelta).not.toHaveBeenCalled();

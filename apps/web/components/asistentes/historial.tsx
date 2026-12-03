@@ -207,7 +207,7 @@ export function Historial({ id, nombre, onVuelta }: { id: string; nombre: string
               Cancelar
             </Button>
             <Button disabled={guardando || cambios.length === 0} onClick={() => destino && void volver(destino)}>
-              {guardando ? 'Volviendo' : 'Volver a esta versión'}
+              {guardando ? 'Volviendo' : 'Volver'}
             </Button>
           </DialogFooter>
         </DialogContent>
