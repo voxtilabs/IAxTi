@@ -21,6 +21,7 @@ import { activeAgent, refreshedContext } from './copilot';
 import { accionQueSePuedeProponer, accionesParaElPrompt } from './acciones-en-la-conversacion';
 import { fechaDeHoy } from '../domain/contexto';
 import { noPideRespuesta } from '../domain/turnos-de-la-persona';
+import { saludoQueToca } from './saludo';
 import type { Agent } from './agents';
 import { abrirIntento } from './objetivo-medido';
 import { quienesSon, quienFue, type Quien } from '@iaxti/module-identity';
@@ -80,6 +81,8 @@ export function guardrailLimits(agent: Agent): {
    * es justo lo que un `?? ''` borraría.
    */
   firma: string | null;
+  /** El primer mensaje, escrito por el negocio (#1452). `null` = lo redacta la IA. */
+  saludo: string | null;
 } {
   const l = agent.limits as Record<string, unknown>;
   const conf = Number(l.confidence_threshold);
@@ -106,6 +109,7 @@ export function guardrailLimits(agent: Agent): {
     // Sin `.trim()` y sin descartar la vacía: acá la cadena vacía SIGNIFICA
     // algo. Lo único que no es configuración es que el campo no sea texto.
     firma: typeof l.firma === 'string' ? l.firma : null,
+    saludo: typeof l.saludo === 'string' && l.saludo.trim() !== '' ? l.saludo.trim() : null,
   };
 }
 
@@ -341,7 +345,8 @@ export type AutonomousOutcome =
       text: string;
       agentName: string;
       firma: string;
-      executionId: string;
+      /** `null`: no hubo corrida de IA, era el saludo fijo (#1452). */
+      executionId: string | null;
       /**
        * Cómo clasificó el modelo esta conversación (#1243).
        *
@@ -417,6 +422,23 @@ export async function autoRespondForInbound(
     [input.tenantId, input.conversationId],
   );
   if (noPideRespuesta(entrante.rows[0]?.body, nuestro.rows[0]?.body)) return { action: 'silencio' };
+
+  const saludo = await saludoQueToca(client, {
+    tenantId: input.tenantId,
+    conversationId: input.conversationId,
+    saludo: limits.saludo,
+  });
+  if (saludo) {
+    return {
+      action: 'reply',
+      text: saludo,
+      agentName: agent.name,
+      // Es el primero: si el negocio firma, acá es donde más importa.
+      firma: firmaDelAgente(agent),
+      executionId: null,
+      clasificacion: { intencion: null, calificacion: null },
+    };
+  }
 
   // Más de N turnos sin avanzar: respuestas del asistente sin que un humano
   // del equipo haya intervenido desde entonces (SPEC §13, default 5).

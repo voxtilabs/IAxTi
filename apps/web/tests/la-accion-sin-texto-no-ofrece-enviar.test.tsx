@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { Chat } from '../components/bandeja/chat';
 
 /**
@@ -62,6 +62,8 @@ const conTexto = { ...soloAccion, id: 's2', text: 'Hola Rosa, sí tenemos horas 
 describe('la sugerencia-acción sin texto (#1030)', () => {
   it('muestra la acción con Confirmar, y NO el botón de enviar', () => {
     render(<Chat {...base(soloAccion)} />);
+    // Cerrada es una línea (#1452): se abre para decidir.
+    fireEvent.click(screen.getByRole('button', { name: 'Ver la sugerencia' }));
     expect(screen.getByTestId('confirmar-accion')).toBeInTheDocument();
     expect(screen.queryByTestId('enviar-sugerencia')).toBeNull();
     // El rótulo dice la verdad: la respuesta ya salió.
@@ -70,6 +72,8 @@ describe('la sugerencia-acción sin texto (#1030)', () => {
 
   it('con texto, los dos botones están — el camino de assist no cambia', () => {
     render(<Chat {...base(conTexto)} />);
+    // Cerrada es una línea (#1452): se abre para decidir.
+    fireEvent.click(screen.getByRole('button', { name: 'Ver la sugerencia' }));
     expect(screen.getByTestId('enviar-sugerencia')).toBeInTheDocument();
     expect(screen.getByTestId('confirmar-accion')).toBeInTheDocument();
     expect(screen.getByText('Hola Rosa, sí tenemos horas el jueves.')).toBeInTheDocument();

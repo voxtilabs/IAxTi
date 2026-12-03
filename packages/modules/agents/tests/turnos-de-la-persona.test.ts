@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { esperaParaTerminar, noPideRespuesta } from '../domain/turnos-de-la-persona';
+import { abreSinPreguntar, esperaParaTerminar, noPideRespuesta } from '../domain/turnos-de-la-persona';
 
 const E = { base: 12_000, tope: 30_000 };
 const espera = (t: string | null, tipo = 'texto') => esperaParaTerminar(t, tipo, E);
@@ -34,5 +34,22 @@ describe('cuándo no hace falta contestar', () => {
   });
   it('si todavía no le hemos dicho nada, se contesta', () => {
     expect(noPideRespuesta('buenas noches', null)).toBe(false);
+  });
+});
+
+describe('abrir sin preguntar nada concreto (#1452)', () => {
+  it('saludos y el texto que escribe el anuncio', () => {
+    for (const t of ['Hola. ¿Puedo obtener más información sobre esto?', 'Hola', 'Buenas tardes!', 'hola buenas noches', 'Más información', 'info', 'Hola, quiero más información', 'Hola quisiera información por favor', 'Hola, ¿cómo está?', 'Me pueden dar información']) expect(abreSinPreguntar([t]), t).toBe(true);
+    expect(abreSinPreguntar(['Hola', 'quiero información'])).toBe(true);
+  });
+  it('ante cualquier cosa concreta, o la duda, contesta la IA', () => {
+    for (const t of ['hola cuanto sale?', 'Hola! se conecta con mi Shopify?', 'quiero hablar con una persona', 'Planes/precios?', 'si', '', '??', 'hola tengo una peluquería', 'más información de los precios', 'ok', null]) expect(abreSinPreguntar([t]), String(t)).toBe(false);
+    expect(abreSinPreguntar(['Hola', 'cuánto sale'])).toBe(false);
+    expect(abreSinPreguntar([])).toBe(false);
+  });
+  it('no se cuelga con un texto hecho para colgarlo', () => {
+    const t0 = performance.now();
+    abreSinPreguntar(['hola '.repeat(5000) + 'x', 'hola hola hola hola hola hola hola hola hola hola hola hola hola hola hola hola x']);
+    expect(performance.now() - t0).toBeLessThan(200);
   });
 });
