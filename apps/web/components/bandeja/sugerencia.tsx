@@ -47,31 +47,17 @@ export function Sugerencia({
   return (
     <section
       aria-label="Sugerencia del asistente"
-      className="mx-4 mb-2 flex shrink-0 flex-col gap-2 rounded-campo border border-action-soft-br bg-action-soft px-3 py-2"
+      className="mx-4 mb-2 flex shrink-0 flex-col gap-1 rounded-campo border border-action-soft-br bg-action-soft px-3 py-2"
     >
-      <div className="flex items-center gap-1">
-        <p className="rotulo min-w-0 flex-1 truncate" title={rotulo}>
-          {rotulo}
-        </p>
-        <Button
-          variant="fantasma"
-          size="icono"
-          aria-expanded={abierta}
-          aria-label={abierta ? 'Cerrar el detalle de la sugerencia' : 'Ver el detalle de la sugerencia'}
-          onClick={() => setAbierta((v) => !v)}
-        >
-          <IconoChevronAbajo className={cn('size-4', abierta && 'rotate-180')} />
-        </Button>
-        <Button variant="fantasma" size="icono" aria-label="Descartar" onClick={() => void onSugerencia('dismiss')}>
-          <X className="size-4" strokeWidth={1.5} aria-hidden />
-        </Button>
-      </div>
+      <p className="rotulo truncate" title={rotulo}>
+        {rotulo}
+      </p>
 
       {conTexto && (
         <p
           // Enfocable: con teclado también se puede recorrer.
           tabIndex={0}
-          className="max-h-16 overflow-y-auto whitespace-pre-wrap text-sm text-ink"
+          className="max-h-10 overflow-y-auto whitespace-pre-wrap text-sm text-ink"
         >
           {sugerencia.text}
         </p>
@@ -91,16 +77,38 @@ export function Sugerencia({
         </div>
       )}
 
-      {conTexto && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="chico" data-testid="enviar-sugerencia" onClick={() => void onSugerencia('send')}>
-            Enviar sugerencia
+      {/* Todo en una línea: cada fila acá es una menos de conversación. */}
+      <div className="flex items-center gap-1">
+        {conTexto && (
+          <>
+            <Button
+              size="chico"
+              aria-label="Enviar sugerencia"
+              data-testid="enviar-sugerencia"
+              onClick={() => void onSugerencia('send')}
+            >
+              Enviar
+            </Button>
+            <Button variant="fantasma" size="chico" onClick={() => onEditar(sugerencia.text)}>
+              Editar
+            </Button>
+          </>
+        )}
+        <span className="ml-auto flex items-center">
+          <Button
+            variant="fantasma"
+            size="icono"
+            aria-expanded={abierta}
+            aria-label={abierta ? 'Cerrar el detalle de la sugerencia' : 'Ver el detalle de la sugerencia'}
+            onClick={() => setAbierta((v) => !v)}
+          >
+            <IconoChevronAbajo className={cn('size-4', abierta && 'rotate-180')} />
           </Button>
-          <Button variant="fantasma" size="chico" onClick={() => onEditar(sugerencia.text)}>
-            Editar
+          <Button variant="fantasma" size="icono" aria-label="Descartar" onClick={() => void onSugerencia('dismiss')}>
+            <X className="size-4" strokeWidth={1.5} aria-hidden />
           </Button>
-        </div>
-      )}
+        </span>
+      </div>
 
       {abierta && (
         <div className="max-h-48 overflow-y-auto border-t border-action-soft-br pt-2">

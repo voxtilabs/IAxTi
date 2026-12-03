@@ -542,17 +542,19 @@ export function Chat({
             {insigniaDePrioridad(detalle.priority)!.label}
           </Badge>
         )}
-        <Button variant="secundario" size="chico" className="lg:hidden" onClick={onVerFicha}>
-          <IconoPersona className="h-4 w-4" /> Ficha
+        <Button variant="secundario" size="icono" className="lg:hidden" aria-label="Ficha" title="Ficha" onClick={onVerFicha}>
+          <IconoPersona className="h-4 w-4" />
         </Button>
         <Button
           variant="secundario"
-          size="chico"
+          size="icono"
           className="hidden lg:inline-flex"
           aria-pressed={fichaVisible}
+          aria-label={fichaVisible ? 'Ocultar ficha' : 'Ver ficha'}
+          title={fichaVisible ? 'Ocultar ficha' : 'Ver ficha'}
           onClick={onAlternarFicha}
         >
-          <IconoPersona className="h-4 w-4" /> {fichaVisible ? 'Ocultar ficha' : 'Ver ficha'}
+          <IconoPersona className="h-4 w-4" />
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
