@@ -5,7 +5,8 @@ import { Play } from 'lucide-react';
 import { Button } from '@iaxti/ui/react';
 
 /**
- * Un audio que se escucha en el mensaje (#1444).
+ * Un audio que se escucha, o un video que se ve, en el mensaje (#1444, #1446).
+ * Los GIF de WhatsApp llegan como video MP4.
  *
  * Con el reproductor del navegador y sin librería: trae pausa, avance y
  * teclado, y cada uno lo conoce. La URL se firma al tocar —una conversación
@@ -17,10 +18,12 @@ import { Button } from '@iaxti/ui/react';
  */
 export function AudioDelMensaje({
   nombre,
+  video = false,
   pedirUrl,
   onAbrirAparte,
 }: {
   nombre: string;
+  video?: boolean;
   pedirUrl: () => Promise<string>;
   onAbrirAparte: () => void;
 }) {
@@ -45,7 +48,7 @@ export function AudioDelMensaje({
   if (fallo) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-sm text-body">
-        <p>No pudimos reproducir este audio aquí.</p>
+        <p>No pudimos reproducir este {video ? 'video' : 'audio'} aquí.</p>
         <Button variant="secundario" size="chico" onClick={onAbrirAparte}>
           Abrirlo aparte
         </Button>
@@ -64,21 +67,21 @@ export function AudioDelMensaje({
   }
   if (!url) {
     return (
-      <Button variant="secundario" size="chico" disabled={cargando} aria-label={`Escuchar ${nombre}`} onClick={() => void cargar()}>
-        <Play className="size-4" strokeWidth={1.5} aria-hidden /> {cargando ? 'Cargando el audio' : 'Escuchar'}
+      <Button variant="secundario" size="chico" disabled={cargando} aria-label={`${video ? 'Ver' : 'Escuchar'} ${nombre}`} onClick={() => void cargar()}>
+        <Play className="size-4" strokeWidth={1.5} aria-hidden /> {cargando ? 'Cargando' : video ? 'Ver el video' : 'Escuchar'}
       </Button>
     );
   }
+  const Medio = video ? 'video' : 'audio';
   return (
     // La transcripción, si la hay, va escrita debajo del mensaje.
-    // eslint-disable-next-line jsx-a11y/media-has-caption
-    <audio
+    <Medio
       key={url}
       controls
       autoPlay
       src={url}
       aria-label={nombre}
-      className="h-11 w-64 max-w-full"
+      className={video ? 'max-h-72 w-64 max-w-full rounded-campo' : 'h-11 w-64 max-w-full'}
       onPlaying={() => {
         reintentado.current = false;
       }}

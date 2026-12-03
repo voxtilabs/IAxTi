@@ -3,6 +3,8 @@
 import { AvisoResultado, toast } from '@iaxti/ui/react';
 import { PanelALaEspera } from './panel-a-la-espera';
 import { AudioDelMensaje } from './audio-del-mensaje';
+import { claseDeLlegada } from './clase-de-adjunto';
+import { ImagenDelMensaje } from './imagen-del-mensaje';
 import { PilotoAutomatico } from './piloto-automatico';
 import { Sugerencia } from './sugerencia';
 
@@ -682,9 +684,17 @@ export function Chat({
                   <ul className="mt-2 flex flex-col gap-1">
                     {(m.attachments ?? []).map((a) => (
                       <li key={a.key}>
-                        {onPedirUrl && a.contentType?.startsWith('audio/') ? (
+                        {onPedirUrl && ['foto', 'sticker'].includes(claseDeLlegada(a.contentType)) ? (
+                          <ImagenDelMensaje
+                            nombre={a.name}
+                            sticker={claseDeLlegada(a.contentType) === 'sticker'}
+                            pedirUrl={() => onPedirUrl(a.key)}
+                            onAbrir={() => onAbrirAdjunto(a.key)}
+                          />
+                        ) : onPedirUrl && ['audio', 'video'].includes(claseDeLlegada(a.contentType)) ? (
                           <AudioDelMensaje
                             nombre={a.name}
+                            video={claseDeLlegada(a.contentType) === 'video'}
                             pedirUrl={() => onPedirUrl(a.key)}
                             onAbrirAparte={() => onAbrirAdjunto(a.key)}
                           />

@@ -128,6 +128,21 @@ describe('los audios', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Abrirlo aparte' }));
     expect(aparte).toHaveBeenCalled();
   });
+  it('los stickers y las fotos se ven; el video se toca; si falla, queda «Abrir» (#1446)', async () => {
+    const msg = (id: string, contentType: string) => ({
+      id, direction: 'in', type: 'imagen', body: null, deliveryStatus: null, authorKind: 'contact',
+      attachments: [{ key: `t/${id}`, name: id, contentType }], createdAt: '2026-12-02T15:00:00Z', seq: 1,
+    });
+    const onPedirUrl = vi.fn(async (k: string) => `https://r2.local/${k}`);
+    render(<Chat {...props({ sugerencia: null, onPedirUrl, mensajes: [msg('st', 'image/webp'), msg('foto', 'image/jpeg'), msg('gif', 'video/mp4')] })} />);
+    const sticker = await screen.findByAltText('Sticker');
+    expect(sticker.getAttribute('src')).toBe('https://r2.local/t/st');
+    expect(screen.getByAltText('foto')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ver gif' })).toBeTruthy();
+    expect(onPedirUrl).not.toHaveBeenCalledWith('t/gif');
+    fireEvent.error(sticker);
+    expect(screen.getByRole('button', { name: /^st/ })).toBeTruthy();
+  });
   it('en el chat: el audio se escucha y se lee; lo demás se abre como antes', () => {
     const msg = (id: string, contentType: string, extra: object = {}) => ({
       id, direction: 'in', type: 'audio', body: null, deliveryStatus: null, authorKind: 'contact',
