@@ -2,8 +2,13 @@
 
 import { AvisoResultado, toast } from '@iaxti/ui/react';
 import { PanelALaEspera } from './panel-a-la-espera';
+import { AudioDelMensaje } from './audio-del-mensaje';
+import { claseDeLlegada } from './clase-de-adjunto';
+import { ImagenDelMensaje } from './imagen-del-mensaje';
+import { PilotoAutomatico } from './piloto-automatico';
+import { Sugerencia, type OnSugerencia } from './sugerencia';
 
-import { Bot, Paperclip, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Bot, Paperclip } from 'lucide-react';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -37,6 +42,7 @@ import {
   segundaLinea,
 } from '@iaxti/ui/react';
 import {
+  type AnalisisDto,
   etiquetaDeLaVentana,
   ventanaAbierta,
   renderPlantilla,
@@ -114,6 +120,8 @@ export interface ChatProps {
   sinSugerencia: { codigo: string; texto: string; queHacer?: string; loArreglaElNegocio: boolean } | null;
   /** Modo efectivo del copiloto; null = módulo agents apagado. */
   modo: 'assist' | 'autonomous' | 'off' | null;
+  /** Si el modo lo puso alguien a mano: cambia cómo se vuelve a prender (#1443). */
+  marcaManual?: AnalisisDto['marcaManual'];
   miId: string;
   aviso: Aviso | null;
   /** Qué acepta este canal; null mientras carga o si la ruta falló. */
@@ -125,6 +133,9 @@ export interface ChatProps {
   onVerAnteriores?: () => void | Promise<void>;
   onVolver: () => void;
   onVerFicha: () => void;
+  /** En escritorio la ficha parte oculta y se muestra a pedido (#1443). */
+  fichaVisible?: boolean;
+  onAlternarFicha?: () => void;
   /**
    * Responde. El adjunto es opcional: una foto sola ya es un mensaje (#458).
    *
@@ -148,7 +159,7 @@ export interface ChatProps {
    * a lo que sí.
    */
   onPrioridad: (prioridad: ConversacionItem['priority']) => Promise<boolean>;
-  onSugerencia: (accion: 'send' | 'dismiss' | 'feedback' | 'accion', extra?: Record<string, unknown>) => Promise<void>;
+  onSugerencia: OnSugerencia;
   /** Retoma el despacho de un saliente que falló (#445). */
   onReintentar: (messageId: string) => Promise<void>;
   /** Qué mensaje se está reintentando ahora, para no ofrecerlo dos veces. */
@@ -166,6 +177,8 @@ export interface ChatProps {
   onEnviarPlantilla: (templateId: string, valores: string[]) => Promise<void>;
   /** Abre un adjunto recibido; la URL se firma al pedirla y dura 15 min (#460). */
   onAbrirAdjunto: (key: string) => void;
+  /** La URL firmada de un adjunto, para reproducirlo en el mensaje (#1444). */
+  onPedirUrl?: (key: string) => Promise<string>;
 }
 
 /**
@@ -229,6 +242,13 @@ function EnQueSeApoyo({
   );
 }
 
+/** Lo mismo en tres palabras, para la línea de arriba de la sugerencia. */
+function apoyoBreve({ herramientas, fuentes }: Pick<SugerenciaDto, 'herramientas' | 'fuentes'>): string | null {
+  if (fuentes?.length) return `según ${fuentes[0].nombre}`;
+  if (herramientas === undefined) return null;
+  return herramientas.length ? `consultó ${herramientas.map(enCastellano).join(' y ')}` : 'sin consultar nada';
+}
+
 /** El nombre de la herramienta, como lo diría una persona. */
 function enCastellano(herramienta: string): string {
   const nombres: Record<string, string> = {
@@ -242,14 +262,12 @@ function enCastellano(herramienta: string): string {
 }
 
 export function Chat({
-  detalle, abriendo, listaVacia, mensajes, atajos, sugerencia, sinSugerencia, modo, miId, aviso,
+  detalle, abriendo, listaVacia, mensajes, atajos, sugerencia, sinSugerencia, modo, marcaManual, miId, aviso,
   hayAnteriores, trayendoAnteriores, onVerAnteriores,
   onReintentar, reintentando,
-  onVolver, onVerFicha, onResponder, onAsignar, onEstado, onPrioridad, onSugerencia, onModo, onCobrar, onCrearOportunidad, pausaElegida, onPausaElegida,
-  plantillas, onCargarPlantillas, onEnviarPlantilla, onAbrirAdjunto, limitesDeAdjunto,
+  onVolver, onVerFicha, fichaVisible = false, onAlternarFicha, onResponder, onAsignar, onEstado, onPrioridad, onSugerencia, onModo, onCobrar, onCrearOportunidad, pausaElegida, onPausaElegida,
+  plantillas, onCargarPlantillas, onEnviarPlantilla, onAbrirAdjunto, onPedirUrl, limitesDeAdjunto,
 }: ChatProps) {
-  const [motivoAbajo, setMotivoAbajo] = useState(false);
-  const [motivoFeedback, setMotivoFeedback] = useState('');
   const [texto, setTexto] = useState('');
   /** El archivo elegido, todavía sin subir: se sube al enviar (#458). */
   const [archivo, setArchivo] = useState<File | null>(null);
@@ -500,26 +518,7 @@ export function Chat({
         >
           {ESTADOS[detalle.state].label}
         </Badge>
-        {modo !== null && modo !== 'off' && (
-          <Button
-            // Un interruptor, no la acción de la vista (Mesón): encendido se
-            // marca con el suave del acento, y el azul lleno queda para Enviar.
-            variant="secundario"
-            className={modo === 'autonomous' ? 'border-action-soft-br bg-action-soft text-action-text hover:bg-action-soft' : undefined}
-            size="chico"
-            data-testid="piloto-automatico"
-            aria-pressed={modo === 'autonomous'}
-            title={
-              modo === 'autonomous'
-                ? 'La IA responde sola en esta conversación. Toca para retomar el control.'
-                : 'La IA solo sugiere. Toca para dejarla responder sola AQUÍ.'
-            }
-            onClick={() => onModo(modo === 'autonomous' ? 'assist' : 'autonomous')}
-          >
-            <Bot className="size-3.5" aria-hidden />{' '}
-            {modo === 'autonomous' ? 'Piloto automático' : 'Copiloto'}
-          </Button>
-        )}
+        <PilotoAutomatico modo={modo} marcaManual={marcaManual} onModo={onModo} testId="piloto-automatico" />
         {/* El estado junto al nombre en el celular (#1414): como badge suelto
             empujaba a Copiloto/Ficha/Acciones a una tercera fila y la cabecera
             se comía media pantalla. En pantallas anchas sigue en su sitio. */}
@@ -543,8 +542,19 @@ export function Chat({
             {insigniaDePrioridad(detalle.priority)!.label}
           </Badge>
         )}
-        <Button variant="secundario" size="chico" className="lg:hidden" onClick={onVerFicha}>
-          <IconoPersona className="h-4 w-4" /> Ficha
+        <Button variant="secundario" size="icono" className="lg:hidden" aria-label="Ficha" title="Ficha" onClick={onVerFicha}>
+          <IconoPersona className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="secundario"
+          size="icono"
+          className="hidden lg:inline-flex"
+          aria-pressed={fichaVisible}
+          aria-label={fichaVisible ? 'Ocultar ficha' : 'Ver ficha'}
+          title={fichaVisible ? 'Ocultar ficha' : 'Ver ficha'}
+          onClick={onAlternarFicha}
+        >
+          <IconoPersona className="h-4 w-4" />
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -676,6 +686,21 @@ export function Chat({
                   <ul className="mt-2 flex flex-col gap-1">
                     {(m.attachments ?? []).map((a) => (
                       <li key={a.key}>
+                        {onPedirUrl && ['foto', 'sticker'].includes(claseDeLlegada(a.contentType)) ? (
+                          <ImagenDelMensaje
+                            nombre={a.name}
+                            sticker={claseDeLlegada(a.contentType) === 'sticker'}
+                            pedirUrl={() => onPedirUrl(a.key)}
+                            onAbrir={() => onAbrirAdjunto(a.key)}
+                          />
+                        ) : onPedirUrl && ['audio', 'video'].includes(claseDeLlegada(a.contentType)) ? (
+                          <AudioDelMensaje
+                            nombre={a.name}
+                            video={claseDeLlegada(a.contentType) === 'video'}
+                            pedirUrl={() => onPedirUrl(a.key)}
+                            onAbrirAparte={() => onAbrirAdjunto(a.key)}
+                          />
+                        ) : (
                         <button
                           type="button"
                           className="flex w-full items-center gap-2 rounded-campo border border-line bg-rest px-3 py-2 text-left text-sm text-body hover:bg-raised"
@@ -685,9 +710,18 @@ export function Chat({
                           <span className="truncate">{a.name}</span>
                           <span className="ml-auto shrink-0 text-rotulo text-muted">Abrir</span>
                         </button>
+                        )}
                       </li>
                     ))}
                   </ul>
+                )}
+                {/* Lo que dice el audio (#1444). La lee la IA desde #48 y la
+                    persona no la veía. Dice que es automática: se equivoca. */}
+                {m.transcription && m.transcription !== m.body && (
+                  <p className="mt-2 whitespace-pre-wrap text-sm text-body">
+                    <span className="text-muted">Transcripción automática: </span>
+                    {m.transcription}
+                  </p>
                 )}
                 <p className="mt-1 flex items-center justify-end gap-1">
                   <HoraDato iso={m.createdAt} />
@@ -772,13 +806,11 @@ export function Chat({
           convertiría lo normal en una alarma. */}
       {!sugerencia && sinSugerencia && modo !== null && modo !== 'off' &&
         sinSugerencia.codigo !== 'todavia_trabajando' && (
-        <div className="mx-4 mb-2 rounded-campo border border-line bg-rest p-3">
-          <p className="rotulo">Sin sugerencia del asistente</p>
-          <p className="mt-1 text-sm text-body">{sinSugerencia.texto}</p>
-          {sinSugerencia.queHacer && (
-            <p className="mt-1 text-sm text-muted">{sinSugerencia.queHacer}</p>
-          )}
-        </div>
+        <details className="mx-4 mb-2 shrink-0 rounded-campo border border-line bg-rest px-3 text-sm">
+          <summary className="flex min-h-9 cursor-pointer items-center text-muted">Sin sugerencia del asistente</summary>
+          <p className="pb-2 text-body">{sinSugerencia.texto}</p>
+          {sinSugerencia.queHacer && <p className="pb-2 text-muted">{sinSugerencia.queHacer}</p>}
+        </details>
       )}
 
       {/* El copiloto (#48): aviso action-soft sobre el campo — UN toque. */}
@@ -808,106 +840,25 @@ export function Chat({
       )}
 
       {sugerencia && enVentana && (
-        <div className="mx-4 mb-2 rounded-campo border border-action-soft-br bg-action-soft p-3">
-          {/* Sin texto no hay nada que enviar (#1030): el asistente ya
-              respondió solo y lo único pendiente es la acción. Ofrecer
-              «Enviar sugerencia» acá mandaría un mensaje vacío — o peor,
-              repetiría lo que el cliente ya recibió. */}
-          <p className="rotulo">
-            {sugerencia.text.trim() === ''
-              ? 'El asistente respondió solo — esto quedó esperando tu visto bueno'
-              : `Sugerencia del asistente${sugerencia.confidence !== null ? ` · ${Math.round(sugerencia.confidence * 100)} %` : ''}`}
-          </p>
-          {sugerencia.text.trim() !== '' && (
-            <p className="mt-1 whitespace-pre-wrap text-sm text-ink">{sugerencia.text}</p>
-          )}
-          <EnQueSeApoyo herramientas={sugerencia.herramientas} fuentes={sugerencia.fuentes} />
-          {/* La acción que el asistente dejó propuesta (#1000).
-              Va ARRIBA de «Enviar sugerencia» porque es la decisión más
-              pesada de las dos: el texto sale hacia el cliente, y esto toca
-              la agenda, el cobro o el estado. Y dice «propone», nunca «hizo»:
-              hasta que alguien aprieta, no pasó nada. */}
-          {sugerencia.accionEnPalabras && (
-            <div className="mt-2 rounded-campo border border-line bg-raised p-2">
-              <p className="rotulo">El asistente propone</p>
-              <p className="mt-1 text-sm text-ink">{sugerencia.accionEnPalabras}</p>
-              <Button
-                className="mt-2"
-                variant="soft"
-                size="chico"
-                data-testid="confirmar-accion"
-                onClick={() => void onSugerencia('accion')}
-              >
-                Confirmar
-              </Button>
-            </div>
-          )}
-          {sugerencia.suggestDeal && detalle && (
-            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-action-text">
-              Parece que quiere cotizar —
-              <Button
-                variant="soft"
-                size="chico"
-                onClick={() =>
-                  void onCrearOportunidad(
-                    `${sugerencia.intent === 'agendar' ? 'Agendamiento' : 'Cotización'} · ${detalle.contactName ?? detalle.contactPhone}`,
-                  )
-                }
-              >
-                Crear la oportunidad
-              </Button>
-            </p>
-          )}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {sugerencia.text.trim() !== '' && (
-              <Button size="chico" data-testid="enviar-sugerencia" onClick={() => void onSugerencia('send')}>
-                Enviar sugerencia
-              </Button>
-            )}
-            <Button variant="fantasma" size="chico" onClick={() => void onSugerencia('dismiss')}>
-              Descartar
-            </Button>
-            <span className="ml-auto flex items-center gap-1">
-              <Button
-                variant="fantasma"
-                size="icono"
-                aria-label="La sugerencia sirvió"
-                onClick={() => void onSugerencia('feedback', { feedback: 'up' })}
-              >
-                <ThumbsUp className="size-4" aria-hidden />
-              </Button>
-              <Button
-                variant="fantasma"
-                size="icono"
-                aria-label="La sugerencia no sirvió"
-                onClick={() => setMotivoAbajo((v) => !v)}
-              >
-                <ThumbsDown className="size-4" aria-hidden />
-              </Button>
-            </span>
-          </div>
-          {motivoAbajo && (
-            <form
-              className="mt-2 flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void onSugerencia('feedback', { feedback: 'down', reason: motivoFeedback.trim() || undefined }).then(() => {
-                  setMotivoAbajo(false);
-                  setMotivoFeedback('');
-                });
-              }}
-            >
-              <Input
-                aria-label="Qué estuvo mal"
-                placeholder="¿Qué estuvo mal? (opcional)"
-                className="h-9 text-sm"
-                value={motivoFeedback}
-                onChange={(e) => setMotivoFeedback(e.target.value)}
-              />
-              <Button type="submit" variant="secundario" size="chico">Enviar</Button>
-            </form>
-          )}
-        </div>
+        <Sugerencia
+          // Otra sugerencia parte cerrada y sin el motivo a medio escribir.
+          key={sugerencia.id}
+          sugerencia={sugerencia}
+          apoyoBreve={apoyoBreve(sugerencia)}
+          apoyo={<EnQueSeApoyo herramientas={sugerencia.herramientas} fuentes={sugerencia.fuentes} />}
+          onSugerencia={onSugerencia}
+          onEditar={(propuesto) => {
+            // Se suma a lo que ya estaba escrito, no lo pisa. Y se descarta:
+            // si siguiera ofrecida, se podría mandar dos veces lo mismo.
+            setTexto((previo) => (previo.trim() ? `${previo}\n${propuesto}` : propuesto));
+            void onSugerencia('dismiss');
+          }}
+          onCrearOportunidad={() =>
+            void onCrearOportunidad(
+              `${sugerencia.intent === 'agendar' ? 'Agendamiento' : 'Cotización'} · ${detalle.contactName ?? detalle.contactPhone}`,
+            )
+          }
+        />
       )}
       {/* Fuera de la ventana de 24 h el campo se reemplaza por el selector de
           plantillas (SPEC §11); llega con los canales reales en Fase 3. */}

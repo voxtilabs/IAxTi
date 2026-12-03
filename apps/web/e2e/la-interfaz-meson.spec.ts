@@ -78,6 +78,8 @@ for (const modo of ['dia', 'noche'] as const) {
     await page.goto('/bandeja');
     await page.waitForLoadState('networkidle');
     await page.locator('.pulso-conversation').first().click();
+    // La ficha parte oculta en escritorio (#1443).
+    await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
     const boleta = page.getByRole('group', { name: 'Lo que hizo el asistente' });
     await expect(boleta).toBeVisible();
     await expect(boleta.locator('li')).toHaveCount(3);

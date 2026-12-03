@@ -47,6 +47,7 @@ import {
 import { Chat, type LimitesDeAdjunto } from './chat';
 import { Ficha } from './ficha';
 import { ESTADOS, fmtEspera, insigniaDePrioridad } from './estado';
+import { useFichaVisible } from './ficha-visible';
 
 /**
  * La hora del último mensaje, corta (Mesón, #1346): «14:06» si fue hoy y
@@ -209,6 +210,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const [hayAnteriores, setHayAnteriores] = useState(false);
   const [trayendoAnteriores, setTrayendoAnteriores] = useState(false);
   const [pane, setPane] = useState<Pane>('lista');
+  const [fichaVisible, alternarFicha] = useFichaVisible();
   const [aviso, setAviso] = useState<Aviso | null>(null);
   /** Si el canal de tiempo real está conectado. Arranca en false: todavía no (#1116). */
   const [enVivo, setEnVivo] = useState(false);
@@ -986,6 +988,16 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
               }
             })();
           }}
+          onPedirUrl={async (key) => {
+            if (!session || !tenant) throw new Error('sin sesión');
+            const { url } = await apiFetch<{ url: string }>(
+              config,
+              session,
+              tenant,
+              `/attachments/url?key=${encodeURIComponent(key)}`,
+            );
+            return url;
+          }}
           onEnviarPlantilla={async (templateId, valores) => {
             if (!session || !tenant || !seleccion) return;
             setAviso(null);
@@ -1025,6 +1037,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
             }
           }}
           modo={analisis?.mode ?? null}
+          marcaManual={analisis?.marcaManual}
           pausaElegida={pausaElegida}
           onPausaElegida={setPausaElegida}
           miId={miId}
@@ -1090,6 +1103,8 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           limitesDeAdjunto={limites}
           onVolver={() => setPane('lista')}
           onVerFicha={() => setPane('ficha')}
+          fichaVisible={fichaVisible}
+          onAlternarFicha={alternarFicha}
           onResponder={async (texto, archivo) => {
             // El archivo se sube a R2 con una URL prefirmada ANTES de
             // mandar el mensaje: si la subida falla, no queda un mensaje
@@ -1157,8 +1172,11 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
       <section
         aria-label="Ficha del contacto"
         className={cn(
-          'pulso-inbox-detail relative w-full shrink-0 flex-col overflow-y-auto overscroll-contain border-l border-line bg-raised lg:flex lg:w-72',
+          'pulso-inbox-detail relative w-full shrink-0 flex-col overflow-y-auto overscroll-contain border-l border-line bg-raised lg:w-72',
           pane === 'ficha' ? 'flex' : 'hidden',
+          // Oculta por defecto en escritorio (#1443): el chat es lo que se
+          // mira todo el día y la ficha se abre cuando hace falta.
+          fichaVisible ? 'lg:flex' : 'lg:hidden',
         )}
       >
         <Ficha

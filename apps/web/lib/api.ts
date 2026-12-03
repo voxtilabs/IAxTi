@@ -383,6 +383,8 @@ export interface Mensaje {
   attachments?: Array<{ key: string; name: string; contentType: string }>;
   /** Los que llegaron y no se alcanzaron a guardar: ya no hay qué abrir. */
   lostAttachments?: number;
+  /** Lo que dice el audio, transcrito por la IA (#1444). */
+  transcription?: string | null;
   createdAt: string;
 }
 
