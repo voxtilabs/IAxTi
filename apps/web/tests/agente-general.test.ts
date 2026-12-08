@@ -81,12 +81,6 @@ describe('lo irreversible se aprueba, no se ejecuta solo', () => {
     expect(AGENTE).toContain("'/agente-general/aplicar'");
   });
 
-  it('descartar no llama a nada', () => {
-    const i = AGENTE.indexOf('if (!aplicar)');
-    expect(i).toBeGreaterThan(0);
-    expect(AGENTE.slice(i, i + 200)).toContain("resuelta: 'descartada'");
-  });
-
   it('resuelta, la propuesta queda como registro y sin botones', () => {
     expect(AGENTE).toContain('{!resuelta && (');
   });

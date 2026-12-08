@@ -140,7 +140,9 @@ test('el avance usa hechos del servidor, se refresca al volver y deja de mostrar
   await expect(page.getByRole('link', { name: 'Hacerlo ahora' })).toHaveAttribute('href', '/ajustes/ia');
   completo = true;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.getByRole('heading', { name: 'Tu negocio está en marcha' })).toBeVisible();
+  await page.getByRole('button', { name: 'Mostrar resumen del negocio', exact: true }).click();
+  const resumen = page.getByRole('dialog', { name: 'Resumen del negocio', exact: true });
+  await expect(resumen.getByRole('heading', { name: 'Tu negocio está en marcha' })).toBeVisible();
   await expect(page.getByRole('progressbar')).toHaveCount(0);
 });
 
@@ -151,7 +153,9 @@ test('un fallo permite reintentar; el 403 conserva la bienvenida', async ({ page
   await expect(page.getByRole('status').filter({ hasText: 'No pudimos cargar tu avance' })).toBeVisible();
   status = 403;
   await page.getByRole('button', { name: 'Actualizar avance' }).click();
-  await expect(page.getByRole('button', { name: 'Ir a la bandeja' })).toBeVisible();
+  const bandeja = page.getByRole('link', { name: 'Ir a la bandeja', exact: true });
+  await expect(bandeja).toBeVisible();
+  await expect(bandeja).toHaveAttribute('href', '/bandeja');
   await expect(page.getByRole('region', { name: 'Actualizar puesta en marcha' })).toHaveCount(0);
 });
 

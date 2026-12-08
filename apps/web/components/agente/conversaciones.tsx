@@ -22,7 +22,7 @@ import { useAgente } from './estado';
  * abre cuando se busca algo viejo, que es cuando hace falta.
  */
 export function Conversaciones() {
-  const { hilos, pedirHilos, abrirHilo, olvidarHilo, nuevaConversacion, turnos } = useAgente();
+  const { hilos, pedirHilos, abrirHilo, olvidarHilo, nuevaConversacion, turnos, abriendoHilo } = useAgente();
   const [abierta, setAbierta] = useState(false);
 
   useEffect(() => {
@@ -77,6 +77,7 @@ export function Conversaciones() {
                   <Button
                     variant="quitar"
                     size="icono"
+                    disabled={abriendoHilo}
                     aria-label={`Borrar la conversación «${h.titulo}»`}
                     onClick={() => void olvidarHilo(h.id)}
                   >

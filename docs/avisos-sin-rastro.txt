@@ -42,8 +42,8 @@ apps/web/components/campanas.tsx:178
 apps/web/components/campos.tsx:54
 apps/web/components/campos.tsx:84
 apps/web/components/campos.tsx:132
-apps/web/components/canales.tsx:200
-apps/web/components/canales.tsx:453
+apps/web/components/canales.tsx:208
+apps/web/components/canales.tsx:538
 apps/web/components/cancelar-suscripcion.tsx:73
 apps/web/components/conocimiento.tsx:350
 apps/web/components/conocimiento.tsx:381
@@ -51,8 +51,6 @@ apps/web/components/conocimiento.tsx:419
 apps/web/components/conocimiento.tsx:431
 apps/web/components/conocimiento.tsx:443
 apps/web/components/conocimiento.tsx:469
-apps/web/components/consumo-ia.tsx:60
-apps/web/components/consumo-ia.tsx:70
 apps/web/components/crm/contactos.tsx:98
 apps/web/components/crm/contactos.tsx:126
 apps/web/components/crm/contactos.tsx:147
@@ -106,7 +104,7 @@ apps/web/components/preferencias-avisos.tsx:209
 apps/web/components/preferencias-avisos.tsx:309
 apps/web/components/preferencias-avisos.tsx:331
 apps/web/components/pregunta-a-los-numeros.tsx:101
-apps/web/components/puesta-en-marcha.tsx:104
+apps/web/components/puesta-en-marcha.tsx:68
 apps/web/components/roles.tsx:84
 apps/web/components/roles.tsx:106
 apps/web/components/roles.tsx:121

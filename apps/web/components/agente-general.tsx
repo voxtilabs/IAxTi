@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Minus, Sparkles } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@iaxti/ui/react';
 import { Conversacion } from './agente/conversacion';
+import { SenalDeLaIa } from './agente/senal-de-la-ia';
 import { useAgente } from './agente/estado';
 import { useConfiguracion } from './configuracion-contexto';
 import { useVentanaFlotante } from './ventana-flotante';
@@ -26,7 +27,8 @@ export function AgenteGeneral({
   soloDialogo = false,
   alAbrir,
 }: { enBarra?: boolean; soloDisparador?: boolean; soloDialogo?: boolean; alAbrir?: () => void } = {}) {
-  const { abierto, setAbierto, campo } = useAgente();
+  const { abierto, setAbierto, iaRota } = useAgente();
+  const campo = useRef<HTMLTextAreaElement>(null);
   const configuracion = useConfiguracion();
   const [minimizado, setMinimizado] = useState(false);
   const estabaAbierto = useRef(false);
@@ -74,7 +76,7 @@ export function AgenteGeneral({
           className={`pulso-entrada iaxti-asistente flex min-h-0 flex-col gap-0 p-0 ${escritorio
             ? 'iaxti-asistente-flotante iaxti-ventana-flotante h-[min(580px,calc(100dvh-24px))]'
             : 'max-h-[min(82dvh,640px)] w-[calc(100vw-24px)] max-w-2xl'}`}
-          onOpenAutoFocus={(evento) => prepararFoco(evento, campo.current ?? cabecera.current)}
+          onOpenAutoFocus={(evento) => prepararFoco(evento, (iaRota ? null : campo.current) ?? cabecera.current)}
         >
           <div {...propsCabecera} className={`flex flex-col gap-1 border-b border-line px-5 py-4 ${escritorio ? 'iaxti-ventana-asa' : ''}`}>
             <DialogTitle className="flex items-center gap-2 pr-24">
@@ -98,7 +100,12 @@ export function AgenteGeneral({
             )}
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <Conversacion />
+            {iaRota && (
+              <div className="px-4 pt-3 sm:px-6">
+                <SenalDeLaIa alNavegar={() => setAbierto(false)} />
+              </div>
+            )}
+            <Conversacion campoPropio={campo} />
           </div>
         </DialogContent>
       </Dialog>

@@ -55,6 +55,14 @@ interface HistorialDto {
   deMeta: string | null;
 }
 
+type AccionDelHistorial = 'autorizar' | 'retirar';
+
+interface HistorialDeCuenta {
+  dato?: HistorialDto | null;
+  accion?: AccionDelHistorial | null;
+  pospuesto?: boolean;
+}
+
 const ESTADO_CANAL: Record<CanalDto['state'], { label: string; role: BadgeRole; ayuda: string }> = {
   connecting: { label: 'Conectando', role: 'neutral', ayuda: 'Terminando la conexión con el proveedor.' },
   active: { label: 'Activo', role: 'good', ayuda: 'Recibiendo y enviando con normalidad.' },
@@ -432,6 +440,83 @@ function ResumenCanal({ tipo, estado, abrir, integrado = false }: {
   );
 }
 
+/** Las dos vistas leen y operan sobre el mismo historial por cuenta. */
+function useHistorialesDeChats(onCambio: () => Promise<void>, onAviso: (texto: string | null) => void) {
+  const { session, config } = useSession();
+  const tenant = useSelectedTenant();
+  const [porCuenta, setPorCuenta] = useState(() => new Map<string, HistorialDeCuenta>());
+  const lecturas = useRef(new Map<string, AbortController>());
+  const pendientes = useRef(new Set<string>());
+  const vigente = useRef(true);
+
+  useEffect(() => {
+    vigente.current = true;
+    const solicitudes = lecturas.current;
+    return () => {
+      vigente.current = false;
+      solicitudes.forEach((solicitud) => solicitud.abort());
+      solicitudes.clear();
+    };
+  }, []);
+
+  const actualizar = useCallback((id: string, cambio: HistorialDeCuenta) => {
+    setPorCuenta((antes) => new Map(antes).set(id, { ...antes.get(id), ...cambio }));
+  }, []);
+
+  const cargar = useCallback(async (id: string, renovar = false) => {
+    if (!session || !tenant) return;
+    const anterior = lecturas.current.get(id);
+    if (!renovar && (anterior || pendientes.current.has(id))) return;
+    anterior?.abort();
+    const solicitud = new AbortController();
+    lecturas.current.set(id, solicitud);
+    try {
+      const dato = await apiFetch<HistorialDto>(config, session, tenant, `/channels/whatsapp/${id}/historial`, {
+        signal: solicitud.signal,
+      });
+      if (solicitud.signal.aborted) return;
+      let pospuesto = false;
+      try {
+        pospuesto = sessionStorage.getItem(`iaxti-aprender-no-${tenant}-${id}`) === '1';
+      } catch { /* La preferencia sigue disponible en esta vista. */ }
+      actualizar(id, { dato, ...(pospuesto ? { pospuesto } : {}) });
+    } catch {
+      // La tarjeta solo aparece cuando sabemos qué autorización tiene la cuenta.
+      if (!solicitud.signal.aborted) actualizar(id, { dato: null });
+    } finally {
+      if (lecturas.current.get(id) === solicitud) lecturas.current.delete(id);
+    }
+  }, [actualizar, config, session, tenant]);
+
+  async function cambiar(id: string, accion: AccionDelHistorial) {
+    if (!session || !tenant || pendientes.current.has(id)) return;
+    pendientes.current.add(id);
+    lecturas.current.get(id)?.abort();
+    onAviso(null);
+    actualizar(id, { accion });
+    try {
+      await apiFetch(config, session, tenant, `/channels/whatsapp/${id}/historial/${accion}`, { method: 'POST' });
+      if (!vigente.current) return;
+      await cargar(id, true);
+      if (vigente.current) await onCambio();
+    } catch (err) {
+      if (vigente.current) onAviso(mensajeDeError(err));
+    } finally {
+      pendientes.current.delete(id);
+      if (vigente.current) actualizar(id, { accion: null });
+    }
+  }
+
+  function posponer(id: string) {
+    try {
+      sessionStorage.setItem(`iaxti-aprender-no-${tenant}-${id}`, '1');
+    } catch { /* La preferencia sigue disponible en esta vista. */ }
+    actualizar(id, { pospuesto: true });
+  }
+
+  return { porCuenta, cargar, cambiar, posponer };
+}
+
 function CanalesDelNegocio() {
   const { session, config } = useSession();
   const tenant = useSelectedTenant();
@@ -454,6 +539,7 @@ function CanalesDelNegocio() {
     }
   }, [config, session, tenant]);
   useEffect(() => void cargar(), [cargar]);
+  const historiales = useHistorialesDeChats(cargar, setAviso);
 
   // Volver de Meta (#1393): el enlace se pidió con vuelta a
   // /ajustes/canales?whatsapp=volvio. El parámetro se lee UNA vez, al montar,
@@ -508,7 +594,7 @@ function CanalesDelNegocio() {
             </ul>
             <DetalleDeCanales canales={[...simulados, ...canales.filter((canal) =>
               canal.kind === 'whatsapp' && canal.state !== 'disconnected',
-            )]} onCambio={cargar} onAviso={setAviso} />
+            )]} historiales={historiales} onCambio={cargar} onAviso={setAviso} />
             {canales.length === 0 && !widgets?.length && (
               <div className={estilos.bloque}>
                 <EstadoVacio
@@ -571,7 +657,7 @@ function CanalesDelNegocio() {
                 <DialogTitle>Canales de demostración</DialogTitle>
                 <DialogDescription>Para ver el producto funcionando antes de conectar un número.</DialogDescription>
               </DialogHeader>
-              <DetalleDeCanales canales={simulados} onCambio={cargar} onAviso={setAviso} />
+              <DetalleDeCanales canales={simulados} historiales={historiales} onCambio={cargar} onAviso={setAviso} />
               <ProbarSinNumero />
             </>
           ) : tipoAbierto && (
@@ -590,7 +676,7 @@ function CanalesDelNegocio() {
               ) : (
                 <>
                   <DetalleDeCanales canales={(canales ?? []).filter((c) => c.kind === tipoAbierto.tipo && c.state !== 'disconnected')}
-                    onCambio={cargar} onAviso={setAviso} />
+                    historiales={historiales} onCambio={cargar} onAviso={setAviso} />
                   <ConectarWhatsApp
                     yaHay={(canales ?? []).some((c) => c.kind === 'whatsapp' && (c.state === 'active' || c.state === 'degraded'))}
                     onConectado={cargar}
@@ -868,71 +954,30 @@ function ConectarWhatsApp({
  */
 function AprenderDeLosChats({
   accountId,
-  onCambio,
-  onAviso,
+  historiales,
 }: {
   accountId: string;
-  onCambio: () => Promise<void>;
-  onAviso: (texto: string | null) => void;
+  historiales: ReturnType<typeof useHistorialesDeChats>;
 }) {
-  const { config, session } = useSession();
-  const tenant = useSelectedTenant();
-  const [estado, setEstado] = useState<HistorialDto | null>(null);
-  const [trabajando, setTrabajando] = useState(false);
-  // «Ahora no» cierra por sesión y no para siempre: la oferta vuelve la
-  // próxima vez que abra la app.
-  const [porAhoraNo, setPorAhoraNo] = useState(false);
-  const llaveDeSesion = `iaxti-aprender-no-${tenant}-${accountId}`;
+  const { porCuenta, cargar, cambiar, posponer } = historiales;
+  const { dato: estado, accion, pospuesto } = porCuenta.get(accountId) ?? {};
+  useEffect(() => void cargar(accountId), [accountId, cargar]);
 
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      setEstado(
-        await apiFetch<HistorialDto>(config, session, tenant, `/channels/whatsapp/${accountId}/historial`),
-      );
-    } catch {
-      // Sin poder leer el estado no hay tarjeta: mejor callada que decir algo
-      // sobre los chats de los clientes sin saber cómo están.
-      setEstado(null);
-    }
-  }, [config, session, tenant, accountId]);
-  useEffect(() => void cargar(), [cargar]);
-
-  async function accion(ruta: string) {
-    if (!session || !tenant || trabajando) return;
-    onAviso(null);
-    setTrabajando(true);
-    try {
-      await apiFetch(config, session, tenant, `/channels/whatsapp/${accountId}/historial/${ruta}`, {
-        method: 'POST',
-      });
-      await cargar();
-      await onCambio();
-    } catch (err) {
-      onAviso(mensajeDeError(err));
-    } finally {
-      setTrabajando(false);
-    }
-  }
-
-  if (estado === null) return null;
+  if (!estado) return null;
   const actual = estado.historial?.estado ?? null;
-  if ((porAhoraNo || sessionStorage.getItem(llaveDeSesion) === '1') && actual === null) return null;
+  if (pospuesto && actual === null) return null;
 
   /** La oferta de siempre: para quien aún no autorizó, o su espera venció. */
   const oferta = (conAhoraNo: boolean) => (
     <div className="mt-3 flex flex-wrap gap-2">
-      <Button variant="secundario" size="chico" disabled={trabajando} onClick={() => void accion('autorizar')}>
-        {trabajando ? 'Autorizando…' : 'Sí, léelos'}
+      <Button variant="secundario" size="chico" disabled={Boolean(accion)} onClick={() => void cambiar(accountId, 'autorizar')}>
+        {accion === 'autorizar' ? 'Autorizando…' : 'Sí, léelos'}
       </Button>
       {conAhoraNo && (
         <Button
           variant="fantasma"
           size="chico"
-          onClick={() => {
-            sessionStorage.setItem(llaveDeSesion, '1');
-            setPorAhoraNo(true);
-          }}
+          onClick={() => posponer(accountId)}
         >
           Ahora no
         </Button>
@@ -962,8 +1007,8 @@ function AprenderDeLosChats({
             Meta está compartiendo tu historial; puede tardar. Te avisamos.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button variant="quitar" size="chico" disabled={trabajando} onClick={() => void accion('retirar')}>
-              {trabajando ? 'Retirando…' : 'Retirar autorización'}
+            <Button variant="quitar" size="chico" disabled={Boolean(accion)} onClick={() => void cambiar(accountId, 'retirar')}>
+              {accion === 'retirar' ? 'Retirando…' : 'Retirar autorización'}
             </Button>
           </div>
         </>
@@ -1013,10 +1058,12 @@ function AprenderDeLosChats({
 /** Cuentas de atención con diagnóstico, prueba y estado del número. */
 function DetalleDeCanales({
   canales,
+  historiales,
   onCambio,
   onAviso,
 }: {
   canales: CanalDto[];
+  historiales: ReturnType<typeof useHistorialesDeChats>;
   onCambio: () => Promise<void>;
   onAviso: (texto: string | null) => void;
 }) {
@@ -1097,7 +1144,7 @@ function DetalleDeCanales({
                 número está para algo — la tarjeta consulta el estado y se
                 calla sola si no aplica. */}
             {canal.kind === 'whatsapp' && canal.state === 'active' && (
-              <AprenderDeLosChats accountId={canal.id} onCambio={onCambio} onAviso={onAviso} />
+              <AprenderDeLosChats accountId={canal.id} historiales={historiales} />
             )}
 
             <Diagnostico accountId={canal.id} />
