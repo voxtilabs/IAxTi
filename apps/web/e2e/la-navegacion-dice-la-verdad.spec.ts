@@ -6,11 +6,8 @@ import { join } from 'node:path';
 /**
  * La navegación dice la verdad (#1324, fase 2 de #1322).
  *
- * Lo que se afirman acá son las DOS cosas que el issue pidió como criterio:
- * el ORDEN de los grupos —Trabajo · Clientes · Asistente · Resultados ·
- * Ajustes— y que «Tu asistente» aparece UNA sola vez en la barra. Lo demás
- * son capturas a 1440 px en día y noche y a 360 px con la hoja abierta,
- * porque la barra es de las cosas que se miran y no se leen.
+ * Comprueba el orden de Trabajo diario y Gestión, el acceso único a IAxTi
+ * y las pestañas del Asistente. Captura la barra en día y noche.
  *
  * Se entra como ADMIN del negocio de tablas: es el que tiene MÁS entradas
  * (#1142) y el único que ve las tres pantallas de la sección Asistente —
@@ -30,18 +27,11 @@ interface Auth {
 const auth: Auth = JSON.parse(readFileSync(join(__dirname, '.auth.json'), 'utf8'));
 const evidencias = join(__dirname, '../../..', 'docs/evidencias/1324');
 
-/** El orden decidido en #1324, escrito una vez y afirmado en cada pantalla. */
-const GRUPOS = ['Trabajo', 'Clientes', 'Asistente', 'Resultados', 'Ajustes'];
+const GRUPOS = ['Trabajo diario', 'Gestión'];
 
-/**
- * Los rótulos de grupo de la barra, en el orden del DOM.
- *
- * El plegable trae el conteo pegado —«Ajustes (4)»— así que se le quita; lo
- * que se afirma es el ORDEN y no cuántas pantallas hay detrás.
- */
 async function gruposDeLaBarra(page: import('@playwright/test').Page): Promise<string[]> {
   return page.locator('[data-sidebar="group-label"]').evaluateAll((nodos) =>
-    nodos.map((n) => (n.textContent ?? '').trim().replace(/\s*\(\d+\)$/, '')),
+    nodos.map((n) => (n.textContent ?? '').trim()),
   );
 }
 
@@ -80,14 +70,8 @@ test.describe('la barra lateral a 1440 px', () => {
         await expect(page.locator('html')).toHaveAttribute('data-mode', modo);
         await page.waitForLoadState('networkidle');
 
-        // El orden de #1324, no el que traiga el catálogo: es decisión de la
-        // interfaz y vive en `ORDEN` del shell.
         const grupos = await gruposDeLaBarra(page);
-        expect(
-          grupos,
-          'El orden de los grupos no es el de #1324 (Trabajo · Clientes · ' +
-            'Asistente · Resultados · Ajustes).',
-        ).toEqual(GRUPOS);
+        expect(grupos).toEqual(GRUPOS);
 
         // «Tu asistente» UNA sola entrada (#1324): el chat, el conocimiento y
         // las automatizaciones viven adentro, como pestañas — se cuentan las
@@ -156,7 +140,7 @@ test.describe('la barra lateral a 360 px', () => {
       const abrir = page.getByRole('button', { name: /menú/i }).first();
       await expect(abrir).toBeVisible();
       await abrir.click();
-      await expect(page.getByRole('button', { name: /^Ajustes \(/ })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Perfil', exact: true })).toBeVisible();
 
       const grupos = await gruposDeLaBarra(page);
       expect(grupos).toEqual(GRUPOS);

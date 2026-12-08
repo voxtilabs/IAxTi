@@ -2,10 +2,14 @@
 
 import { AvisoResultado, Checkbox, EncabezadoDePagina, Formulario } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { Archive, Building2, Pencil, Plus, Search } from 'lucide-react';
 import { Badge, Button, EstadoVacio, Input, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
-import { apiFetch, type EmpresaDto, mensajeDeError } from '../lib/api';
+import { apiFetch, type EmpresaDto, mensajeDeError, ApiError } from '../lib/api';
+import { SinPermiso } from './sin-permiso';
+import estilos from './empresas.module.css';
 
 // Empresas (#36, SPEC §10): el CRM cuando quien te compra no es una persona
 // sino una oficina, y varios contactos pertenecen a la misma.
@@ -21,38 +25,49 @@ interface Contacto {
 }
 
 export function Empresas() {
-  const { config, session } = useSession();
   const tenant = useSelectedTenant();
+  return tenant ? <EmpresasDelNegocio key={tenant} tenant={tenant} /> : <section className={estilos.pagina}>
+    <EncabezadoDePagina titulo="Empresas" className={estilos.cabecera} />
+    <p className="text-sm text-muted">Elige un negocio en el selector.</p>
+  </section>;
+}
+
+function EmpresasDelNegocio({ tenant }: { tenant: string }) {
+  const { config, session } = useSession();
   const [items, setItems] = useState<EmpresaDto[] | null>(null);
   const [buscar, setBuscar] = useState('');
   const [verArchivadas, setVerArchivadas] = useState(false);
   const [abierta, setAbierta] = useState<{ empresa: EmpresaDto; contactos: Contacto[] } | null>(null);
+  const [detalleId, setDetalleId] = useState<string | null>(null);
+  const [errorDetalle, setErrorDetalle] = useState<string | null>(null);
+  const [errorLista, setErrorLista] = useState<{ mensaje: string; sinPermiso: boolean } | null>(null);
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', rut: '' });
   const [guardando, setGuardando] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [editando, setEditando] = useState<string | null>(null);
   const [edicion, setEdicion] = useState({ name: '', rut: '' });
-
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      const q = new URLSearchParams();
-      if (buscar.trim()) q.set('buscar', buscar.trim());
-      if (verArchivadas) q.set('archivadas', 'true');
-      setItems(
-        await apiFetch<EmpresaDto[]>(config, session, tenant, `/empresas${q.size ? `?${q}` : ''}`),
-      );
-      setError(null);
-    } catch (e) {
-      setError(mensajeDeError(e));
-      setItems([]);
-    }
-  }, [config, session, tenant, buscar, verArchivadas]);
+  const solicitudDetalle = useRef<AbortController | null>(null);
+  useEffect(() => () => solicitudDetalle.current?.abort(), []);
 
   useEffect(() => {
-    void cargar();
-  }, [cargar]);
+    if (!session) return;
+    const solicitud = new AbortController();
+    const consulta = new URLSearchParams();
+    if (buscar.trim()) consulta.set('buscar', buscar.trim());
+    if (verArchivadas) consulta.set('archivadas', 'true');
+    setItems(null);
+    setErrorLista(null);
+    void apiFetch<EmpresaDto[]>(config, session, tenant, `/empresas${consulta.size ? `?${consulta}` : ''}`, { signal: solicitud.signal })
+      .then((empresas) => { if (!solicitud.signal.aborted) setItems(empresas); })
+      .catch((e: unknown) => {
+        if (!solicitud.signal.aborted) setErrorLista({ mensaje: mensajeDeError(e), sinPermiso: e instanceof ApiError && e.status === 403 });
+      });
+    return () => solicitud.abort();
+  }, [config, session, tenant, buscar, verArchivadas, revision]);
+
+  function recargar() { setRevision((actual) => actual + 1); }
 
   async function crear(e: FormEvent) {
     e.preventDefault();
@@ -65,7 +80,7 @@ export function Empresas() {
       });
       setForm({ name: '', rut: '' });
       setError(null);
-      await cargar();
+      recargar();
     } catch (err) {
       setError(mensajeDeError(err));
     } finally {
@@ -73,19 +88,25 @@ export function Empresas() {
     }
   }
 
-  async function ver(e: EmpresaDto) {
+  async function ver(e: EmpresaDto, reintentar = false) {
     if (!session || !tenant) return;
-    if (abierta?.empresa.id === e.id) {
-      setAbierta(null);
+    solicitudDetalle.current?.abort();
+    setAbierta(null);
+    setErrorDetalle(null);
+    if (detalleId === e.id && !reintentar) {
+      setDetalleId(null);
       return;
     }
+    setDetalleId(e.id);
+    const solicitud = new AbortController();
+    solicitudDetalle.current = solicitud;
     try {
       const d = await apiFetch<{ empresa: EmpresaDto; contactos: Contacto[] }>(
-        config, session, tenant, `/empresas/${e.id}`,
+        config, session, tenant, `/empresas/${e.id}`, { signal: solicitud.signal },
       );
-      setAbierta(d);
+      if (!solicitud.signal.aborted) setAbierta(d);
     } catch (err) {
-      setError(mensajeDeError(err));
+      if (!solicitud.signal.aborted) setErrorDetalle(mensajeDeError(err));
     }
   }
 
@@ -103,7 +124,7 @@ export function Empresas() {
       });
       setError(null);
       setEditando(null);
-      await cargar();
+      recargar();
     } catch (err) {
       setError(mensajeDeError(err));
     } finally {
@@ -117,8 +138,12 @@ export function Empresas() {
     try {
       await apiFetch(config, session, tenant, `/empresas/${e.id}`, { method: 'DELETE' });
       setError(null);
-      if (abierta?.empresa.id === e.id) setAbierta(null);
-      await cargar();
+      if (detalleId === e.id) {
+        solicitudDetalle.current?.abort();
+        setAbierta(null);
+        setDetalleId(null);
+      }
+      recargar();
     } catch (err) {
       setError(mensajeDeError(err));
     } finally {
@@ -128,15 +153,11 @@ export function Empresas() {
 
   const campoEmpresa = useRef<HTMLInputElement>(null);
 
-  if (items === null) {
-    return <div className="flex flex-col gap-3"><Skeleton className="h-8 w-48" /><Skeleton className="h-24 w-full" /></div>;
-  }
-
   return (
-    <section className="flex flex-col gap-6">
+    <section className={estilos.pagina} data-densidad="densa">
       <EncabezadoDePagina
         titulo="Empresas"
-        apoyo="Cada contacto puede colgar de una empresa desde su ficha."
+        className={estilos.cabecera}
       />
 
       {error && (
@@ -145,8 +166,8 @@ export function Empresas() {
         </AvisoResultado>
       )}
 
-      <Formulario onSubmit={crear} className="flex flex-wrap items-end gap-3 pulso-panel rounded-tarjeta border border-line bg-raised p-5">
-        <label className="flex min-w-[14rem] flex-1 flex-col gap-1 text-sm font-medium text-ink">
+      <Formulario onSubmit={crear} className={estilos.formulario} aria-label="Crear empresa">
+        <label className={estilos.campo}>
           Nombre de la empresa
           <Input
             ref={campoEmpresa}
@@ -156,7 +177,7 @@ export function Empresas() {
             placeholder="Constructora del Sur SpA"
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+        <label className={estilos.campo}>
           RUT (opcional)
           <Input
             value={form.rut}
@@ -165,20 +186,23 @@ export function Empresas() {
             className="dato"
           />
         </label>
-        <Button type="submit" disabled={guardando}>
-          {guardando ? 'Creando…' : 'Crear empresa'}
+        <Button type="submit" size="chico" className={estilos.crear} disabled={guardando}>
+          <Plus aria-hidden="true" /> {guardando ? 'Creando…' : 'Crear empresa'}
         </Button>
       </Formulario>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className={estilos.herramientas}>
+        <div className={estilos.buscador} role="search" aria-label="Empresas">
+        <Search aria-hidden="true" />
         <Input
+          type="search"
           value={buscar}
           onChange={(e) => setBuscar(e.target.value)}
           placeholder="Buscar por nombre o RUT"
-          className="max-w-xs"
           aria-label="Buscar empresa"
         />
-        <label className="flex items-center gap-2 text-sm text-body">
+        </div>
+        <label className={estilos.archivadas}>
           <Checkbox
             checked={verArchivadas}
             onCheckedChange={(marcado) => setVerArchivadas(marcado === true)}
@@ -187,7 +211,15 @@ export function Empresas() {
         </label>
       </div>
 
-      {items.length === 0 ? (
+      <section className={estilos.resultados} aria-label="Lista de empresas" aria-busy={items === null && !errorLista}>
+      {errorLista ? errorLista.sinPermiso ? <SinPermiso que="Empresas" /> : (
+        <div className={estilos.error}>
+          <AvisoResultado tono="error" persistente>{errorLista.mensaje}</AvisoResultado>
+          <Button variant="fantasma" size="chico" className={estilos.accion} onClick={recargar}>Reintentar</Button>
+        </div>
+      ) : items === null ? (
+        <div className={estilos.carga} role="status" aria-label="Cargando empresas"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
+      ) : items.length === 0 ? (
         /**
          * Dos vacíos distintos, y la ACCIÓN es lo que los distingue (#588).
          *
@@ -199,12 +231,16 @@ export function Empresas() {
          */
         buscar ? (
           <EstadoVacio
+            compacto
+            className={`${estilos.vacio} ${estilos.sinResultados}`}
             titulo="Ninguna empresa con eso"
             descripcion="Puede ser que esté escrita distinto. Prueba con parte del nombre o con el RUT."
             accion={{ etiqueta: 'Borrar la búsqueda', onClick: () => setBuscar('') }}
           />
         ) : (
           <EstadoVacio
+            compacto
+            className={estilos.vacio}
             titulo="Todavía no hay empresas"
             descripcion="Acá vas a ver las empresas de tus contactos."
             accion={{ etiqueta: 'Crear la primera', onClick: () => campoEmpresa.current?.focus() }}
@@ -212,19 +248,26 @@ export function Empresas() {
           />
         )
       ) : (
-        <ul className="flex flex-col gap-2">
+        <>
+        <div className={`${estilos.fila} ${estilos.columnas}`} aria-hidden="true">
+          <div className={estilos.empresaYRut}><span>Empresa</span><span className={estilos.tituloRut}>RUT</span></div>
+          <span>Acciones</span>
+        </div>
+        <ul className={estilos.lista}>
           {items.map((e) => (
-            <li key={e.id} className="pulso-panel rounded-tarjeta border border-line bg-raised">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+            <li key={e.id}>
+              <div className={estilos.fila}>
                 <button
                   type="button"
                   onClick={() => void ver(e)}
-                  aria-expanded={abierta?.empresa.id === e.id}
-                  className="min-w-0 flex-1 text-left"
+                  aria-expanded={detalleId === e.id}
+                  aria-controls={detalleId === e.id ? `empresa-${e.id}` : undefined}
+                  className={`${estilos.empresaYRut} ${estilos.verEmpresa}`}
                 >
-                  <span className="block truncate text-sm font-medium text-ink">{e.name}</span>
-                  {e.rut && <span className="dato block truncate text-xs text-muted">{e.rut}</span>}
+                  <span className={estilos.identidad}><Building2 size={15} aria-hidden="true" /><span>{e.name}</span></span>
+                  <span className={`dato ${estilos.rut}`}>{e.rut ?? <span className={estilos.sinRut} aria-hidden="true">—</span>}</span>
                 </button>
+                <div className={estilos.acciones}>
                 {e.archivedAt && <Badge role="neutral">Archivada</Badge>}
                 {!e.archivedAt && (
                   <>
@@ -236,34 +279,37 @@ export function Empresas() {
                     <Button
                       variant="fantasma"
                       size="chico"
+                      className={estilos.accion}
                       onClick={() => {
                         setEditando(e.id);
                         setEdicion({ name: e.name, rut: e.rut ?? '' });
                       }}
                     >
-                      Editar
+                      <Pencil aria-hidden="true" /> Editar
                     </Button>
                     <Button
                       variant="fantasma"
                       size="chico"
+                      className={estilos.accion}
                       disabled={ocupado === e.id}
                       onClick={() => void archivar(e)}
                     >
-                      Archivar
+                      <Archive aria-hidden="true" /> Archivar
                     </Button>
                   </>
                 )}
+                </div>
               </div>
 
               {editando === e.id && (
                 <Formulario
-                  className="flex flex-wrap items-end gap-3 border-t border-line px-4 py-3"
+                  className={`${estilos.formulario} ${estilos.editar}`}
                   onSubmit={(ev) => {
                     ev.preventDefault();
                     void guardarEdicion(e);
                   }}
                 >
-                  <label className="flex min-w-[14rem] flex-1 flex-col gap-1 text-sm text-body">
+                  <label className={estilos.campo}>
                     Nombre
                     <Input
                       required
@@ -271,7 +317,7 @@ export function Empresas() {
                       onChange={(ev) => setEdicion({ ...edicion, name: ev.target.value })}
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-sm text-body">
+                  <label className={estilos.campo}>
                     RUT
                     <Input
                       className="dato"
@@ -279,29 +325,34 @@ export function Empresas() {
                       onChange={(ev) => setEdicion({ ...edicion, rut: ev.target.value })}
                     />
                   </label>
-                  <Button type="submit" disabled={ocupado === e.id}>
+                  <div className={estilos.accionesEdicion}>
+                  <Button type="submit" size="chico" disabled={ocupado === e.id}>
                     {ocupado === e.id ? 'Guardando…' : 'Guardar'}
                   </Button>
-                  <Button type="button" variant="secundario" onClick={() => setEditando(null)}>
+                  <Button type="button" variant="fantasma" size="chico" onClick={() => setEditando(null)}>
                     Dejar como estaba
                   </Button>
+                  </div>
                 </Formulario>
               )}
 
-              {abierta?.empresa.id === e.id && (
-                <div className="border-t border-line px-4 py-3">
+              {detalleId === e.id && (
+                <div id={`empresa-${e.id}`} className={estilos.detalle} aria-busy={!abierta && !errorDetalle}>
                   <p className="rotulo">Contactos de esta empresa</p>
-                  {abierta.contactos.length === 0 ? (
+                  {errorDetalle ? <div className={estilos.error}>
+                    <AvisoResultado tono="error" persistente>{errorDetalle}</AvisoResultado>
+                    <Button variant="fantasma" size="chico" className={estilos.accion} onClick={() => void ver(e, true)}>Reintentar</Button>
+                  </div> : !abierta ? <p role="status" className="mt-2 text-sm text-muted">Cargando contactos…</p> : abierta.contactos.length === 0 ? (
                     <p className="mt-2 text-sm text-muted">
                       Ninguno todavía. Se cuelgan desde la ficha de cada contacto.
                     </p>
                   ) : (
-                    <ul className="mt-2 flex flex-col gap-1">
+                    <ul className={estilos.contactos}>
                       {abierta.contactos.map((c) => (
                         <li key={c.id}>
-                          <a href={`/contactos/${c.id}`} className="text-sm text-ink hover:text-action-text hover:underline">
+                          <Link href={`/contactos/${c.id}`} className="text-sm text-ink hover:text-action-text hover:underline">
                             {c.name ?? <span className="dato">{c.phone}</span>}
-                          </a>
+                          </Link>
                         </li>
                       ))}
                     </ul>
@@ -311,7 +362,9 @@ export function Empresas() {
             </li>
           ))}
         </ul>
+        </>
       )}
+      </section>
     </section>
   );
 }

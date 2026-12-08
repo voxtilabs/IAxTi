@@ -2,8 +2,9 @@
 
 import { mensajeDeError } from '../lib/api';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, Megaphone, Plus, RefreshCw } from 'lucide-react';
 import {
-  campaignClient, type Campaign, type CampaignChannel, type CampaignFilters,
+  campaignClient, SdkError, type Campaign, type CampaignChannel, type CampaignFilters,
   type CampaignListItem, type CampaignPreview, type CampaignResults, type CampaignTemplate,
   type Quien,
 } from '@iaxti/sdk';
@@ -12,6 +13,8 @@ import { nombreDeQuien, QuienLoHizo } from './quien-lo-hizo';
 import { costoMostrable } from '../lib/reportes';
 import { useSelectedTenant } from './tenant-switcher';
 import { impedimentoDeCampana, mismaVistaPrevia } from '../lib/campanas';
+import { SinPermiso } from './sin-permiso';
+import estilos from './listado.module.css';
 
 const ESTADOS: Record<Campaign['status'], string> = {
   draft: 'Borrador',
@@ -54,14 +57,21 @@ export function Campanas() {
   // correcta sigue siendo una copia: el día que al hook se le agregue un
   // evento, esta no lo tiene.
   const tenant = useSelectedTenant();
-  if (!tenant) return <p className="text-muted">Elige un negocio para ver sus campañas.</p>;
-  return <CampanasDelNegocio key={tenant} tenant={tenant} />;
+  const { session } = useSession();
+  if (!tenant) return <section className={estilos.pagina} data-densidad="densa">
+    <EncabezadoDePagina titulo="Campañas" className={estilos.cabecera} />
+    <p className={estilos.nota}>Elige un negocio para ver sus campañas.</p>
+  </section>;
+  return <CampanasDelNegocio key={`${tenant}/${session?.access_token ?? ''}`} tenant={tenant} />;
 }
 
 function CampanasDelNegocio({ tenant }: { tenant: string }) {
   const { session, config } = useSession();
   const cliente = useMemo(() => session ? campaignClient({ apiUrl: config.apiUrl, token: session.access_token, tenantId: tenant }) : null, [config.apiUrl, session, tenant]);
   const [lista, setLista] = useState<CampaignListItem[] | null>(null);
+  const [errorLista, setErrorLista] = useState<{ mensaje: string; sinPermiso: boolean } | null>(null);
+  const [cargandoLista, setCargandoLista] = useState(false);
+  const solicitudLista = useRef(0);
   const [truncado, setTruncado] = useState(false);
   const [puedeEscribir, setPuedeEscribir] = useState<boolean | null>(null);
   const [vista, setVista] = useState<'lista' | 'nueva' | 'previa' | 'resultados'>('lista');
@@ -84,6 +94,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
   const [alcance, setAlcance] = useState<CampaignPreview | null>(null);
   const [nombreSegmento, setNombreSegmento] = useState('');
   const [filtros, setFiltrosCrudos] = useState<CampaignFilters>({});
+  const revisionFiltros = useRef(0);
   /**
    * Tocar un filtro borra el alcance que se mostraba: un número que ya no
    * corresponde a lo que está en pantalla es peor que ninguno, porque se
@@ -91,6 +102,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
    */
   const setFiltros: typeof setFiltrosCrudos = (valor) => {
     setAlcance(null);
+    revisionFiltros.current += 1;
     setFiltrosCrudos(valor);
   };
   const [error, setError] = useState<string | null>(null);
@@ -110,11 +122,30 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
 
   const cargar = useCallback(async () => {
     if (!cliente) return;
-    const [res, acceso] = await Promise.all([cliente.list(), cliente.access()]);
-    setPuedeEscribir(acceso.some((m) => m.id === 'automations' && m.acceso === 'completo'));
-    setLista(res.campanas); setTruncado(res.truncado);
+    const solicitud = ++solicitudLista.current;
+    setCargandoLista(true);
+    try {
+      const [res, acceso] = await Promise.all([cliente.list(), cliente.access()]);
+      if (solicitud !== solicitudLista.current) return;
+      setPuedeEscribir(acceso.some((m) => m.id === 'automations' && m.acceso === 'completo'));
+      setLista(res.campanas); setTruncado(res.truncado);
+      setErrorLista(null);
+    } catch (e) {
+      if (solicitud !== solicitudLista.current) return;
+      const sinPermiso = e instanceof SdkError && e.status === 403;
+      if (sinPermiso) {
+        setLista(null);
+        setPuedeEscribir(false);
+      }
+      setErrorLista({ mensaje: mensajeDeError(e), sinPermiso });
+    } finally {
+      if (solicitud === solicitudLista.current) setCargandoLista(false);
+    }
   }, [cliente]);
-  useEffect(() => { void cargar().catch((e: Error) => setError(e.message)); }, [cargar]);
+  useEffect(() => {
+    void cargar();
+    return () => { solicitudLista.current += 1; };
+  }, [cargar]);
 
   /**
    * Mientras haya una campaña saliendo, la lista se refresca sola (#609).
@@ -136,7 +167,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
     const timer = setInterval(() => {
       // Sin `ejecutar`: este refresco no es una acción de la persona, así que no
       // tiene que tomar el cerrojo ni borrar el aviso que acaba de leer.
-      void cargar().catch(() => {});
+      void cargar();
     }, 6_000);
     return () => clearInterval(timer);
   }, [saliendo, cargar]);
@@ -180,7 +211,9 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
 
   async function verAlcance() {
     await ejecutar(async () => {
-      setAlcance(await cliente!.previewSegment(filtros));
+      const revision = revisionFiltros.current;
+      const resultado = await cliente!.previewSegment(filtros);
+      if (revision === revisionFiltros.current) setAlcance(resultado);
     });
   }
 
@@ -268,34 +301,47 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
 
   const impedimento = puedeEscribir ? impedimentoDeCampana(canales, previa, plantilla) : 'Tu plan permite consultar campañas, pero no crear ni enviar.';
   return (
-    <div className="min-w-0 space-y-6">
+    <section className={estilos.pagina} data-densidad="densa">
       <EncabezadoDePagina
         titulo="Campañas"
-        apoyo="Una plantilla aprobada para un grupo de tus contactos."
+        className={estilos.cabecera}
         accion={
           vista === 'lista' ? (
-            <Button onClick={() => void nueva()} disabled={ocupado || !puedeEscribir}>Crear campaña</Button>
+            <Button size="chico" className={estilos.crear} onClick={() => void nueva()} disabled={ocupado || !puedeEscribir}><Plus aria-hidden="true" /> Crear campaña</Button>
           ) : (
             <Button
-              variant="secundario"
+              variant="fantasma"
+              size="chico"
+              className={estilos.accion}
               disabled={ocupado}
               onClick={() => { setVista('lista'); setError(null); void ejecutar(cargar); }}
             >
-              Volver al listado
+              <ArrowLeft aria-hidden="true" /> Volver al listado
             </Button>
           )
         }
       />
-      {puedeEscribir === false && <p className="text-sm text-muted">Por ahora puedes consultar campañas, pero no crear ni enviar.</p>}
+      {puedeEscribir === false && !errorLista?.sinPermiso && <p className={estilos.nota}>Por ahora puedes consultar campañas, pero no crear ni enviar.</p>}
       {error && <AvisoResultado tono="error">{error}</AvisoResultado>}
       {aviso && <AvisoResultado tono="success">{aviso}</AvisoResultado>}
 
       {vista === 'lista' && <>
-        {lista === null ? <Skeleton className="h-32" /> : lista.length === 0 ?
+        <div className={`${estilos.herramientas} ${estilos.herramientasCampanas}`}>
+          <Button variant="fantasma" size="chico" className={estilos.accion} disabled={!cliente || ocupado || cargandoLista || errorLista?.sinPermiso}
+            onClick={() => void ejecutar(cargar)}><RefreshCw aria-hidden="true" /> Actualizar listado</Button>
+        </div>
+        <section className={estilos.resultados} aria-label="Lista de campañas" aria-busy={cargandoLista}>
+        {errorLista && (errorLista.sinPermiso ? <SinPermiso que="Campañas" /> : <div className={estilos.error}>
+          <AvisoResultado tono="error" persistente>{errorLista.mensaje}</AvisoResultado>
+          <Button variant="fantasma" size="chico" className={estilos.accion} disabled={cargandoLista} onClick={() => void cargar()}>Reintentar</Button>
+        </div>)}
+        {lista === null ? !errorLista && <div className={estilos.carga} role="status" aria-label="Cargando campañas"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div> : lista.length === 0 ?
           // Decía qué iba a aparecer y mandaba a buscar el botón de arriba a
           // mano (#588). Con el plan en solo lectura la acción no se ofrece:
           // llevaría a un formulario que no puede enviar.
           <EstadoVacio
+            compacto
+            className={estilos.vacio}
             titulo="Todavía no has creado una campaña"
             descripcion="Acá vas a ver cada envío: a cuántos llegó, cuántos respondieron y cuánto costó. Antes de mandar nada revisas a quién le va a llegar."
             // Las etiquetas NO repiten las que ya hay en la pantalla: el
@@ -310,14 +356,15 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
             accion={puedeEscribir === false
               ? { etiqueta: 'Ver los mensajes aprobados', href: RUTA_MENSAJES_APROBADOS }
               : { etiqueta: 'Armar la primera', onClick: () => void nueva() }}
-          /> : <ul className="space-y-3">{lista.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-3 rounded-campo border border-line bg-raised p-4">
-            <div className="min-w-0 flex-1"><h2 className="break-words text-lg font-semibold text-ink">{c.name}</h2>
+          /> : <ul className={estilos.lista}>{lista.map((c) => <li key={c.id} className={estilos.fila}>
+            <div className={estilos.identidad}><Megaphone aria-hidden="true" /><div className="min-w-0">
+              <h2 className={estilos.tituloFila}>{c.name}</h2>
               <time dateTime={c.createdAt} className="font-mono text-xs text-muted">{new Date(c.createdAt).toLocaleString('es-CL')}</time>
               {/* Quién la lanzó (#697): `created_by` se escribía desde el primer
                   envío y esta lista no lo mostraba. «¿Quién mandó esto a 650
                   personas?» es la primera pregunta cuando una campaña sale mal. */}
               {c.creadaPor && <><span className="text-xs text-muted"> · </span><QuienLoHizo accion="Lanzada" quien={c.creadaPor} /></>}
-              <p className="mt-2 text-sm text-body"><span className="font-mono">{c.destinatarios.encolados}</span> encolados · <span className="font-mono">{c.destinatarios.saltados}</span> omitidos · <span className="font-mono">{c.destinatarios.fallados}</span> fallidos</p>
+              <p className={estilos.detalleFila}><span className="font-mono">{c.destinatarios.encolados}</span> encolados · <span className="font-mono">{c.destinatarios.saltados}</span> omitidos · <span className="font-mono">{c.destinatarios.fallados}</span> fallidos</p>
               {/* Lo que el CANAL rechazó (#609). Sin esta línea una campaña con
                   los dos mensajes rechazados por WhatsApp mostraba «2 encolados
                   · 0 fallidos»: nadie mentía, el número contaba otra cosa. Va
@@ -328,7 +375,8 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
                   <span className="font-mono">{c.destinatarios.noEntregados}</span> no llegaron: el
                   canal los rechazó
                 </p>
-              )}</div>
+              )}</div></div>
+            <div className={estilos.datoFila}>
             <Badge role={ROL_DE_ESTADO[c.status]}>{ESTADOS[c.status]}</Badge>
             {/* «250 de 900» mientras sale y después (#609). `plannedTotal` está
                 congelado al lanzar: sin eso el denominador se movería cada vez
@@ -339,32 +387,33 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
                 <span className="font-mono">{c.plannedTotal}</span>
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
+            </div>
+            <div className={estilos.accionesFila}>
               {/* Detener está donde se ve el daño: en la lista, sin entrar a
                   ninguna pantalla. El vendedor que ve «Hola ,» en la bandeja
                   tiene treinta segundos útiles (#610). */}
               {c.status === 'sending' && (
-                <Button variant="secundario" disabled={ocupado || !puedeEscribir} onClick={() => void detener(c)}>
+                <Button variant="fantasma" size="chico" className={estilos.accion} disabled={ocupado || !puedeEscribir} onClick={() => void detener(c)}>
                   Detener
                 </Button>
               )}
               {c.status === 'partial' && (
-                <Button variant="secundario" disabled={ocupado || !puedeEscribir} onClick={() => void seguir(c)}>
+                <Button variant="fantasma" size="chico" className={estilos.accion} disabled={ocupado || !puedeEscribir} onClick={() => void seguir(c)}>
                   Seguir
                 </Button>
               )}
-              <Button variant="secundario" disabled={ocupado} onClick={() => void ejecutar(async () => {
+              <Button variant="fantasma" size="chico" className={estilos.accion} disabled={ocupado} onClick={() => void ejecutar(async () => {
                 if (c.status === 'draft') await verPrevia(c);
                 else { setCampana(c); setResultados(await cliente!.results(c.id)); setVista('resultados'); }
               })}>{c.status === 'draft' ? 'Revisar borrador' : 'Ver resultados'}</Button>
             </div>
             {/* Por qué quedó así, en español y tal cual lo manda la API. */}
             {c.stopReason && (c.status === 'partial' || c.status === 'cancelled') && (
-              <p className="w-full text-sm text-warn-text">{c.stopReason}</p>
+              <p className={estilos.avisoFila}>{c.stopReason}</p>
             )}
           </li>)}</ul>}
-        {truncado && <p className="text-sm text-muted">Se muestran las campañas más recientes. Hay campañas anteriores fuera de este listado.</p>}
-        <Button variant="fantasma" disabled={ocupado} onClick={() => void ejecutar(cargar)}>Actualizar listado</Button>
+        {truncado && <p className={estilos.nota}>Se muestran las campañas más recientes. Hay campañas anteriores fuera de este listado.</p>}
+        </section>
       </>}
 
       {vista === 'nueva' && <Formulario onSubmit={(e) => void crear(e)} className="max-w-2xl space-y-5">
@@ -453,7 +502,9 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
       {vista === 'previa' && campana && <section className="space-y-5" aria-label="Vista previa de la campaña">
         <h2 className="break-words text-xl font-semibold text-ink">{campana.name}</h2>
         {previa ? <><p><strong className="font-mono text-xl text-ink">{previa.total}</strong> destinatarios en este momento</p>
-          <h3 className="font-semibold text-ink">Muestra de destinatarios</h3><ul className="space-y-2">{previa.muestra.map((p) => <li key={p.id} className="flex flex-wrap gap-x-3 border-b border-line py-2"><span>{p.name ?? 'Contacto sin nombre'}</span><span className="font-mono text-sm text-muted">{p.phone}</span></li>)}</ul></> : <p role="status">Cargando el conteo y la muestra…</p>}
+          <h3 className="font-semibold text-ink">Muestra de destinatarios</h3><ul className="space-y-2">{previa.muestra.map((p) => <li key={p.id} className="flex flex-wrap gap-x-3 border-b border-line py-2"><span>{p.name ?? 'Contacto sin nombre'}</span><span className="font-mono text-sm text-muted">{p.phone}</span></li>)}</ul></>
+          : error && !ocupado ? <Button variant="secundario" size="chico" onClick={() => void ejecutar(() => verPrevia(campana))}>Reintentar vista previa</Button>
+            : <p role="status">Cargando el conteo y la muestra…</p>}
         <section aria-label="Calidad del número" className="pulso-panel rounded-tarjeta border border-line bg-raised p-4">
           <h3 className="font-semibold text-ink">Calidad del número antes de enviar</h3>
           {canales ? canales.filter((c) => c.kind === 'whatsapp').flatMap((c) => c.numbers).map((n) => <div key={n.id} className="mt-3 flex flex-wrap items-center gap-3"><span className={n.displayPhone ? "font-mono text-sm" : "text-sm"}>{n.displayPhone ?? 'Número sin teléfono visible'}</span><Badge role={CALIDAD[n.quality ?? 'desconocida'].rol}>{CALIDAD[n.quality ?? 'desconocida'].nombre}</Badge></div>) : <p className="mt-2 text-sm text-muted">Calidad pendiente de comprobar.</p>}
@@ -484,6 +535,6 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
         </> : <p role="status">Consulta los resultados para ver el estado del envío.</p>}
         <Button variant="secundario" disabled={ocupado || !campana} onClick={() => void ejecutar(async () => { setResultados(await cliente!.results(campana!.id)); })}>Actualizar resultados</Button>
       </section>}
-    </div>
+    </section>
   );
 }

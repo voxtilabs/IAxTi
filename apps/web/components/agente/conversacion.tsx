@@ -13,6 +13,7 @@
  */
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { ArrowUp } from 'lucide-react';
 import {
   AvisoResultado,
   Badge,
@@ -341,8 +342,8 @@ export function Conversacion({ alto }: { alto?: string }) {
             {/* Con la IA rota el campo NO invita (#1326): el texto no entra,
                 el botón está apagado, y la señal de arriba lleva a configurar.
                 La misma regla de siempre: si no puede, no ofrece. */}
-            <Button type="submit" disabled={iaRota || pensando || !texto.trim()}>
-              {pensando ? 'Pidiendo…' : 'Pedir'}
+            <Button type="submit" size="icono" aria-label={pensando ? 'Pidiendo…' : 'Pedir'} disabled={iaRota || pensando || !texto.trim()}>
+              {pensando ? <Loader size={16} /> : <ArrowUp size={18} aria-hidden />}
             </Button>
           </form>
         </div>

@@ -1,0 +1,186 @@
+.contador {
+  position: absolute;
+  inset-block-start: -3px;
+  inset-inline-end: -3px;
+  display: grid;
+  min-inline-size: 17px;
+  block-size: 17px;
+  place-items: center;
+  padding-inline: 4px;
+  border-radius: 999px;
+  background: var(--bad);
+  color: var(--on-action);
+  box-shadow: 0 0 0 1px var(--chrome);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.panel {
+  width: min(310px, calc(100vw - 24px));
+  padding: 0;
+  overflow: hidden;
+  border-radius: 9px;
+}
+
+.cabecera {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 11px;
+  border-block-end: 1px solid var(--border);
+}
+
+.cabecera .titulo,
+.panel .marcar[data-variant] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  font-family: inherit;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.panel .marcar:hover,
+.panel .marcar[data-highlighted] {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.lista {
+  height: min(320px, calc(var(--radix-dropdown-menu-content-available-height, 364px) - 44px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.panel .vacio {
+  display: grid;
+  align-items: start;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 16px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.panel .vacio > :global(.pulso-jelly) {
+  width: 28px;
+  height: auto;
+  margin: 0;
+  transform: none;
+}
+
+.vacio h2 {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.vacio > div > p {
+  margin-block-start: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.vacio > div > div {
+  margin-block-start: 5px;
+}
+
+.panel .vacio a {
+  gap: 6px;
+  min-height: 34px;
+  padding: 3px 2px;
+  border-color: transparent;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.panel svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.7;
+}
+
+.panel .aviso {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 11px;
+  border-radius: 0;
+  background: transparent;
+}
+
+.panel li + li {
+  border-block-start: 1px solid var(--border);
+}
+
+.panel .aviso:is(:hover, [data-highlighted]) {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.panel :is(.aviso, .marcar):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.iconoAviso {
+  margin-block-start: 2px;
+  color: var(--text-muted);
+}
+
+.aviso[data-no-leido] :is(.asunto, .iconoAviso) {
+  color: var(--text);
+}
+
+.aviso[data-no-leido] .asunto {
+  font-weight: 600;
+}
+
+.contenidoAviso {
+  min-width: 0;
+}
+
+.asunto {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-body);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.cantidad {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.mensaje {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-muted);
+  font-size: 12px;
+}

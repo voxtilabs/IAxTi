@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ChartColumn, Filter, Timer, TrendingDown } from 'lucide-react';
 import {
   Badge, EstadoVacio, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Skeleton, useSession,
 } from '@iaxti/ui/react';
 import { apiFetch, type EmbudoDto, type PipelineDto } from '../lib/api';
 import { useSelectedTenant } from './tenant-switcher';
+import diseno from './encabezado-de-trabajo.module.css';
+import estilos from './reportes.module.css';
 
 /**
  * El embudo que se puede leer (#695).
@@ -72,19 +75,19 @@ export function EmbudoDeVentas({ from, to }: { from: string; to: string }) {
   const abiertas = datos?.etapas.filter((e) => e.type === 'open') ?? [];
   const vacio = datos !== null && datos.oportunidades === 0;
 
-  return <section className="pulso-panel mt-4 rounded-tarjeta border border-line bg-raised p-4 sm:p-6"
+  return <section className={estilos.bloque}
     aria-label="Embudo de ventas">
-    <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className={estilos.encabezadoBloque}>
       <div className="min-w-0">
-        <h2 className="font-display text-seccion font-semibold text-ink">Dónde se queda la gente</h2>
-        <p className="mt-1 max-w-prose text-sm text-muted">
+        <h2 className={estilos.tituloBloque}><Filter aria-hidden="true" />Dónde se queda la gente</h2>
+        <p className={`max-w-prose ${estilos.apoyoBloque}`}>
           {datos?.definiciones.cohorte ??
             'Sigue a las oportunidades creadas en el período hasta hoy, etapa por etapa.'}
         </p>
       </div>
       {pipelines && pipelines.length > 1 && elegido && (
         <Select value={elegido} onValueChange={setElegido}>
-          <SelectTrigger className="w-56" aria-label="Embudo"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-56 max-w-full" aria-label="Embudo"><SelectValue /></SelectTrigger>
           <SelectContent>
             {pipelines.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
           </SelectContent>
@@ -98,46 +101,52 @@ export function EmbudoDeVentas({ from, to }: { from: string; to: string }) {
       <Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" />
     </div>}
 
-    {vacio && <EstadoVacio compacto className="mt-4"
+    {vacio && <EstadoVacio compacto className={`mt-4 ${diseno.vacio}`}
       titulo="Todavía no hay oportunidades de este período"
       descripcion="Acá vas a ver cuántas pasaron por cada etapa, qué porcentaje avanzó, cuántos días toma ganar una y en qué etapa se cae la mayoría. Aparece solo con oportunidades creadas en el período: crea una desde una conversación o elige un período más amplio arriba."
-      accion={{ etiqueta: 'Ver oportunidades', href: '/oportunidades' }} />}
+      accion={{ etiqueta: 'Ver oportunidades', href: '/oportunidades', icono: <ChartColumn /> }} />}
 
     {datos && !vacio && <>
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
-        <article className="rounded-tarjeta border border-line p-4" title={datos.definiciones.ciclo}>
-          <h3 className="rotulo">Ciclo de venta</h3>
-          <strong className="mt-1 block font-mono text-xl text-ink">{fmtDias(datos.ciclo.promedioDias)}</strong>
-          <p className="mt-1 text-xs text-muted">
+      <div className={`mt-4 ${estilos.metricas} ${estilos.embudo}`}>
+        <article className={estilos.metrica} title={datos.definiciones.ciclo}>
+          <h3 className={estilos.etiqueta}><Timer aria-hidden="true" />Ciclo de venta</h3>
+          <strong className={`${estilos.valor} font-mono text-ink`}>{fmtDias(datos.ciclo.promedioDias)}</strong>
+          <p className={`${estilos.variacion} text-muted`}>
             {datos.ciclo.muestras === 0
               ? 'Ninguna ganada todavía en este período.'
               : `Promedio de ${datos.ciclo.muestras} ${datos.ciclo.muestras === 1 ? 'oportunidad ganada' : 'oportunidades ganadas'}; mediana ${fmtDias(datos.ciclo.medianaDias)}.`}
           </p>
         </article>
-        <article className="rounded-tarjeta border border-line p-4">
-          <h3 className="rotulo">Se cae en</h3>
-          <strong className="mt-1 block text-xl text-ink">{datos.seCaeEn?.name ?? '—'}</strong>
-          <p className="mt-1 text-xs text-muted">
+        <article className={estilos.metrica}>
+          <h3 className={estilos.etiqueta}><TrendingDown aria-hidden="true" />Se cae en</h3>
+          <strong className={`${estilos.valor} text-ink`}>{datos.seCaeEn?.name ?? '—'}</strong>
+          <p className={`${estilos.variacion} text-muted`}>
             {datos.seCaeEn
               ? `${datos.seCaeEn.perdidas} ${datos.seCaeEn.perdidas === 1 ? 'oportunidad se perdió' : 'oportunidades se perdieron'} saliendo de esa etapa.`
               : 'Ninguna oportunidad perdida en este período.'}
           </p>
         </article>
-        <article className="rounded-tarjeta border border-line p-4">
-          <h3 className="rotulo">En el período</h3>
-          <strong className="mt-1 block font-mono text-xl text-ink">{datos.oportunidades}</strong>
-          <p className="mt-1 text-xs text-muted">Oportunidades creadas, de este embudo.</p>
+        <article className={estilos.metrica}>
+          <h3 className={estilos.etiqueta}><ChartColumn aria-hidden="true" />En el período</h3>
+          <strong className={`${estilos.valor} font-mono text-ink`}>{datos.oportunidades}</strong>
+          <p className={`${estilos.variacion} text-muted`}>Oportunidades creadas, de este embudo.</p>
         </article>
       </div>
 
-      <div className="mt-5 overflow-x-auto">
-        <table className="w-full text-left text-sm">
+      <div className={`mt-5 ${estilos.tablaDesplazable}`} tabIndex={0} role="region" aria-label="Conversión por etapa">
+        <table className={`w-full text-left text-sm ${estilos.tabla} ${estilos.tablaEmbudo}`}>
           <caption className="sr-only">Conversión etapa por etapa del embudo</caption>
           <thead><tr className="text-xs text-muted">
             <th className="p-2" scope="col">Etapa</th>
             <th className="p-2" scope="col" title={datos.definiciones.entraron}>Entraron</th>
-            <th className="p-2" scope="col" title={datos.definiciones.avanzaron}>Avanzaron</th>
-            <th className="p-2" scope="col" title={datos.definiciones.conversion}>Conversión</th>
+            <th className="p-2" scope="col" aria-label="Avanzaron" title={datos.definiciones.avanzaron}>
+              <span className={estilos.rotuloCompleto}>Avanzaron</span>
+              <span className={estilos.rotuloBreve} aria-hidden="true">Avanz.</span>
+            </th>
+            <th className="p-2" scope="col" aria-label="Conversión" title={datos.definiciones.conversion}>
+              <span className={estilos.rotuloCompleto}>Conversión</span>
+              <span className={estilos.rotuloBreve} aria-hidden="true">Conv.</span>
+            </th>
             <th className="p-2" scope="col" title={datos.definiciones.perdidas}>Perdidas</th>
           </tr></thead>
           <tbody>{abiertas.map((e) => <tr className="border-t border-line" key={e.stageId}>

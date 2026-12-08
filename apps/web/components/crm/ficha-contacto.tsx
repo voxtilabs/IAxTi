@@ -1,6 +1,9 @@
 'use client';
 
-import { AvisoResultado, Formulario } from '@iaxti/ui/react';
+import Link from 'next/link';
+import estilos from './ficha-y-cartera.module.css';
+
+import { AvisoResultado, EncabezadoDePagina, Formulario } from '@iaxti/ui/react';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
@@ -370,19 +373,15 @@ export function FichaContacto({
   }
 
   return (
-    <div className={compacta ? '' : 'max-w-2xl'}>
+    <div className={compacta ? undefined : estilos.ficha}>
       {!compacta && (
         <>
-          <p className="rotulo">Contacto</p>
-          <header className="mt-1 flex flex-wrap items-start gap-4">
+          <header className={`flex flex-wrap items-start gap-3 ${estilos.fichaCabecera}`}>
             <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-rest text-sm font-medium text-body" aria-hidden>
               {iniciales(contact.name) ?? <IconoPersona className="size-5 text-muted" />}
             </span>
             <span className="min-w-0 flex-1">
-              {/* `h2` y no `h1`: el único h1 de una pantalla lo pone
-                  EncabezadoDePagina (#1323), y esta ficha lo comparte con el
-                  panel de la bandeja. */}
-              <h2 className="text-2xl font-semibold text-ink">{contact.name ?? 'Sin nombre aún'}</h2>
+              <EncabezadoDePagina titulo={contact.name ?? 'Sin nombre aún'} className={estilos.tituloFicha} />
               <p className="dato mt-1 text-body">{telefonoLegible(contact.phone)}</p>
               <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <CanalDelContacto canal={contact.origin} />
@@ -393,14 +392,14 @@ export function FichaContacto({
                 quitaban el ancho al nombre, que se partía en tres líneas. */}
             <span className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               {laMasReciente && (
-                <a
+                <Link
                   href={`/bandeja?conversationId=${laMasReciente.id}`}
                   className={editando
                     ? 'inline-flex min-h-control items-center gap-2 rounded-boton border border-line-strong px-4 text-sm font-medium text-ink transition-colors hover:bg-rest'
                     : 'inline-flex min-h-control items-center gap-2 rounded-boton bg-action px-4 text-sm font-medium text-white transition-colors hover:bg-action-hover'}
                 >
                   Abrir conversación
-                </a>
+                </Link>
               )}
               {!editando && (
                 <Button variant="secundario" onClick={empezarAEditar}>
@@ -416,7 +415,7 @@ export function FichaContacto({
           canal y el permiso ya están en el encabezado; el teléfono crudo y el
           rótulo «Origen» quedan para el panel compacto de la bandeja, que no
           cambió. */}
-      <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+      <dl className={estilos.datos}>
         {compacta && (<><dt className="text-muted">Teléfono</dt><dd className="dato text-ink">{contact.phone}</dd></>)}
         {contact.rut && (<><dt className="text-muted">RUT</dt><dd className="dato text-ink">{contact.rut}</dd></>)}
         {contact.email && (<><dt className="text-muted">Correo</dt><dd className="text-body">{contact.email}</dd></>)}
@@ -627,8 +626,8 @@ export function FichaContacto({
       )}
 
       {/* Oportunidades (montos en mono). */}
-      <section className="mt-6">
-        <p className="rotulo">Oportunidades</p>
+      <section className={estilos.seccionFicha}>
+        <h2>Oportunidades</h2>
         {deals.length === 0 ? (
           <p className="mt-2 text-sm text-muted">Sin oportunidades todavía.</p>
         ) : (
@@ -655,8 +654,8 @@ export function FichaContacto({
       </section>
 
       {/* Actividades. */}
-      <section className="mt-6">
-        <p className="rotulo">Actividades</p>
+      <section className={estilos.seccionFicha}>
+        <h2>Actividades</h2>
         <ul className="mt-2 flex flex-col gap-2">
           {activities.map((a) => (
             <li key={a.id} className="flex items-center gap-3 rounded-campo border border-line px-4 py-2">

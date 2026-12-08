@@ -2,12 +2,13 @@
 
 import { AvisoResultado, EncabezadoDePagina, EstadoVacio, Formulario } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input, Skeleton, useSession } from '@iaxti/ui/react';
-import { MessageSquare } from 'lucide-react';
+import { CircleHelp, Code, FlaskConical, Link2, MessageSquare, PanelsTopLeft, Send, Unplug } from 'lucide-react';
 import type { BadgeRole } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, avisoDe, type Aviso, mensajeDeError } from '../lib/api';
+import estilos from './canales.module.css';
 
 // La pantalla de canales (#45): el estado del número EXPLICADO — un número
 // bloqueado por Meta deja al cliente sin su canal de ventas.
@@ -109,13 +110,12 @@ function ProbarSinNumero() {
   }
 
   return (
-    <section className="mt-8 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-      <h2 className="text-lg font-semibold text-ink">Probar sin número real</h2>
-      <p className="mt-2 max-w-prose text-sm text-body">
-        Entra por el mismo camino que un WhatsApp de verdad: la misma cola, el mismo copiloto.
-      </p>
-
-      <Formulario onSubmit={enviar} className="mt-4 flex flex-col gap-3">
+    <section className={`${estilos.panel} ${estilos.bloque}`} aria-label="Probar sin número real">
+      <header className={estilos.cabeceraPanel}>
+        <h2 className={estilos.titulo}><FlaskConical aria-hidden /> Probar sin número real</h2>
+        <p className={estilos.apoyo}>Entra por el mismo camino que un WhatsApp de verdad: la misma cola, el mismo copiloto.</p>
+      </header>
+      <Formulario onSubmit={enviar} className={`${estilos.formulario} ${estilos.simulador}`}>
         <label className="flex flex-col gap-1 text-sm font-medium text-ink">
           Desde qué teléfono
           <Input
@@ -129,11 +129,9 @@ function ProbarSinNumero() {
           Qué escribe
           <Input required value={texto} onChange={(e) => setTexto(e.target.value)} />
         </label>
-        <span>
-          <Button type="submit" variant="secundario" disabled={estado === 'enviando'}>
-            {estado === 'enviando' ? 'Enviando…' : 'Simular mensaje'}
-          </Button>
-        </span>
+        <Button type="submit" variant="secundario" className={estilos.accionFormulario} disabled={estado === 'enviando'}>
+          {estado === 'enviando' ? 'Enviando…' : 'Simular mensaje'}
+        </Button>
       </Formulario>
 
       {estado === 'listo' && (
@@ -206,8 +204,9 @@ function Diagnostico({ accountId }: { accountId: string }) {
   };
 
   return (
-    <div className="mt-4">
-      <Button variant="secundario" size="chico" onClick={() => void mirar()} disabled={mirando}>
+    <div className={estilos.cuenta}>
+      <Button variant="fantasma" size="chico" className={estilos.diagnostico} onClick={() => void mirar()} disabled={mirando} aria-busy={mirando}>
+        <CircleHelp size={15} aria-hidden />
         {mirando ? 'Revisando…' : datos ? 'Revisar de nuevo' : '¿Por qué no llegan los mensajes?'}
       </Button>
       {error && <p className="mt-2 text-sm text-bad-text">{error}</p>}
@@ -285,14 +284,14 @@ export function ProbarEnvio({ accountId, kind = 'whatsapp' }: { accountId: strin
   };
 
   return (
-    <div className="mt-4 rounded-campo border border-line bg-bg p-4">
-      <p className="rotulo">Probar el envío</p>
-      <p className="mt-1 text-sm text-body">
+    <div className={`${estilos.interior} ${estilos.prueba}`}>
+      <h4 className={estilos.subtitulo}><Send aria-hidden /> Probar el envío</h4>
+      <p className={estilos.textoPrueba}>
         Manda un mensaje de prueba por este canal, por el camino real, y te dice exactamente qué
         pasó. Le llega a una persona: usa {social ? 'el identificador de quien' : 'un número que'} te haya escrito en las últimas 24 horas.
       </p>
       <Formulario
-        className="mt-3 flex flex-wrap items-center gap-2"
+        className={estilos.formulario}
         onSubmit={(e) => {
           e.preventDefault();
           void probar();
@@ -301,11 +300,10 @@ export function ProbarEnvio({ accountId, kind = 'whatsapp' }: { accountId: strin
         <Input
           aria-label={social ? 'Identificador del contacto para la prueba' : 'Número para la prueba'}
           placeholder={social ? 'ID del contacto en el canal' : '+56912345678'}
-          className="w-48 text-sm"
           value={telefono}
           onChange={(e) => setTelefono(e.target.value)}
         />
-        <Button type="submit" variant="secundario" disabled={probando || !telefono.trim()}>
+        <Button type="submit" variant="secundario" className={estilos.accionFormulario} disabled={probando || !telefono.trim()}>
           {probando ? 'Enviando…' : 'Enviar prueba'}
         </Button>
       </Formulario>
@@ -345,14 +343,8 @@ export function Canales() {
 }
 
 /**
- * Los canales como una grilla, uno por TIPO, con su logo (#1391).
- *
- * Antes era una columna de tarjetas casi iguales, cada una con su diagnóstico
- * y su probador abiertos, y el webchat y el simulador mezclados con los
- * canales reales: 1.870 px de alto con la demo, y ningún lugar que dijera
- * «conecta tu WhatsApp». Ahora la pantalla responde una sola pregunta —qué
- * tengo conectado y qué me falta— y todo lo de revisar o probar vive en el
- * detalle de cada canal, sin cambios de comportamiento.
+ * Los tipos de canal muestran su disponibilidad junto con las herramientas
+ * de las cuentas conectadas. El alta de WhatsApp conserva su propio diálogo.
  */
 type TipoDeCanal = 'whatsapp' | 'instagram' | 'messenger' | 'webchat';
 
@@ -398,7 +390,7 @@ function estadoDelTipo(canales: CanalDto[], widgets: WidgetDto[], tipo: TipoDeCa
 
 function Logo({ tipo }: { tipo: Tipo }) {
   return (
-    <span className="flex size-12 shrink-0 items-center justify-center rounded-campo border border-line bg-bg">
+    <span className={estilos.logoTipo}>
       {tipo.logo ? (
         // El logo oficial de la marca: es la forma en que la gente reconoce
         // el canal de un vistazo, que es justo lo que faltaba.
@@ -410,20 +402,49 @@ function Logo({ tipo }: { tipo: Tipo }) {
   );
 }
 
+function ResumenCanal({ tipo, estado, abrir, integrado = false }: {
+  tipo: Tipo;
+  estado: ReturnType<typeof estadoDelTipo>;
+  abrir?: () => void;
+  integrado?: boolean;
+}) {
+  return (
+    <li className={abrir && !integrado ? `${estilos.bloque} ${estilos.panel}` : estilos.resumenCanal}>
+      <div className={estilos.fila}>
+        <div className={estilos.identidad}>
+          <Logo tipo={tipo} />
+          <div className="min-w-0">
+            <h3 className={estilos.subtitulo}>{tipo.nombre}</h3>
+            <p className={estilos.metadato}>{tipo.queEs}</p>
+          </div>
+        </div>
+        <Badge role={tipo.pronto ? 'neutral' : estado.rol} className={estilos.estado}>
+          {tipo.pronto ? 'Próximamente' : estado.texto}
+        </Badge>
+      </div>
+      {abrir && (
+        <Button variant={estado.conectado ? 'secundario' : 'primario'} size="chico" className={estilos.abrirCanal} onClick={abrir}>
+          {estado.conectado ? 'Administrar' : 'Conectar'}
+        </Button>
+      )}
+    </li>
+  );
+}
+
 function CanalesDelNegocio() {
   const { session, config } = useSession();
   const tenant = useSelectedTenant();
   const [canales, setCanales] = useState<CanalDto[] | null>(null);
-  const [widgets, setWidgets] = useState<WidgetDto[]>([]);
+  const [widgets, setWidgets] = useState<WidgetDto[] | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [abierto, setAbierto] = useState<TipoDeCanal | null>(null);
+  const [abierto, setAbierto] = useState<TipoDeCanal | 'simulador' | null>(null);
 
   const cargar = useCallback(async () => {
     if (!session || !tenant) return;
     try {
       const [nuevosCanales, nuevosWidgets] = await Promise.all([
         apiFetch<CanalDto[]>(config, session, tenant, '/channels'),
-        apiFetch<WidgetDto[]>(config, session, tenant, '/webchat/widgets').catch(() => []),
+        apiFetch<WidgetDto[]>(config, session, tenant, '/webchat/widgets').catch(() => null),
       ]);
       setCanales(nuevosCanales);
       setWidgets(nuevosWidgets);
@@ -457,81 +478,93 @@ function CanalesDelNegocio() {
   const simulados = (canales ?? []).filter((c) => !TIPOS.some((t) => t.tipo === c.kind));
 
   return (
-    <div className="max-w-4xl">
-      <EncabezadoDePagina rotulo="Canales" titulo="Dónde te escriben tus clientes" />
+    <div className={estilos.vista}>
+      <EncabezadoDePagina
+        className={estilos.encabezado}
+        titulo="Tus canales conectados"
+        apoyo="Revisa el estado de tus canales y configura el chat que recibe mensajes de tu sitio."
+      />
 
       {aviso && <AvisoResultado>{aviso}</AvisoResultado>}
 
       {canales === null ? (
-        <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        <div className={estilos.columnas} role="status" aria-label="Cargando canales">
           <Skeleton className="h-40" />
           <Skeleton className="h-40" />
         </div>
       ) : (
-        <ul className="mt-6 grid gap-4 sm:grid-cols-2">
-          {TIPOS.map((tipo) => {
-            const estado = estadoDelTipo(canales, widgets, tipo.tipo);
-            return (
-              <li key={tipo.tipo} className="pulso-panel flex flex-col gap-4 rounded-tarjeta border border-line bg-raised p-5">
-                <div className="flex items-start gap-4">
-                  <Logo tipo={tipo} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-display font-semibold text-ink">{tipo.nombre}</span>
-                    <span className="mt-1 block text-sm text-body">{tipo.queEs}</span>
-                  </span>
-                </div>
-                <div className="mt-auto flex flex-wrap items-center justify-between gap-3">
-                  {tipo.pronto ? (
-                    <Badge role="neutral">Próximamente</Badge>
-                  ) : (
-                    <Badge role={estado.rol}>
-                      {estado.numero ? <span className="dato">{estado.numero}</span> : estado.texto}
-                    </Badge>
-                  )}
-                  {!tipo.pronto && (
-                    <Button
-                      // Un solo primario por vista (ADR-0034): el de WhatsApp,
-                      // que es el canal que hay que conectar primero. El resto
-                      // se conecta igual, con el botón secundario.
-                      variant={!estado.conectado && tipo.tipo === 'whatsapp' ? 'primario' : 'secundario'}
-                      size="chico"
-                      onClick={() => setAbierto(tipo.tipo)}
-                    >
-                      {estado.conectado ? 'Administrar' : 'Conectar'}
-                    </Button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {canales !== null && canales.length === 0 && widgets.length === 0 && (
-        // El vacío sigue sin ser un callejón (#509): la grilla dice qué
-        // conectar, y esto ofrece por dónde empezar.
-        <EstadoVacio
-          compacto
-          className="mt-6"
-          titulo="Todavía no hay canales"
-          descripcion="Empieza por WhatsApp: es donde te escriben tus clientes. La puesta en marcha te va guiando paso a paso."
-          accion={{ etiqueta: 'Ir a la puesta en marcha', href: '/' }}
-          pideleAIAxTi="Quiero conectar mi WhatsApp, ¿qué necesito?"
-        />
-      )}
-
-      {simulados.length > 0 && (
-        <p className="mt-6 text-sm text-muted">
-          También tienes {simulados.length === 1 ? 'un canal' : `${simulados.length} canales`} de demostración para probar sin número real.{' '}
-          <button type="button" className="text-action-text underline" onClick={() => setAbierto('simulador' as TipoDeCanal)}>
-            Abrir el simulador
-          </button>
-        </p>
+        <div className={estilos.columnas}>
+          <section className={estilos.columna} aria-labelledby="canales-cuentas">
+            <h2 id="canales-cuentas" className={`${estilos.titulo} ${estilos.rotuloColumna}`}>
+              <MessageSquare aria-hidden /> Canales de atención
+            </h2>
+            <ul className={estilos.lista} aria-label="Conexión de WhatsApp">
+              <ResumenCanal
+                tipo={TIPOS[0]}
+                estado={estadoDelTipo(canales, widgets ?? [], 'whatsapp')}
+                abrir={() => setAbierto('whatsapp')}
+              />
+            </ul>
+            <DetalleDeCanales canales={[...simulados, ...canales.filter((canal) =>
+              canal.kind === 'whatsapp' && canal.state !== 'disconnected',
+            )]} onCambio={cargar} onAviso={setAviso} />
+            {canales.length === 0 && !widgets?.length && (
+              <div className={estilos.bloque}>
+                <EstadoVacio
+                  compacto className={estilos.vacio} titulo="Todavía no hay canales"
+                  descripcion="Empieza por WhatsApp: es donde te escriben tus clientes. La puesta en marcha te va guiando paso a paso."
+                  accion={{ etiqueta: 'Ir a la puesta en marcha', href: '/' }}
+                  pideleAIAxTi="Quiero conectar mi WhatsApp, ¿qué necesito?"
+                />
+              </div>
+            )}
+          </section>
+          <div className={estilos.columna}>
+            <section className={estilos.panel} aria-labelledby="canales-meta">
+              <h2 id="canales-meta" className={`${estilos.titulo} ${estilos.rotuloColumna}`}>
+                <Link2 aria-hidden /> Instagram y Messenger
+              </h2>
+              <ul className={estilos.bloque} aria-label="Canales próximos">
+                {TIPOS.filter((tipo) => tipo.pronto).map((tipo) => (
+                  <ResumenCanal key={tipo.tipo} tipo={tipo} estado={estadoDelTipo(canales, widgets ?? [], tipo.tipo)} />
+                ))}
+              </ul>
+            </section>
+            {widgets ? (
+              <DetalleDelWebchat
+                widgets={widgets} onCambio={cargar} onAviso={setAviso}
+                cabecera={(
+                  <ul aria-label="Conexión del chat web">
+                    <ResumenCanal tipo={TIPOS[3]} estado={estadoDelTipo(canales, widgets, 'webchat')}
+                      abrir={() => setAbierto('webchat')} integrado />
+                  </ul>
+                )}
+              />
+            ) : (
+              <section className={`${estilos.panel} ${estilos.bloque}`} aria-label="Webchat">
+                <h2 className={estilos.titulo}><PanelsTopLeft aria-hidden /> Webchat</h2>
+                <p className={estilos.metadato}>No pudimos consultar el chat del sitio. Revisa los permisos de acceso.</p>
+                <Button size="chico" variant="secundario" className={estilos.abrirCanal} onClick={() => void cargar()}>
+                  Volver a comprobar
+                </Button>
+              </section>
+            )}
+            {simulados.length > 0 && (
+              <section className={estilos.panel} aria-label="Simulador">
+                <ProbarSinNumero />
+                <Button size="chico" variant="fantasma" className={estilos.abrirCanal}
+                  onClick={() => setAbierto('simulador')}>
+                  Abrir el simulador
+                </Button>
+              </section>
+            )}
+          </div>
+        </div>
       )}
 
       <Dialog open={abierto !== null} onOpenChange={(v: boolean) => !v && setAbierto(null)}>
         <DialogContent className="max-h-[88vh] w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-xl">
-          {abierto === ('simulador' as TipoDeCanal) ? (
+          {abierto === 'simulador' ? (
             <>
               <DialogHeader>
                 <DialogTitle>Canales de demostración</DialogTitle>
@@ -540,7 +573,7 @@ function CanalesDelNegocio() {
               <DetalleDeCanales canales={simulados} onCambio={cargar} onAviso={setAviso} />
               <ProbarSinNumero />
             </>
-          ) : tipoAbierto ? (
+          ) : tipoAbierto && (
             <>
               <DialogHeader>
                 <div className="flex items-center gap-3">
@@ -552,27 +585,20 @@ function CanalesDelNegocio() {
                 </div>
               </DialogHeader>
               {tipoAbierto.tipo === 'webchat' ? (
-                <DetalleDelWebchat widgets={widgets} onCambio={cargar} onAviso={setAviso} />
+                <DetalleDelWebchat widgets={widgets ?? []} onCambio={cargar} onAviso={setAviso} />
               ) : (
                 <>
-                  <DetalleDeCanales
-                    canales={(canales ?? []).filter((c) => c.kind === tipoAbierto.tipo && c.state !== 'disconnected')}
-                    onCambio={cargar}
+                  <DetalleDeCanales canales={(canales ?? []).filter((c) => c.kind === tipoAbierto.tipo && c.state !== 'disconnected')}
+                    onCambio={cargar} onAviso={setAviso} />
+                  <ConectarWhatsApp
+                    yaHay={(canales ?? []).some((c) => c.kind === 'whatsapp' && (c.state === 'active' || c.state === 'degraded'))}
+                    onConectado={cargar}
                     onAviso={setAviso}
                   />
-                  {/* Siempre, no solo sin cuentas: así se termina un alta que se
-                      cortó y se suma otro número si el plan lo permite. */}
-                  {tipoAbierto.tipo === 'whatsapp' && (
-                    <ConectarWhatsApp
-                      yaHay={(canales ?? []).some((c) => c.kind === 'whatsapp' && (c.state === 'active' || c.state === 'degraded'))}
-                      onConectado={cargar}
-                      onAviso={setAviso}
-                    />
-                  )}
                 </>
               )}
             </>
-          ) : null}
+          )}
         </DialogContent>
       </Dialog>
     </div>
@@ -983,7 +1009,7 @@ function AprenderDeLosChats({
 }
 
 
-/** El detalle de las cuentas de un tipo: estado, número, diagnóstico y prueba. */
+/** Cuentas de atención con diagnóstico, prueba y estado del número. */
 function DetalleDeCanales({
   canales,
   onCambio,
@@ -1027,14 +1053,19 @@ function DetalleDeCanales({
   if (canales.length === 0) return null;
 
   return (
-    <ul className="mt-6 flex flex-col gap-4">
+    <ul className={estilos.lista} aria-label="Cuentas conectadas">
       {canales.map((canal) => {
         const estado = ESTADO_CANAL[canal.state];
         return (
-          <li key={canal.id} className="rounded-tarjeta border border-line bg-raised p-5">
-            <div className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 font-display font-semibold text-ink">{canal.name}</span>
-              <Badge role={estado.role}>{estado.label}</Badge>
+          <li key={canal.id} className={`${estilos.bloque} ${estilos.panel}`}>
+            <div className={estilos.fila}>
+              <div className={estilos.identidad}>
+                {canal.kind === 'whatsapp'
+                  ? <img src="/marca/whatsapp-icon.svg" alt="" className={estilos.iconoCanal} />
+                  : <FlaskConical className={estilos.iconoCanal} aria-hidden />}
+                <h3 className={estilos.subtitulo}>{canal.name}</h3>
+              </div>
+              <Badge role={estado.role} className={estilos.estado}>{estado.label}</Badge>
             </div>
             <p className="mt-1 text-sm text-muted">{estado.ayuda}</p>
 
@@ -1074,7 +1105,8 @@ function DetalleDeCanales({
             {/* Desconectar (#600): solo WhatsApp tiene cupo de plan. */}
             {canal.kind === 'whatsapp' && canal.state !== 'disconnected' && (
               <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-                <Button variant="fantasma" size="chico" disabled={desconectando === canal.id} onClick={() => void desconectar(canal.id)}>
+                <Button variant="fantasma" size="chico" className={estilos.accionDesconexion} disabled={desconectando === canal.id} onClick={() => void desconectar(canal.id)}>
+                  <Unplug size={14} aria-hidden />
                   {desconectando === canal.id ? 'Desconectando…' : 'Desconectar canal'}
                 </Button>
                 <span className="text-xs text-muted">Libera el cupo de tu plan. Las conversaciones se quedan.</span>
@@ -1092,60 +1124,69 @@ function DetalleDelWebchat({
   widgets,
   onCambio,
   onAviso,
+  cabecera,
 }: {
   widgets: WidgetDto[];
   onCambio: () => Promise<void>;
   onAviso: (texto: string | null) => void;
+  cabecera?: ReactNode;
 }) {
   const { session, config } = useSession();
   const tenant = useSelectedTenant();
   const [dominio, setDominio] = useState('');
+  const campoDominio = useRef<HTMLInputElement>(null);
 
   return (
-    <div className="mt-6">
-      <Formulario
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!session || !tenant || !dominio.trim()) return;
-          void apiFetch(config, session, tenant, '/webchat/widgets', {
-            method: 'POST',
-            body: JSON.stringify({ allowedDomain: dominio.trim() }),
-          })
-            .then(() => {
-              setDominio('');
-              return onCambio();
+    <section className={estilos.panel} aria-label="Webchat">
+      <div className={estilos.bloque}>
+        {cabecera ?? (
+          <header className={estilos.cabeceraPanel}>
+            <h2 className={estilos.titulo}><PanelsTopLeft aria-hidden /> Webchat</h2>
+            <p className={estilos.apoyo}>Recibe los mensajes de tu sitio en la misma bandeja.</p>
+          </header>
+        )}
+        <Formulario
+          className={estilos.formulario}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!session || !tenant || !dominio.trim()) return;
+            void apiFetch(config, session, tenant, '/webchat/widgets', {
+              method: 'POST',
+              body: JSON.stringify({ allowedDomain: dominio.trim() }),
             })
-            .catch((err) => onAviso(mensajeDeError(err)));
-        }}
-      >
-        <Input
-          aria-label="Dominio del sitio"
-          placeholder="tunegocio.cl"
-          className="h-9 w-56 text-sm"
-          value={dominio}
-          onChange={(e) => setDominio(e.target.value)}
-        />
-        <Button type="submit" variant="secundario" size="chico" disabled={!dominio.trim()}>
-          Crear widget
-        </Button>
-      </Formulario>
-      {widgets.length === 0 && (
-        <EstadoVacio
-          compacto
-          className="mt-4"
-          titulo="Todavía no tienes el chat en tu sitio"
-          descripcion="Lo creas con el dominio de tu sitio y pegas el código que te damos."
-          pideleAIAxTi="Créame un widget de chat para el dominio de mi sitio web"
-          accion={{
-            etiqueta: 'Escribir el dominio',
-            onClick: () => document.querySelector<HTMLElement>('[aria-label="Dominio del sitio"]')?.focus(),
+              .then(() => {
+                setDominio('');
+                return onCambio();
+              })
+              .catch((err) => onAviso(mensajeDeError(err)));
           }}
-        />
-      )}
-      <ul className="mt-4 flex flex-col gap-3">
+        >
+          <label className={estilos.campo}>
+            Dominio del sitio
+            <Input ref={campoDominio} placeholder="tunegocio.cl" value={dominio}
+              onChange={(e) => setDominio(e.target.value)} />
+          </label>
+          <Button type="submit" variant="secundario" size="chico" className={estilos.accionFormulario} disabled={!dominio.trim()}>
+            Crear widget
+          </Button>
+        </Formulario>
+        {widgets.length === 0 && (
+          <EstadoVacio
+            compacto
+            className={estilos.vacio}
+            titulo="Todavía no tienes el chat en tu sitio"
+            descripcion="Lo creas con el dominio de tu sitio y pegas el código que te damos."
+            pideleAIAxTi="Créame un widget de chat para el dominio de mi sitio web"
+            accion={{
+              etiqueta: 'Escribir el dominio',
+              onClick: () => campoDominio.current?.focus(),
+            }}
+          />
+        )}
+      </div>
+      {!!widgets.length && <ul className={estilos.lista} aria-label="Widgets del sitio">
         {widgets.map((w) => (
-          <li key={w.id} className="rounded-campo border border-line bg-raised p-4">
+          <li key={w.id} className={estilos.bloque}>
             <div className="flex flex-wrap items-center gap-3">
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-ink">{w.name}</span>
@@ -1169,13 +1210,26 @@ function DetalleDelWebchat({
                 {w.active ? 'Apagar' : 'Encender'}
               </Button>
             </div>
-            <p className="mt-2 text-xs text-muted">Pega esto antes de {'</body>'} en tu sitio (el historial queda aunque lo apagues):</p>
-            <pre className="dato mt-1 overflow-x-auto rounded-campo bg-rest p-3 text-xs text-ink">
-              {`<script src="${typeof window !== 'undefined' ? window.location.origin : ''}/webchat.js" data-widget="${w.id}" async></script>`}
-            </pre>
+            <div className={estilos.instalacion}>
+              <p className={`${estilos.metadato} ${estilos.ayudaInstalacion}`}>
+                <Code size={15} aria-hidden />
+                <span>Pega este código antes de {'</body>'} en tu sitio. El historial se conserva aunque apagues el widget.</span>
+              </p>
+              <pre
+                className={`dato ${estilos.codigo} ${estilos.codigoInstalacion}`}
+                aria-label="Código de instalación del chat"
+                tabIndex={0}
+                onKeyDown={(evento) => {
+                  if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === 'a') {
+                    evento.preventDefault();
+                    window.getSelection()?.selectAllChildren(evento.currentTarget);
+                  }
+                }}
+              ><code>{`<script src="${typeof window !== 'undefined' ? window.location.origin : ''}/webchat.js" data-widget="${w.id}" async></script>`}</code></pre>
+            </div>
           </li>
         ))}
-      </ul>
-    </div>
+      </ul>}
+    </section>
   );
 }

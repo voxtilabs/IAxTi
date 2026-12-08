@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   destinoQueCubre,
   destinosQuePuedeAbrir,
+  INTEGRACIONES_NAV,
   puedeAbrirLaRuta,
   queBarraMostrar,
   type NavItem,
@@ -26,7 +27,12 @@ describe('queBarraMostrar', () => {
   it('una lista VACÍA del servidor es una respuesta, no un problema', () => {
     // Un plan sin módulos es legítimo. Si esto avisara, el producto estaría
     // gritando por algo que está bien configurado.
-    const r = queBarraMostrar({ delServidor: [], delNavegador: ITEMS, falloElNavegador: true });
+    const r = queBarraMostrar({ delServidor: [], delNavegador: null, falloElNavegador: true });
+    expect(r).toEqual({ items: [], avisar: false });
+  });
+
+  it('una actualización vacía retira los destinos que venían del servidor', () => {
+    const r = queBarraMostrar({ delServidor: ITEMS, delNavegador: [], falloElNavegador: false });
     expect(r).toEqual({ items: [], avisar: false });
   });
 
@@ -109,6 +115,16 @@ describe('qué destinos puede abrir esta persona (#814)', () => {
  * 403. La guarda del shell cruza la ruta contra esta decisión.
  */
 describe('puedeAbrirLaRuta (#815)', () => {
+  it('la portada local de Integraciones exige tenant.read', () => {
+    const ruta = '/ajustes/integraciones';
+    const destinos = [INTEGRACIONES_NAV];
+    expect(puedeAbrirLaRuta({ destinos, ruta, permisos: ['tenant.read'] })).toEqual({ puede: true });
+    expect(puedeAbrirLaRuta({ destinos, ruta, permisos: ['webhooks.manage'] })).toEqual({
+      puede: false,
+      destino: INTEGRACIONES_NAV,
+    });
+  });
+
   const MENU: NavItem[] = [
     { label: 'Bandeja', path: '/bandeja', permission: 'conversations.read' },
     { label: 'Contactos', path: '/contactos', permission: 'crm.contacts.read' },

@@ -13,11 +13,11 @@ export const DialogClose = DialogPrimitive.Close;
 
 export const DialogContent = forwardRef<
   ElementRef<typeof DialogPrimitive.Content>,
-  ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(function DialogContent({ className, children, ...props }, ref) {
+  ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { overlayClassName?: string }
+>(function DialogContent({ className, overlayClassName, children, ...props }, ref) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--text)_45%,transparent)]" />
+      <DialogPrimitive.Overlay className={cn('fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--text)_45%,transparent)]', overlayClassName)} />
       <DialogPrimitive.Content
         ref={ref}
         className={cn(

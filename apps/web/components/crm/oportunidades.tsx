@@ -4,6 +4,8 @@ import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
 import { FichaOportunidad } from './ficha-oportunidad';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { CircleCheck, CircleX, Columns3, Inbox, List } from 'lucide-react';
 import {
   DndContext,
   DragOverlay,
@@ -33,6 +35,7 @@ import {
 
 import { crmClient } from '@iaxti/sdk';
 import { EtiquetarSeleccion } from './etiquetar-seleccion';
+import estilos from './oportunidades.module.css';
 
 // Oportunidades (#33, SPEC §10/§29): tablero Kanban por pipeline con
 // arrastre (motivo al retroceder, lista de motivos al perder) y lista con
@@ -119,9 +122,8 @@ function TarjetaDeal({
       /* El TÍTULO es un botón de verdad y el enlace del contacto lleva a
          otra pantalla: ninguno de los dos puede empezar un arrastre. */
       onClick={onAbrir}
-      className={`cursor-grab rounded-campo border bg-bg p-3 active:cursor-grabbing ${
-        abierta ? 'border-action' : 'border-line hover:border-line-strong'
-      } ${isDragging ? 'opacity-40' : ''}`}
+      className={`cursor-grab ${estilos.tarjeta}${isDragging ? ' opacity-40' : ''}`}
+      data-abierta={abierta}
     >
       <p className="flex items-baseline justify-between gap-2">
         <button
@@ -131,7 +133,7 @@ function TarjetaDeal({
             e.stopPropagation();
             onAbrir();
           }}
-          className="truncate text-left text-sm font-medium text-ink"
+          className={`truncate text-left text-sm ${estilos.tituloTarjeta}`}
         >
           {deal.title}
         </button>
@@ -143,14 +145,14 @@ function TarjetaDeal({
         {/* Para en seco la propagación: este enlace lleva a OTRA pantalla, y
             abrir la ficha al mismo tiempo dejaría un panel que nadie pidió
             sobre una página que ya cambió. */}
-        <a
+        <Link
           href={`/contactos/${deal.contactId}`}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
-          className="truncate text-xs text-action-text"
+          className={`truncate text-xs ${estilos.contacto}`}
         >
           {deal.contactName ?? deal.contactPhone}
-        </a>
+        </Link>
         <QueHayQueHacer deal={deal} />
       </p>
     </article>
@@ -305,10 +307,10 @@ function CifrasDelEmbudo({
   return (
     // Solo desde 640 px: en el celular el tablero necesita el alto
     // (el-embudo-en-el-tablero pide > 400 px) y cada cabecera ya trae su total.
-    <div className="hidden shrink-0 gap-3 px-6 pb-4 sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <section aria-label="En juego" className="rounded-tarjeta border border-line bg-raised p-4">
+    <div className={`mt-3 hidden shrink-0 gap-2 sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] ${estilos.resumen}`}>
+      <section aria-label="En juego" className={`border border-line ${estilos.total}`}>
         <p className="text-dato text-muted">En juego</p>
-        <p className="mt-2 font-mono text-titulo leading-none tabular-nums text-ink">{fmtClp(enJuego)}</p>
+        <p className={`font-mono leading-none tabular-nums text-ink ${estilos.monto}`}>{fmtClp(enJuego)}</p>
         {enJuego > 0 && (
           <div className="mt-3 flex h-3 gap-0.5 overflow-hidden rounded" aria-hidden>
             {abiertas.filter((e) => resumen[e.id].totalClp > 0).map((e, i) => (
@@ -323,9 +325,9 @@ function CifrasDelEmbudo({
         )}
       </section>
       {ganadoMes ? (
-        <section aria-label="Ganado" className="rounded-tarjeta border border-line bg-raised p-4">
+        <section aria-label="Ganado" className={`border border-line ${estilos.total}`}>
           <p className="text-dato text-muted">{comparacionDelMes(ganadoMes).titulo}</p>
-          <p className="mt-2 font-mono text-titulo leading-none tabular-nums text-good-text">{fmtClp(ganadoMes.esteMesClp)}</p>
+          <p className={`font-mono leading-none tabular-nums text-good-text ${estilos.monto}`}>{fmtClp(ganadoMes.esteMesClp)}</p>
           <p className="mt-3 text-dato text-muted">
             {comparacionDelMes(ganadoMes).contra}: <span className="font-mono tabular-nums text-body">{fmtClp(ganadoMes.mesAnteriorClp)}</span>
           </p>
@@ -333,9 +335,9 @@ function CifrasDelEmbudo({
       ) : (
         // Sin la cifra del mes (API vieja o error), lo que sí se sabe: el
         // total de las etapas ganadas. Nunca un número inventado en su lugar.
-        <section aria-label="Ganado" className="rounded-tarjeta border border-line bg-raised p-4">
+        <section aria-label="Ganado" className={`border border-line ${estilos.total}`}>
           <p className="text-dato text-muted">Ganado</p>
-          <p className="mt-2 font-mono text-titulo leading-none tabular-nums text-good-text">{fmtClp(ganado)}</p>
+          <p className={`font-mono leading-none tabular-nums text-good-text ${estilos.monto}`}>{fmtClp(ganado)}</p>
         </section>
       )}
     </div>
@@ -431,7 +433,9 @@ function ColumnaEtapa({
     <section
       ref={setNodeRef}
       aria-label={`Etapa ${stage.name}`}
-      className="relative flex min-w-72 max-w-[30rem] grow basis-72 snap-start flex-col pulso-panel rounded-tarjeta border bg-raised border-line"
+      className={estilos.columna}
+      data-etapa={stage.type}
+      data-destino={isOver}
     >
       {/* La señal de «acá cae» va en un anillo hijo y no en el borde de la
           sección: `pulso-panel` pinta su `border-color` fuera de las capas de
@@ -448,8 +452,10 @@ function ColumnaEtapa({
       )}
       {/* La cabecera no scrollea con las tarjetas: `shrink-0` acá y
           el `overflow-y` en el cuerpo. */}
-      <header className="shrink-0 border-b border-line px-4 py-3">
-        <div className="flex items-baseline justify-between gap-2">
+      <header className={estilos.cabeceraColumna}>
+        <div className={estilos.etapa}>
+          {stage.type === 'won' ? <CircleCheck size={14} aria-hidden="true" /> : stage.type === 'lost'
+            ? <CircleX size={14} aria-hidden="true" /> : <span className={estilos.punto} aria-hidden="true" />}
           <h2 className="truncate text-sm font-semibold text-ink">{stage.name}</h2>
           <span className="dato shrink-0 text-muted">{total?.cuantas ?? col?.items.length ?? 0}</span>
         </div>
@@ -461,15 +467,15 @@ function ColumnaEtapa({
         )}
         <DondeSePierde etapa={etapa} />
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+      <div className={`flex flex-col gap-2 ${estilos.cuerpoColumna}`} aria-busy={col?.cargando}>
         {col?.cargando && !col.items.length ? (
           <Skeleton className="h-20" />
         ) : col && !col.items.length ? (
           /* Una etapa vacía es una columna de alto completo, porque
              sigue siendo el destino de un arrastre. Lo que no puede
              ser es un tubo gris sin una palabra: dice qué la llena. */
-          <p className="m-auto rounded-campo border border-dashed border-line px-3 py-2 text-center text-xs text-muted">
-            Arrastra una oportunidad acá
+          <p className={estilos.columnaVacia}>
+            <Inbox size={14} aria-hidden="true" /> Arrastra una oportunidad acá
           </p>
         ) : (
           col?.items.map((deal) => (
@@ -783,9 +789,9 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
         contenido salvo que se le diga, así que el tablero —que scrollea de
         lado a propósito— empujaba la PÁGINA. Medido a 360 px: 936 px de
         `scrollWidth` contra 360 de ventana. */}
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-4 px-6 pt-3">
-        <EncabezadoDePagina titulo="Oportunidades" className="mb-0" />
+    <div className={`flex h-full min-h-0 flex-1 flex-col ${estilos.pagina}`}>
+      <div className={estilos.cabecera}>
+        <EncabezadoDePagina titulo="Oportunidades" className={estilos.titulo} />
         {pipelines.length > 1 && (
           <Select
             value={pipelineId}
@@ -807,9 +813,9 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
             de etapa, crear, renombrar el embudo, reordenar las etapas—, porque
             el catálogo se genera del OpenAPI de la API. */}
         <Tabs value={vista} onValueChange={(v) => setVista(v as typeof vista)} className="ml-auto">
-          <TabsList>
-            <TabsTrigger value="tablero">Tablero</TabsTrigger>
-            <TabsTrigger value="lista">Lista</TabsTrigger>
+          <TabsList aria-label="Vista de oportunidades" className={estilos.pestanas}>
+            <TabsTrigger value="tablero"><Columns3 size={15} aria-hidden="true" /> Tablero</TabsTrigger>
+            <TabsTrigger value="lista"><List size={15} aria-hidden="true" /> Lista</TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
@@ -849,7 +855,7 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
         >
           <CifrasDelEmbudo etapas={pipeline.stages} resumen={resumen} ganadoMes={ganadoMes} />
           <LecturaDelEmbudo embudo={embudo} />
-          <div className="flex min-h-0 flex-1 snap-x scroll-px-6 gap-3 overflow-x-auto px-6 pb-6">
+          <div className={`flex min-h-0 flex-1 snap-x overflow-x-auto ${estilos.tablero}`} tabIndex={0} role="region" aria-label="Tablero por etapas">
             {pipeline.stages.map((stage) => (
               <ColumnaEtapa
                 key={stage.id}
@@ -875,9 +881,9 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
           </DragOverlay>
         </DndContext>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+        <div className={`min-h-0 flex-1 overflow-y-auto ${estilos.lista}`}>
           {/* Filtros + guardados por usuario. */}
-          <div className="flex flex-wrap items-end gap-3">
+          <div className={`flex flex-wrap items-end gap-3 ${estilos.filtros}`}>
             <label className="text-sm text-muted">
               Etapa
               <Select

@@ -1,11 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from '../tenant-switcher';
 import { apiFetch, type ConversacionItem } from '../../lib/api';
 import { FichaContacto } from './ficha-contacto';
 import { HistoriaConversaciones } from './historia-conversaciones';
+import estilos from './ficha-y-cartera.module.css';
 
 /**
  * La ficha y su historia, con las conversaciones pedidas UNA vez (#1395).
@@ -17,8 +20,12 @@ import { HistoriaConversaciones } from './historia-conversaciones';
  * acá, una sola vez, y bajan a los dos.
  */
 export function FichaYConversaciones({ contactId }: { contactId: string }) {
-  const { session, config } = useSession();
   const tenant = useSelectedTenant();
+  return <FichaYConversacionesDelNegocio key={`${tenant ?? ''}/${contactId}`} contactId={contactId} tenant={tenant} />;
+}
+
+function FichaYConversacionesDelNegocio({ contactId, tenant }: { contactId: string; tenant: string | null }) {
+  const { session, config } = useSession();
   const [conversaciones, setConversaciones] = useState<ConversacionItem[] | null>(null);
 
   const cargar = useCallback(async () => {
@@ -43,9 +50,12 @@ export function FichaYConversaciones({ contactId }: { contactId: string }) {
   // de toda la administración. En escritorio la ficha queda a la izquierda,
   // como en toda la app (la bandeja también tiene la ficha a la derecha).
   return (
-    <div className="flex flex-col gap-8 lg:flex-row lg:gap-12">
-      <div className="order-last min-w-0 flex-1 lg:order-none"><FichaContacto contactId={contactId} conversaciones={conversaciones} /></div>
-      <aside className="order-first lg:order-none w-full lg:w-96 lg:shrink-0"><HistoriaConversaciones items={conversaciones} /></aside>
-    </div>
+    <>
+      <Link href="/contactos" className={estilos.retorno}><ArrowLeft size={15} aria-hidden="true" /> Volver a contactos</Link>
+      <div className={estilos.paginaFicha}>
+        <div className="order-last lg:order-none"><FichaContacto contactId={contactId} conversaciones={conversaciones} /></div>
+        <aside className={estilos.historial} aria-label="Historial del contacto"><HistoriaConversaciones items={conversaciones} /></aside>
+      </div>
+    </>
   );
 }

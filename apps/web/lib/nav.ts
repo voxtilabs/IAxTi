@@ -18,6 +18,19 @@ export interface NavItem {
   seccion?: string;
 }
 
+/** Portada del web que enlaza los destinos disponibles del catálogo. */
+export const INTEGRACIONES_NAV: NavItem = {
+  path: '/ajustes/integraciones',
+  label: 'Integraciones',
+  permission: 'tenant.read',
+  grupo: 'Ajustes',
+  seccion: 'Integraciones',
+};
+
+export function etiquetaDeConfiguracion({ path, label }: Pick<NavItem, 'path' | 'label'>) {
+  return path === '/ajustes/bandeja' ? 'Bandeja y operación' : label;
+}
+
 /**
  * Un widget del inicio, tal como lo declara el `module.yaml` de su módulo
  * (#517).
@@ -157,16 +170,15 @@ async function modulosDesdeLaApi(urlInterna: string): Promise<ModuloConNav[] | n
 export function queBarraMostrar(entrada: {
   /** Lo que trajo el servidor, o `null` si no pudo preguntar. */
   delServidor: NavItem[] | null;
-  /** Lo que alcanzó a traer el navegador, o `null` si todavía no. */
+  /** Última lectura completa del navegador, o `null` si todavía no hay una. */
   delNavegador: NavItem[] | null;
   /** Si el navegador ya intentó y tampoco pudo. */
   falloElNavegador: boolean;
 }): { items: NavItem[]; avisar: boolean } {
-  // Una lista vacía del servidor es una respuesta: este plan no trae módulos.
-  // No lleva aviso, y pedirla de nuevo desde el navegador tampoco la va a
-  // cambiar.
-  if (entrada.delServidor !== null) return { items: entrada.delServidor, avisar: false };
+  // El navegador actualiza el catálogo cuando el layout ya lleva un tiempo
+  // montado. Una lectura vacía también reemplaza las entradas anteriores.
   if (entrada.delNavegador !== null) return { items: entrada.delNavegador, avisar: false };
+  if (entrada.delServidor !== null) return { items: entrada.delServidor, avisar: false };
   // Mientras el navegador todavía está preguntando, no se avisa nada: un aviso
   // que aparece y se va solo enseña a ignorar los avisos.
   return { items: [], avisar: entrada.falloElNavegador };

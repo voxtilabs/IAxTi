@@ -1,13 +1,14 @@
 'use client';
 
-import { AvisoResultado, EncabezadoDePagina, Seccion } from '@iaxti/ui/react';
+import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader,
-  DialogTitle, Input, Skeleton, Tabs, TabsList, TabsTrigger, useSession, type BadgeRole,
+  DialogTitle, Input, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, useSession, type BadgeRole,
 } from '@iaxti/ui/react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Bell, CalendarClock, CalendarDays, CalendarX, ChevronLeft, ChevronRight, List, RefreshCw } from 'lucide-react';
 import { useSelectedTenant } from './tenant-switcher';
 import { useArranque } from './arranque';
 import { GoogleCalendarConnection } from './google-calendar';
@@ -16,7 +17,10 @@ import { HorariosDeAtencion } from './horarios-de-atencion';
 import { DiasCerrados } from './dias-cerrados';
 import { DarUnaHora } from './dar-una-hora';
 import { PorQueSeCancelan } from './por-que-se-cancelan';
-import { apiFetch, avisoDe, type CitaDto } from '../lib/api';
+import { SinPermiso } from './sin-permiso';
+import { ApiError, apiFetch, avisoDe, type Aviso, type CitaDto } from '../lib/api';
+import diseno from './encabezado-de-trabajo.module.css';
+import estilos from './agenda-vista.module.css';
 
 // La agenda (#58, SPEC §16): las citas de la semana y qué pasó con cada una.
 //
@@ -154,13 +158,13 @@ function FilaCita({
   onMover: (cita: CitaDto) => void;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 pulso-panel rounded-tarjeta border border-line bg-raised px-4 py-3">
-      <span className="dato text-base text-ink">
+    <li className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${estilos.fila}`}>
+      <span className="dato text-sm text-body">
         {hora(cita.startsAt)}–{hora(cita.endsAt)}
       </span>
       <a
         href={`/contactos/${cita.contactId}`}
-        className="min-w-0 flex-1 truncate text-sm text-action-text"
+        className={`min-w-0 flex-1 text-sm ${estilos.cita}`}
       >
         {cita.title ?? 'Sin título'}
       </a>
@@ -180,12 +184,13 @@ function FilaCita({
       {cita.avisoError && (
         <span className="w-full text-xs text-warn-text">{cita.avisoError}</span>
       )}
-      <span className="flex flex-wrap gap-2">
+      <span className={estilos.acciones}>
         {puedeAgendar && SIGUIENTES[cita.status].map((s) => (
           <Button
             key={s.a}
             variant={s.a === 'cancelled' ? 'fantasma' : 'secundario'}
             size="chico"
+            className={diseno.accion}
             disabled={moviendo === cita.id}
             onClick={() =>
               s.a === 'cancelled'
@@ -199,10 +204,11 @@ function FilaCita({
         {/* Mover solo donde se puede: una cita cancelada o que ya
             pasó no se mueve, se agenda otra (#836). El botón no
             aparece en vez de aparecer y fallar. */}
-        {SE_PUEDE_MOVER.has(cita.status) && (
+        {puedeAgendar && SE_PUEDE_MOVER.has(cita.status) && (
           <Button
             variant="fantasma"
             size="chico"
+            className={diseno.accion}
             disabled={moviendo === cita.id}
             onClick={() => onMover(cita)}
           >
@@ -214,12 +220,44 @@ function FilaCita({
   );
 }
 
+type ErrorDeCarga = { sinPermiso: true } | { sinPermiso: false; aviso: Aviso };
+
+function errorDeCarga(err: unknown): ErrorDeCarga {
+  return err instanceof ApiError && err.status === 403 ? { sinPermiso: true } : { sinPermiso: false, aviso: avisoDe(err) };
+}
+
+function AvisoDeCarga({ error, reintentar }: { error: ErrorDeCarga; reintentar: () => void }) {
+  if (error.sinPermiso) return <SinPermiso que="La Agenda" />;
+  return <div className={estilos.error}>
+    <AvisoResultado tono="error" persistente>
+      {error.aviso.texto}
+      {error.aviso.rastro && <p className="dato text-rotulo text-muted">{error.aviso.rastro}</p>}
+    </AvisoResultado>
+    <Button variant="fantasma" size="chico" className={diseno.accion} onClick={reintentar}><RefreshCw aria-hidden="true" /> Reintentar</Button>
+  </div>;
+}
+
 export function Agenda() {
-  const { config, session } = useSession();
   const tenant = useSelectedTenant();
+  return tenant ? <AgendaDelNegocio key={tenant} tenant={tenant} /> : <section className={estilos.agenda}>
+    <EncabezadoDePagina titulo="Agenda" className={estilos.encabezado} />
+    <p className="text-sm text-muted">Elige un negocio en el selector.</p>
+  </section>;
+}
+
+function AgendaDelNegocio({ tenant }: { tenant: string }) {
+  const { config, session } = useSession();
   const { arranque } = useArranque();
   const puedeAgendar = Boolean(arranque?.permisos?.includes('calendar.book'));
+  const puedeVerHorarios = Boolean(arranque?.permisos?.includes('calendar.manage_availability'));
+  const puedeVerRecordatorios = Boolean(arranque?.permisos?.includes('tenant.settings'));
+  const pedida = useSearchParams()?.get('vista');
+  const seccion = pedida === 'disponibilidad' || (pedida === 'recordatorios' && puedeVerRecordatorios) ? pedida : 'citas';
   const [citas, setCitas] = useState<CitaDto[] | null>(null);
+  const [errorLista, setErrorLista] = useState<ErrorDeCarga | null>(null);
+  const [errorMes, setErrorMes] = useState<ErrorDeCarga | null>(null);
+  const solicitudLista = useRef<AbortController | null>(null);
+  const solicitudMes = useRef<AbortController | null>(null);
   /* El calendario (#1368): la vista, el mes que se mira, sus citas y el
      día elegido. La lista sigue siendo el default: es lo que ya existía. */
   const [vista, setVista] = useState<'lista' | 'calendario'>('lista');
@@ -228,6 +266,8 @@ export function Agenda() {
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
   const [citasMes, setCitasMes] = useState<CitaDto[] | null>(null);
+  const mesActual = useRef(mesAncla);
+  mesActual.current = mesAncla;
   const [diaElegido, setDiaElegido] = useState<string | null>(null);
   const [porCancelar, setPorCancelar] = useState<CitaDto | null>(null);
   const [porMover, setPorMover] = useState<CitaDto | null>(null);
@@ -236,8 +276,28 @@ export function Agenda() {
   const [error, setError] = useState<string | null>(null);
   const [moviendo, setMoviendo] = useState<string | null>(null);
 
+  function cambiarSeccion(valor: string) {
+    const url = new URL(window.location.href);
+    if (valor === 'citas') url.searchParams.delete('vista');
+    else url.searchParams.set('vista', valor);
+    window.history.pushState(null, '', url);
+  }
+
+  function cambiarMes(mes: Date) {
+    if (mes.getTime() === mesActual.current.getTime()) return;
+    solicitudMes.current?.abort();
+    setDiaElegido(null);
+    setErrorMes(null);
+    setCitasMes(null);
+    setMesAncla(mes);
+  }
+
   const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
+    if (!session) return;
+    solicitudLista.current?.abort();
+    const solicitud = new AbortController();
+    solicitudLista.current = solicitud;
+    setErrorLista(null);
     try {
       const desde = new Date();
       desde.setHours(0, 0, 0, 0);
@@ -247,17 +307,20 @@ export function Agenda() {
         session,
         tenant,
         `/agenda?desde=${desde.toISOString()}&hasta=${hasta.toISOString()}`,
+        { signal: solicitud.signal },
       );
-      setCitas(r);
-      setError(null);
+      if (!solicitud.signal.aborted) setCitas(r);
     } catch (e) {
-      setError(avisoDe(e).texto);
-      setCitas([]);
+      if (!solicitud.signal.aborted) {
+        setErrorLista(errorDeCarga(e));
+        if (e instanceof ApiError && e.status === 403) setCitas(null);
+      }
     }
   }, [config, session, tenant]);
 
   useEffect(() => {
     void cargar();
+    return () => solicitudLista.current?.abort();
   }, [cargar]);
 
   /**
@@ -270,27 +333,34 @@ export function Agenda() {
    * que la pinta, así que lo pedido y lo mostrado no pueden descuar.
    */
   const cargarMes = useCallback(async () => {
-    if (!session || !tenant) return;
+    if (!session) return;
+    solicitudMes.current?.abort();
+    const solicitud = new AbortController();
+    solicitudMes.current = solicitud;
+    setErrorMes(null);
     try {
-      const ancla = mesAncla;
+      const ancla = mesActual.current;
       const semanas = grillaDe(ancla);
       const r = await apiFetch<CitaDto[]>(
         config,
         session,
         tenant,
         `/agenda?desde=${semanas.inicio.toISOString()}&hasta=${semanas.fin.toISOString()}`,
+        { signal: solicitud.signal },
       );
-      setCitasMes(r);
-      setError(null);
+      if (!solicitud.signal.aborted) setCitasMes(r);
     } catch (e) {
-      setError(avisoDe(e).texto);
-      setCitasMes([]);
+      if (!solicitud.signal.aborted) {
+        setErrorMes(errorDeCarga(e));
+        if (e instanceof ApiError && e.status === 403) setCitasMes(null);
+      }
     }
-  }, [config, session, tenant, mesAncla]);
+  }, [config, session, tenant]);
 
   useEffect(() => {
-    if (vista === 'calendario') void cargarMes();
-  }, [vista, cargarMes]);
+    if (seccion === 'citas' && vista === 'calendario') void cargarMes();
+    return () => solicitudMes.current?.abort();
+  }, [seccion, vista, mesAncla, cargarMes]);
 
   // Las citas del mes visible, agrupadas por su clave de día local: las
   // celdas de la grilla miran este mapa.
@@ -304,7 +374,8 @@ export function Agenda() {
   }, [citasMes]);
 
   async function cambiar(cita: CitaDto, a: CitaDto['status'], motivo?: string) {
-    if (!session || !tenant || moviendo) return;
+    if (!session || !puedeAgendar || moviendo) return false;
+    setError(null);
     setMoviendo(cita.id);
     try {
       await apiFetch(config, session, tenant, `/agenda/${cita.id}/estado`, {
@@ -315,8 +386,10 @@ export function Agenda() {
       // El calendario también tiene la cita: si no, el día elegido enseña
       // el estado viejo hasta que alguien navegue de mes y vuelva.
       if (vista === 'calendario') await cargarMes();
+      return true;
     } catch (e) {
       setError(avisoDe(e).texto);
+      return false;
     } finally {
       setMoviendo(null);
     }
@@ -331,7 +404,8 @@ export function Agenda() {
    * merece su propio control.
    */
   async function mover(cita: CitaDto, inicio: Date) {
-    if (!session || !tenant || moviendo) return;
+    if (!session || !puedeAgendar || moviendo) return false;
+    setError(null);
     const largoMs = new Date(cita.endsAt).getTime() - new Date(cita.startsAt).getTime();
     setMoviendo(cita.id);
     try {
@@ -344,10 +418,12 @@ export function Agenda() {
       });
       await cargar();
       if (vista === 'calendario') await cargarMes();
+      return true;
     } catch (e) {
       // El mensaje del servidor: cuando rechaza dice qué pasó —la hora se
       // acaba de tomar, la cita está cancelada— y eso es lo accionable.
       setError(avisoDe(e).texto);
+      return false;
     } finally {
       setMoviendo(null);
     }
@@ -366,19 +442,9 @@ export function Agenda() {
    * blanco se cuenta aparte como «sin motivo».
    */
 
-  if (citas === null) {
-    return (
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-20 w-full" />
-        <Skeleton className="h-20 w-full" />
-      </div>
-    );
-  }
-
   // Agrupadas por día: una lista plana de catorce días no se lee.
   const porDia = new Map<string, CitaDto[]>();
-  for (const c of [...citas].sort((a, b) => a.startsAt.localeCompare(b.startsAt))) {
+  for (const c of [...(citas ?? [])].sort((a, b) => a.startsAt.localeCompare(b.startsAt))) {
     const clave = claveDia(c.startsAt);
     porDia.set(clave, [...(porDia.get(clave) ?? []), c]);
   }
@@ -390,6 +456,7 @@ export function Agenda() {
    * la cita, en local: mover es corregir, no escribir de cero (#836).
    */
   function prepararMover(cita: CitaDto) {
+    setError(null);
     const d = new Date(cita.startsAt);
     const dos = (n: number) => String(n).padStart(2, '0');
     setNuevaHora(
@@ -399,44 +466,51 @@ export function Agenda() {
   }
 
   return (
-    <section className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-4">
-        <EncabezadoDePagina
-          titulo="Agenda"
-          apoyo={vista === 'calendario' ? 'El mes de un vistazo.' : 'Las próximas dos semanas.'}
-          className="mb-0"
-        />
-        <Tabs value={vista} onValueChange={(v) => setVista(v as typeof vista)} className="ml-auto">
-          <TabsList>
-            <TabsTrigger value="lista">Lista</TabsTrigger>
-            <TabsTrigger value="calendario">Calendario</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
-
-      <GoogleCalendarConnection />
-
-      {error && (
+    <section className={estilos.agenda}>
+      <EncabezadoDePagina titulo="Agenda" className={estilos.encabezado} accion={puedeAgendar && (
+        <DarUnaHora onAgendada={() => {
+          void cargar();
+          if (vista === 'calendario') void cargarMes();
+        }} />
+      )} />
+      <Tabs value={seccion} onValueChange={cambiarSeccion} activationMode="manual">
+        <TabsList aria-label="Secciones de Agenda" className={`${diseno.pestanas} ${estilos.pestanas}`}>
+          <TabsTrigger value="citas"><CalendarDays aria-hidden="true" /> Citas</TabsTrigger>
+          <TabsTrigger value="disponibilidad"><CalendarClock aria-hidden="true" /> Disponibilidad</TabsTrigger>
+          {puedeVerRecordatorios && <TabsTrigger value="recordatorios"><Bell aria-hidden="true" /> Recordatorios</TabsTrigger>}
+        </TabsList>
+        <TabsContent value="citas" className={estilos.contenido}>
+          <section aria-label={vista === 'lista' ? 'Próximas citas' : 'Calendario de citas'}>
+          <div className={estilos.periodo}>
+            <p><CalendarDays aria-hidden="true" /> {vista === 'lista' ? 'Próximos 14 días' : 'Vista mensual'}</p>
+            <Tabs value={vista} onValueChange={(v) => setVista(v as typeof vista)}>
+              <TabsList className={diseno.pestanas} aria-label="Vista de citas">
+                <TabsTrigger value="lista"><List aria-hidden="true" /> Lista</TabsTrigger>
+                <TabsTrigger value="calendario"><CalendarDays aria-hidden="true" /> Calendario</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
+      {error && !porMover && !porCancelar && (
         <AvisoResultado tono="error">
           {error}
         </AvisoResultado>
       )}
 
-      {vista === 'lista' && (porDia.size === 0 ? (
-        /* Por `Seccion` y sin centrar (#1122). Era el único bloque de la
-           pantalla con el texto al medio, entre dos que lo alinean a la
-           izquierda: una alineación que cambia en el del medio es de las cosas
-           que se leen como inacabado sin que nadie sepa nombrarlas. */
-        <Seccion
-          className="mt-0"
-          titulo="Todavía no hay horas agendadas"
-          apoyo={`Van a aparecer acá cuando alguien tome una hora — desde una conversación de la bandeja${puedeAgendar ? ' o cuando tú la agendes.' : '.'}`}
-        />
+      {vista === 'lista' && errorLista && <AvisoDeCarga error={errorLista} reintentar={() => void cargar()} />}
+      {vista === 'lista' && citas === null && !errorLista && <div role="status" aria-label="Cargando citas" className="grid gap-2">
+        <Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" />
+      </div>}
+      {vista === 'lista' && citas !== null && (porDia.size === 0 ? (
+        !errorLista && <div className={estilos.vacio}>
+          <CalendarX aria-hidden="true" />
+          <h2>Todavía no hay horas agendadas</h2>
+          <p>Las próximas citas aparecerán aquí.</p>
+        </div>
       ) : (
         [...porDia.entries()].map(([clave, delDia]) => (
           <div key={clave} className="flex w-full max-w-seccion flex-col gap-2">
-            <h2 className="text-sm font-medium capitalize text-muted">{dia(delDia[0].startsAt)}</h2>
-            <ul className="flex flex-col gap-2">
+            <h2 className={estilos.dia}>{dia(delDia[0].startsAt)}</h2>
+            <ul>
               {delDia.map((c) => (
                 <FilaCita
                   key={c.id}
@@ -445,6 +519,7 @@ export function Agenda() {
                   puedeAgendar={puedeAgendar}
                   onCambiar={(cita, a) => void cambiar(cita, a)}
                   onCancelar={(cita) => {
+                    setError(null);
                     setPorCancelar(cita);
                     setMotivo('');
                   }}
@@ -460,18 +535,18 @@ export function Agenda() {
           citas aparecen debajo con las mismas filas de la lista — las
           acciones son las mismas porque son el mismo componente. */}
       {vista === 'calendario' && (
-        <div className="flex w-full max-w-seccion flex-col gap-3">
+        <div className={estilos.mes}>
           {/* `min-w-0` en el título y `flex-wrap` en la fila: a 360 px el
               título («noviembre de 2026») empuja el botón «Hoy» fuera de la
               ventana — 2 botones + título + Hoy + gaps + el margen del shell
               no caben en una línea. El título cede (es texto) y Hoy baja
               solo si hace falta. */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={estilos.mesCabecera}>
             <Button
               variant="secundario"
               size="chico"
               aria-label="Mes anterior"
-              onClick={() => setMesAncla(new Date(mesAncla.getFullYear(), mesAncla.getMonth() - 1, 1))}
+              onClick={() => cambiarMes(new Date(mesAncla.getFullYear(), mesAncla.getMonth() - 1, 1))}
             >
               <ChevronLeft aria-hidden />
             </Button>
@@ -482,7 +557,7 @@ export function Agenda() {
               variant="secundario"
               size="chico"
               aria-label="Mes siguiente"
-              onClick={() => setMesAncla(new Date(mesAncla.getFullYear(), mesAncla.getMonth() + 1, 1))}
+              onClick={() => cambiarMes(new Date(mesAncla.getFullYear(), mesAncla.getMonth() + 1, 1))}
             >
               <ChevronRight aria-hidden />
             </Button>
@@ -492,25 +567,26 @@ export function Agenda() {
               className="ml-auto"
               onClick={() => {
                 const d = new Date();
-                setMesAncla(new Date(d.getFullYear(), d.getMonth(), 1));
+                cambiarMes(new Date(d.getFullYear(), d.getMonth(), 1));
               }}
             >
               Hoy
             </Button>
           </div>
+          {errorMes && <AvisoDeCarga error={errorMes} reintentar={() => void cargarMes()} />}
           {citasMes === null ? (
-            <Skeleton className="h-72 w-full" />
+            !errorMes && <div role="status" aria-label="Cargando calendario"><Skeleton className="h-72 w-full" /></div>
           ) : (
             <div className="flex flex-col gap-3">
-              <div className="pulso-panel rounded-tarjeta border border-line bg-raised p-2">
-                <div aria-hidden className="grid grid-cols-7 gap-px pb-1">
+              <div className={estilos.calendario}>
+                <div aria-hidden className={estilos.semana}>
                   {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((d) => (
                     <span key={d} className="rotulo text-center font-medium text-muted">
                       {d}
                     </span>
                   ))}
                 </div>
-                <div className="grid grid-cols-7 gap-px">
+                <div className={estilos.dias}>
                   {grillaDe(mesAncla).celdas.map((d) => {
                     const clave = claveDia(d.toISOString());
                     const enMes = d.getMonth() === mesAncla.getMonth();
@@ -520,17 +596,12 @@ export function Agenda() {
                     const nombre = delDia.length
                       ? `${fecha}, ${delDia.length === 1 ? '1 hora' : `${delDia.length} horas`}`
                       : `${fecha}, sin horas`;
-                    const estado = diaElegido === clave
-                      ? 'bg-rest'
-                      : delDia.length
-                        ? 'hover:bg-rest'
-                        : '';
                     const numero = esHoy
-                      ? 'font-semibold text-action-text'
+                      ? `font-semibold text-action-text ${estilos.diaHoy}`
                       : delDia.length
                         ? 'font-medium text-ink'
                         : 'text-muted';
-                    const celda = `flex min-h-16 flex-col items-center gap-0.5 rounded-campo p-1 text-center text-xs${enMes || delDia.length ? '' : ' opacity-40'}`;
+                    const celda = `${estilos.celda} flex flex-col items-center gap-0.5 text-center text-xs${enMes || delDia.length ? '' : ' text-muted'}`;
                     const contenido = (
                       <>
                         <span className={numero}>{d.getDate()}</span>
@@ -557,8 +628,9 @@ export function Agenda() {
                         type="button"
                         aria-label={nombre}
                         aria-current={esHoy ? 'date' : undefined}
+                        aria-pressed={diaElegido === clave}
                         onClick={() => setDiaElegido(clave)}
-                        className={`cursor-pointer ${celda} ${estado}`}
+                        className={celda}
                       >
                         {contenido}
                       </button>
@@ -593,6 +665,7 @@ export function Agenda() {
                                 puedeAgendar={puedeAgendar}
                                 onCambiar={(cita, a) => void cambiar(cita, a)}
                                 onCancelar={(cita) => {
+                                  setError(null);
                                   setPorCancelar(cita);
                                   setMotivo('');
                                 }}
@@ -612,12 +685,20 @@ export function Agenda() {
           )}
         </div>
       )}
-      {/* La configuración va DESPUÉS de las horas: quien abre la agenda
-          viene a ver qué tiene hoy, no a configurar. */}
-      {/* Dar una hora va con las citas, no con la configuración: es
-          trabajo del día, no un ajuste (#460). */}
+          </section>
+          <PorQueSeCancelan />
+        </TabsContent>
+        <TabsContent value="disponibilidad" className={estilos.contenido}>
+          {puedeVerHorarios && <HorariosDeAtencion />}
+          {puedeVerHorarios && <DiasCerrados />}
+          <GoogleCalendarConnection />
+        </TabsContent>
+        {puedeVerRecordatorios && <TabsContent value="recordatorios" className={estilos.contenido}>
+          <RecordatoriosDeCita />
+        </TabsContent>}
+      </Tabs>
       <Dialog open={porCancelar !== null} onOpenChange={(abierto) => !abierto && setPorCancelar(null)}>
-        <DialogContent>
+        <DialogContent className={estilos.dialogo}>
           <DialogHeader>
             <DialogTitle>Cancelar esta hora</DialogTitle>
             <DialogDescription>
@@ -632,16 +713,17 @@ export function Agenda() {
             value={motivo}
             onChange={(e) => setMotivo(e.target.value)}
           />
+          {error && <AvisoResultado tono="error">{error}</AvisoResultado>}
           <DialogFooter>
             <Button variant="secundario" onClick={() => setPorCancelar(null)}>
               Volver
             </Button>
             <Button
-              onClick={() => {
+              disabled={Boolean(moviendo)}
+              onClick={async () => {
                 const cita = porCancelar;
                 if (!cita) return;
-                setPorCancelar(null);
-                void cambiar(cita, 'cancelled', motivo.trim() || undefined);
+                if (await cambiar(cita, 'cancelled', motivo.trim() || undefined)) setPorCancelar(null);
               }}
             >
               Cancelar la hora
@@ -651,7 +733,7 @@ export function Agenda() {
       </Dialog>
 
       <Dialog open={porMover !== null} onOpenChange={(abierto) => !abierto && setPorMover(null)}>
-        <DialogContent>
+        <DialogContent className={estilos.dialogo}>
           <DialogHeader>
             <DialogTitle>Mover esta hora</DialogTitle>
             <DialogDescription>
@@ -665,17 +747,17 @@ export function Agenda() {
             value={nuevaHora}
             onChange={(e) => setNuevaHora(e.target.value)}
           />
+          {error && <AvisoResultado tono="error">{error}</AvisoResultado>}
           <DialogFooter>
             <Button variant="secundario" onClick={() => setPorMover(null)}>
               Volver
             </Button>
             <Button
-              disabled={!nuevaHora}
-              onClick={() => {
+              disabled={!nuevaHora || Boolean(moviendo)}
+              onClick={async () => {
                 const cita = porMover;
                 if (!cita || !nuevaHora) return;
-                setPorMover(null);
-                void mover(cita, new Date(nuevaHora));
+                if (await mover(cita, new Date(nuevaHora))) setPorMover(null);
               }}
             >
               Mover la hora
@@ -684,13 +766,6 @@ export function Agenda() {
         </DialogContent>
       </Dialog>
 
-      <PorQueSeCancelan />
-      {puedeAgendar && <DarUnaHora onAgendada={() => void cargar()} />}
-      {arranque?.permisos?.includes('calendar.manage_availability') && <HorariosDeAtencion />}
-      {/* Debajo del horario y no arriba: primero se dice cuándo se atiende, y
-          después las excepciones a eso (#1281). */}
-      {arranque?.permisos?.includes('calendar.manage_availability') && <DiasCerrados />}
-      {arranque?.permisos?.includes('tenant.settings') && <RecordatoriosDeCita />}
     </section>
   );
 }

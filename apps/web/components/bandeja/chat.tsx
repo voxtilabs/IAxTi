@@ -8,7 +8,7 @@ import { ImagenDelMensaje } from './imagen-del-mensaje';
 import { PilotoAutomatico } from './piloto-automatico';
 import { Sugerencia, type OnSugerencia } from './sugerencia';
 
-import { Bot, Paperclip, Smartphone } from 'lucide-react';
+import { Bot, Keyboard, Paperclip, Smartphone } from 'lucide-react';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -57,6 +57,8 @@ import {
   type Aviso,
 } from '../../lib/api';
 import { ESTADOS, PRIORIDADES, insigniaDePrioridad } from './estado';
+import { CanalBandeja } from './canal-bandeja';
+import styles from './bandeja.module.css';
 
 /** Cuántos valores pide una plantilla: el mayor índice, como en el servidor. */
 function cuantasVariables(p: PlantillaDto): number {
@@ -103,6 +105,8 @@ export interface ChatProps {
    * primera durante la segunda.
    */
   abriendo?: boolean;
+  errorDeApertura?: Aviso | null;
+  onReintentarApertura?: () => void;
   /**
    * La lista de la izquierda está VACÍA, no solo sin elegir (#1326).
    *
@@ -260,6 +264,7 @@ function enCastellano(herramienta: string): string {
 
 export function Chat({
   detalle, abriendo, listaVacia, mensajes, atajos, sugerencia, sinSugerencia, modo, marcaManual, miId, aviso,
+  errorDeApertura, onReintentarApertura,
   hayAnteriores, trayendoAnteriores, onVerAnteriores,
   onReintentar, reintentando,
   onVolver, onVerFicha, fichaVisible = false, onAlternarFicha, onResponder, onAsignar, onEstado, onPrioridad, onSugerencia, onModo, onCobrar, onCrearOportunidad,
@@ -390,6 +395,20 @@ export function Chat({
   // `ATAJOS_DE_LA_BANDEJA`: una copia acá se desincronizaría con el diálogo de
   // ayuda a la primera tecla nueva.
   if (!detalle) {
+    if (errorDeApertura) {
+      return (
+        <div className="m-auto w-full max-w-sm p-4">
+          <AvisoResultado tono="error">
+            {errorDeApertura.texto}
+            {errorDeApertura.rastro && <p className="dato text-rotulo text-muted">{errorDeApertura.rastro}</p>}
+          </AvisoResultado>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {onReintentarApertura && <Button variant="secundario" size="chico" onClick={onReintentarApertura}>Reintentar conversación</Button>}
+            <Button variant="fantasma" size="chico" className="lg:hidden" onClick={onVolver}>Ver la lista</Button>
+          </div>
+        </div>
+      );
+    }
     return abriendo ? (
       <PanelALaEspera rotulo="Abriendo">Estamos trayendo la conversación.</PanelALaEspera>
     ) : listaVacia ? (
@@ -480,12 +499,12 @@ export function Chat({
             </p>
           </div>
         )}
-      <header className="pulso-chat-header flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2 sm:gap-3 sm:px-4 sm:py-3">
+      <header className={cn('pulso-chat-header flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 sm:gap-3 sm:px-4', styles.chatCabecera)}>
         <Button variant="fantasma" size="icono" className="lg:hidden" aria-label="Volver a la lista" onClick={onVolver}>
           <IconoVolver className="h-4 w-4" />
         </Button>
         <div className="pulso-chat-contact min-w-0 flex-1">
-          <p className="truncate font-display font-semibold text-ink">
+          <p className={cn('truncate text-ink', styles.chatNombre)}>
             {nombreVisible({ name: detalle.contactName, phone: detalle.contactPhone, channel: detalle.channel })}
           </p>
           {/* Solo si dice algo que el título no diga ya (#1120). Un contacto
@@ -610,7 +629,7 @@ export function Chat({
 
       <div
         ref={historialRef}
-        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6"
+        className={cn('relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6', styles.chatHistorial)}
         // Se anota si estás abajo en CADA scroll, no al llegar el mensaje: para
         // cuando llega ya es tarde —el contenido creció y la cuenta da que no
         // estabas—. 120 px de margen porque «abajo» no es el píxel exacto.
@@ -642,21 +661,16 @@ export function Chat({
             </Button>
           </div>
         )}
-        <ol className="mx-auto flex max-w-2xl flex-col gap-3">
+        {mensajes?.length === 0 && <p className="px-4 py-6 text-center text-sm text-muted">Todavía no hay mensajes en esta conversación.</p>}
+        <ol className="mx-auto flex max-w-3xl flex-col gap-2">
           {cronologicos.map((m) => (
             <li
               key={m.id}
               className={cn('pulso-entrada flex', m.direction === 'out' ? 'justify-end' : 'justify-start')}
             >
               <div
-                className={cn(
-                  // Mesón: lo que entra es una tarjeta con filete; lo que sale,
-                  // un escalón de gris. El azul no pinta conversaciones.
-                  'max-w-[85%] rounded-[14px] px-3.5 py-2.5 sm:max-w-[72%]',
-                  m.direction === 'out'
-                    ? 'rounded-br-[4px] bg-rest'
-                    : 'rounded-bl-[4px] border border-line bg-raised',
-                )}
+                className={styles.chatBurbuja}
+                data-sentido={m.direction}
               >
                 {m.authorKind === 'agent' && (
                   <p className="rotulo mb-1 flex items-center gap-1">
@@ -866,12 +880,29 @@ export function Chat({
           plantillas (SPEC §11); llega con los canales reales en Fase 3. */}
       {!admiteAdjuntos && enVentana && <p className="mx-4 mb-2 text-sm text-muted">Esta conexión solo permite enviar texto por este canal.</p>}
       {enVentana ? (
-        <form onSubmit={enviar} className="flex items-end gap-2 border-t border-line p-4">
+        <form onSubmit={enviar} className={styles.compositor}>
+          <Textarea
+            aria-label="Mensaje"
+            placeholder={modo === 'autonomous' ? 'Si escribes, la IA se calla una hora' : 'Escribe tu respuesta'}
+            rows={1}
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            onPaste={arrastre.alPegar}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void enviar(e);
+              }
+            }}
+            className={styles.respuesta}
+          />
+          <div className={styles.barraCompositor}>
+          <span className={styles.canalCompositor}><CanalBandeja canal={detalle.channel} /></span>
           {atajos.length > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="secundario" size="icono" aria-label="Atajos de respuesta" className="h-control w-11">
-                  /
+                <Button variant="fantasma" size="icono" aria-label="Atajos de respuesta" className={styles.herramienta}>
+                  <Keyboard size={16} aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" side="top">
@@ -900,12 +931,12 @@ export function Chat({
               la URL prefirmada, el campo en el mensaje y el tipo del
               adaptador. Lo que faltaba era esto y que el adaptador lo
               tradujera. */}
-          {admiteAdjuntos && <label className="flex h-control w-11 shrink-0 cursor-pointer items-center justify-center rounded-boton border border-line-strong text-body hover:bg-rest">
+          {admiteAdjuntos && <label className={cn('flex shrink-0 cursor-pointer items-center justify-center rounded-boton text-body hover:bg-rest', styles.herramienta)}>
             <Paperclip aria-hidden className="size-4" />
             <span className="sr-only">Adjuntar un archivo</span>
             <input
               type="file"
-              className="hidden"
+              className="sr-only"
               // Los tipos salen de la tabla del canal (#560): que el selector
               // ni ofrezca un .exe es mejor que rechazarlo después. Es una
               // pista y no la cerradura — la cerradura está en la ruta que
@@ -914,27 +945,10 @@ export function Chat({
               onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
             />
           </label>}
-          <Textarea
-            aria-label="Mensaje"
-            // La regla de #1416, sin ocupar lugar: escribir la pausa una hora.
-            placeholder={modo === 'autonomous' ? 'Si escribes, la IA se calla una hora' : 'Escribe tu respuesta'}
-            rows={1}
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-            // Pegar una captura la adjunta (#561); pegar texto sigue pegando
-            // texto, que es lo que pasa el 99 % de las veces.
-            onPaste={arrastre.alPegar}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void enviar(e);
-              }
-            }}
-            className="max-h-40"
-          />
-          <Button type="submit" size="icono" aria-label="Enviar" disabled={(!texto.trim() && !archivo) || enviando} className="h-control w-11">
+          <Button type="submit" size="icono" aria-label="Enviar" disabled={(!texto.trim() && !archivo) || enviando} className={cn('h-control w-11', styles.enviar)}>
             <IconoEnviar className="h-4 w-4" />
           </Button>
+          </div>
         </form>
       ) : esMetaSocial ? (
         <p className="border-t border-line p-4 text-sm text-muted">

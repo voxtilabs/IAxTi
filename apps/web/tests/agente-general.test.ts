@@ -37,13 +37,15 @@ const SHELL = readFileSync(join(__dirname, '..', 'components', 'app-shell.tsx'),
 
 describe('está presente en toda la app', () => {
   it('vive en la barra del shell, no en una pantalla', () => {
-    expect(SHELL).toContain('<AgenteGeneral />');
+    expect(SHELL).toContain('<AgenteGeneral soloDisparador />');
+    expect(SHELL.match(/<AgenteGeneral soloDialogo\s*\/>/g)).toHaveLength(1);
+    expect(SHELL).toContain('<ProveedorAgente>');
   });
 
   it('va antes de buscar: pedir es lo que se hace más seguido', () => {
     // Desde Mesón (#1346) se dibujan en dos lugares —la barra lateral en
     // escritorio, la cabecera en el celular— y en los dos va primero pedir.
-    const pedir = [...SHELL.matchAll(/<AgenteGeneral\b/g)].map((m) => m.index!);
+    const pedir = [...SHELL.matchAll(/<AgenteGeneral\b[^>]*\bsoloDisparador\b/g)].map((m) => m.index!);
     const buscar = [...SHELL.matchAll(/<PaletaComandos\b/g)].map((m) => m.index!);
     expect(pedir.length).toBe(buscar.length);
     pedir.forEach((i, n) => expect(i).toBeLessThan(buscar[n]));

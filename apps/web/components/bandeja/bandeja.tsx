@@ -3,21 +3,17 @@
 import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, CircleHelp, ListFilter, Search, Send, UserRound } from 'lucide-react';
 import {
   Button, Dialog, DialogContent, DialogTitle, DialogDescription, toast,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
-  Avatar,
   EstadoVacio,
   Badge,
   IconoReloj,
   Input,
   Skeleton,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   cn,
   useSession,
-  CanalChip,
   nombreCanal,
   nombreVisible,
 } from '@iaxti/ui/react';
@@ -48,6 +44,8 @@ import { Chat, type LimitesDeAdjunto } from './chat';
 import { Ficha } from './ficha';
 import { ESTADOS, fmtEspera, insigniaDePrioridad } from './estado';
 import { useFichaVisible } from './ficha-visible';
+import { CanalBandeja } from './canal-bandeja';
+import styles from './bandeja.module.css';
 
 /**
  * La hora del último mensaje, corta (Mesón, #1346): «14:06» si fue hoy y
@@ -71,6 +69,15 @@ function horaCorta(iso: string | null, ahora: Date = new Date()): string | null 
 
 type Vista = 'todas' | 'mi_cola' | 'sin_responder';
 type Pane = 'lista' | 'chat' | 'ficha';
+type Busqueda =
+  | { estado: 'cargando'; consulta: string }
+  | { estado: 'lista'; consulta: string; hits: BusquedaHit[] }
+  | { estado: 'error'; consulta: string; aviso: Aviso };
+const COLAS: ReadonlyArray<{ id: Vista; titulo: string }> = [
+  { id: 'todas', titulo: 'Todas' },
+  { id: 'mi_cola', titulo: 'Mi cola' },
+  { id: 'sin_responder', titulo: 'Sin responder' },
+];
 
 interface SinSugerenciaDto {
   codigo: string;
@@ -198,9 +205,17 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const [ayuda, setAyuda] = useState(false);
   const atajoEnCurso = useRef(false);
   const [vista, setVista] = useState<Vista>('todas');
-  const [items, setItems] = useState<ConversacionItem[] | null>(null);
+  const [lista, setLista] = useState<{ vista: Vista; items: ConversacionItem[] } | null>(null);
+  const [errorLista, setErrorLista] = useState<{ vista: Vista; aviso: Aviso } | null>(null);
+  const items = lista?.vista === vista ? lista.items : null;
+  const avisoLista = errorLista?.vista === vista ? errorLista.aviso : null;
+  const solicitudLista = useRef(0);
+  const vistaActual = useRef(vista);
+  vistaActual.current = vista;
   const [seleccion, setSeleccion] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<ConversacionDetalle | null>(null);
+  const [errorApertura, setErrorApertura] = useState<{ id: string; aviso: Aviso } | null>(null);
+  const solicitudDetalle = useRef(0);
   const [limites, setLimites] = useState<LimitesDeAdjunto | null>(null);
   const [mensajes, setMensajes] = useState<Mensaje[] | null>(null);
   // Cuántos trae cada página y si puede haber más. Si la página vino COMPLETA
@@ -244,9 +259,28 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const [etiquetasDelContacto, setEtiquetasDelContacto] = useState<EtiquetaDto[]>([]);
   const [inscripciones, setInscripciones] = useState<InscripcionDto[] | null>(null);
   const [busqueda, setBusqueda] = useState('');
-  const [hits, setHits] = useState<BusquedaHit[] | null>(null);
+  const [resultados, setResultados] = useState<Busqueda | null>(null);
+  const solicitudBusqueda = useRef(0);
   const seleccionRef = useRef<string | null>(null);
   seleccionRef.current = seleccion;
+  const detalleAbierto = detalle && detalle.id === seleccion ? detalle : null;
+  const avisoApertura = errorApertura?.id === seleccion ? errorApertura.aviso : null;
+  const panelLista = useRef<HTMLElement>(null);
+  const panelChat = useRef<HTMLElement>(null);
+  const panelFicha = useRef<HTMLElement>(null);
+  const paneAnterior = useRef(pane);
+  useEffect(() => {
+    const anterior = paneAnterior.current;
+    paneAnterior.current = pane;
+    if (anterior === pane || window.matchMedia('(min-width: 1024px)').matches) return;
+    const panel = pane === 'lista' ? panelLista : pane === 'chat' ? panelChat : panelFicha;
+    panel.current?.focus({ preventScroll: true });
+  }, [pane]);
+  useEffect(() => () => {
+    solicitudLista.current += 1;
+    solicitudDetalle.current += 1;
+    solicitudBusqueda.current += 1;
+  }, []);
 
   useEffect(() => {
     if (!abrirDesdeUrl) return;
@@ -287,15 +321,19 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   }, [items, seleccion]);
 
   const cargarLista = useCallback(async () => {
-    if (!session || !tenant) return;
+    if (!session || !tenant || vistaActual.current !== vista) return;
+    const solicitud = ++solicitudLista.current;
+    const sigueVigente = () => solicitudLista.current === solicitud && vistaActual.current === vista;
     const query = vista === 'todas' ? '' : `?view=${vista}`;
     try {
       const res = await apiFetch<{ items: ConversacionItem[] }>(
         config, session, tenant, `/conversations${query}`,
       );
-      setItems(res.items);
+      if (!sigueVigente()) return;
+      setLista({ vista, items: res.items });
+      setErrorLista(null);
     } catch (err) {
-      setAviso(avisoDe(err));
+      if (sigueVigente()) setErrorLista({ vista, aviso: avisoDe(err) });
     }
   }, [config, session, tenant, vista]);
 
@@ -324,19 +362,22 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         tenant,
         `/conversations/${seleccion}/messages?limit=${PAGINA_MENSAJES}&antesDe=${masViejo.seq}`,
       );
-      setMensajes((previos) => [...(previos ?? []), ...anteriores]);
-      setHayAnteriores(anteriores.length >= PAGINA_MENSAJES);
+      if (seleccionRef.current === seleccion) {
+        setMensajes((previos) => [...(previos ?? []), ...anteriores]);
+        setHayAnteriores(anteriores.length >= PAGINA_MENSAJES);
+      }
     } catch (err) {
-      setAviso(avisoDe(err));
+      if (seleccionRef.current === seleccion) setAviso(avisoDe(err));
     } finally {
-      setTrayendoAnteriores(false);
+      if (seleccionRef.current === seleccion) setTrayendoAnteriores(false);
     }
   }, [config, session, tenant, seleccion, mensajes, trayendoAnteriores]);
 
   const cargarConversacion = useCallback(
     async (id: string) => {
-      if (!session || !tenant) return;
-      const sigueAbierta = () => seleccionRef.current === id;
+      if (!session || !tenant || seleccionRef.current !== id) return;
+      const solicitud = ++solicitudDetalle.current;
+      const sigueAbierta = () => seleccionRef.current === id && solicitudDetalle.current === solicitud;
       try {
         /**
          * Dos llamadas en vez de seis (#761), SIN deshacer lo de #690.
@@ -361,6 +402,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         // Lo urgente: el hilo y poder responder.
         const loUrgente = pedir<ArranqueUrgente>(`/conversations/${id}/arranque`).then((a) => {
           if (!sigueAbierta()) return;
+          setErrorApertura(null);
           setDetalle(a.conversacion);
           const mensajes = a.mensajes.estado === 'ok' ? a.mensajes.dato : [];
           setMensajes(mensajes);
@@ -391,7 +433,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         // Solo se espera lo urgente: si ESO falla, la pantalla lo dice.
         await loUrgente;
       } catch (err) {
-        setAviso(avisoDe(err));
+        if (sigueAbierta()) setErrorApertura({ id, aviso: avisoDe(err) });
       }
     },
     [config, session, tenant],
@@ -432,9 +474,11 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
        * cada dato, y los reinicios se quedaron donde estaban.
        */
       setDetalle(null);
+      setErrorApertura(null);
       setMensajes(null);
       setLimites(null);
       setHayAnteriores(false);
+      setTrayendoAnteriores(false);
       setNotas([]);
       setSugerencia(null);
       setSinSugerencia(null);
@@ -579,15 +623,15 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
     };
   }
 
-  async function accion(path: string, body: unknown): Promise<boolean> {
-    if (!session || !tenant || !seleccion) return false;
+  async function accion(path: string, body: unknown, id = seleccion): Promise<boolean> {
+    if (!session || !tenant || !id) return false;
     setAviso(null);
     // Solo los mensajes: resolver o asignar no tiene nada que dibujar antes de
     // tiempo, y adelantarse ahí sería mentir sobre un estado que no cambió.
     const optimista = path === '/messages' ? mensajeOptimista(body, mensajes) : null;
     if (optimista) setMensajes((previos) => [optimista, ...(previos ?? [])]);
     try {
-      await apiFetch(config, session, tenant, `/conversations/${seleccion}${path}`, {
+      await apiFetch(config, session, tenant, `/conversations/${id}${path}`, {
         method: 'POST',
         body: JSON.stringify(body),
       });
@@ -607,12 +651,12 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
       // prueba de la bandeja, fallando en otro punto.
       if (path === '/state') {
         const [d] = await Promise.all([
-          apiFetch<ConversacionDetalle>(config, session, tenant, `/conversations/${seleccion}`),
+          apiFetch<ConversacionDetalle>(config, session, tenant, `/conversations/${id}`),
           cargarLista(),
         ]);
-        if (seleccionRef.current === seleccion) setDetalle(d);
+        if (seleccionRef.current === id) setDetalle(d);
       } else {
-        await Promise.all([cargarConversacion(seleccion), cargarLista()]);
+        await Promise.all([cargarConversacion(id), cargarLista()]);
       }
       toast.success(path === '/state' && (body as { state?: string }).state === 'resolved' ? 'Conversación resuelta' : 'Conversación actualizada');
       return true;
@@ -624,16 +668,22 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
     }
   }
 
+  function cambiarBusqueda(valor: string) {
+    solicitudBusqueda.current += 1;
+    setBusqueda(valor);
+    setResultados(null);
+  }
+
   async function buscar(q: string): Promise<void> {
-    if (!session || !tenant) return;
-    if (!q.trim()) {
-      setHits(null);
-      return;
-    }
+    const consulta = q.trim();
+    if (!session || !tenant || !consulta) return;
+    const solicitud = ++solicitudBusqueda.current;
+    setResultados({ estado: 'cargando', consulta });
     try {
-      setHits(await apiFetch<BusquedaHit[]>(config, session, tenant, `/search?q=${encodeURIComponent(q)}`));
+      const hits = await apiFetch<BusquedaHit[]>(config, session, tenant, `/search?q=${encodeURIComponent(consulta)}`);
+      if (solicitudBusqueda.current === solicitud) setResultados({ estado: 'lista', consulta, hits });
     } catch (err) {
-      setAviso(avisoDe(err));
+      if (solicitudBusqueda.current === solicitud) setResultados({ estado: 'error', consulta, aviso: avisoDe(err) });
     }
   }
 
@@ -663,7 +713,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
 
   return (
     <div
-      className="pulso-inbox relative flex h-full min-h-0 overflow-hidden"
+      className={cn('pulso-inbox relative flex h-full min-h-0 overflow-hidden', styles.bandeja)}
       onClick={() => setMenuContextual(null)}
     >
       {menuContextual && (
@@ -694,8 +744,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
                   const id = menuContextual.id;
                   setMenuContextual(null);
                   setArchivando(true);
-                  void accion('/archivar', {}).finally(() => setArchivando(false));
-                  void id;
+                  void accion('/archivar', {}, id).finally(() => setArchivando(false));
                 }}
               >
                 {archivando ? 'Archivando…' : 'Archivar (queda buscable)'}
@@ -706,8 +755,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
                   setMenuContextual(null);
                   setSeleccion(id);
                   setPane('chat');
-                  // Resolver por el mismo camino del menú de Acciones del chat.
-                  setTimeout(() => { void accion('/state', { state: 'resolved' }); }, 150);
+                  void accion('/state', { state: 'resolved' }, id);
                 }}
               >
                 Resolver
@@ -731,68 +779,90 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
       )}
       {/* Panel 1 · Lista (--bg-raised) */}
       <section
+        ref={panelLista}
+        tabIndex={-1}
         aria-label="Conversaciones"
         data-densidad="densa"
         className={cn(
           'pulso-inbox-list relative w-full shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-raised lg:flex lg:w-80',
+          styles.lista,
           pane === 'lista' ? 'flex' : 'hidden',
         )}
       >
-        <div className="sticky top-0 z-10 shrink-0 border-b border-line bg-raised p-4">
-          <EncabezadoDePagina titulo="Bandeja" className="mb-0" accion={
-            <>
-              {puedeDifundir && (
-                <Button variant="fantasma" size="chico" onClick={() => setVarios(true)}>Escribirle a varios</Button>
-              )}
-              <Button ref={ayudaTrigger} variant="fantasma" size="chico" onClick={() => setAyuda(true)} aria-label="Ayuda de atajos (?)">?</Button>
-            </>
-          } />
-          <Tabs value={vista} onValueChange={(v) => setVista(v as Vista)} className="mt-3">
-            {/* Sin `flex-1` (#1111): repartir tercios iguales daba 96 px por
-                pestaña y «Sin responder» se partía en dos líneas, que es de
-                las cosas que se leen como producto a medio hacer. Los tres
-                rótulos juntos sí entran en los 288 px de la columna; lo que no
-                entraba era el tercio. */}
-            <TabsList className="w-full justify-between">
-              <TabsTrigger value="todas">Todas</TabsTrigger>
-              <TabsTrigger value="mi_cola">Mi cola</TabsTrigger>
-              <TabsTrigger value="sin_responder">Sin responder</TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <Input
-            type="search"
-            aria-label="Buscar en mensajes y notas"
-            placeholder="Buscar en mensajes y notas"
-            className="mt-3 h-9 text-sm"
-            value={busqueda}
-            onChange={(e) => {
-              setBusqueda(e.target.value);
-              if (!e.target.value.trim()) setHits(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void buscar(busqueda);
-            }}
-          />
+        <div className={styles.cabeceraLista}>
+          <div className={styles.encabezadoLista}>
+            <EncabezadoDePagina titulo="Bandeja" className={styles.tituloLista} />
+            <form className={styles.busqueda} role="search" aria-label="Mensajes y notas" onSubmit={(e) => {
+              e.preventDefault();
+              void buscar(busqueda);
+            }}>
+              <Input
+                type="search"
+                aria-label="Buscar en mensajes y notas"
+                placeholder="Buscar en mensajes y notas"
+                value={busqueda}
+                onChange={(e) => cambiarBusqueda(e.target.value)}
+              />
+              <button type="submit" className={styles.enviarBusqueda} aria-label="Buscar">
+                <Search size={16} aria-hidden="true" />
+              </button>
+            </form>
+          </div>
+          <div className={styles.controlesLista}>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="fantasma" size="chico" className={styles.controlLista} data-activo={vista !== 'todas'}>
+                  <ListFilter size={15} aria-hidden="true" />
+                  {vista === 'todas' ? 'Filtros' : COLAS.find((cola) => cola.id === vista)?.titulo}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className={styles.menuLista}>
+                {COLAS.map(({ id, titulo }) => (
+                  <DropdownMenuItem key={id} role="menuitemradio" aria-checked={vista === id} onSelect={() => setVista(id)}>
+                    {titulo}
+                    {vista === id && <Check className="ml-auto" size={15} aria-hidden="true" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {puedeDifundir && (
+              <Button variant="fantasma" size="chico" className={styles.controlLista} onClick={() => setVarios(true)}>
+                <Send size={14} aria-hidden="true" /> Escribirle a varios
+              </Button>
+            )}
+            <Button ref={ayudaTrigger} variant="fantasma" size="icono" className={styles.ayudaLista}
+              onClick={() => setAyuda(true)} aria-label="Ayuda de atajos (?)" title="Atajos de la bandeja">
+              <CircleHelp size={17} aria-hidden="true" />
+            </Button>
+          </div>
           {/* Degradado, no roto, y la diferencia es justo la que el producto
               tiene que saber decir (#1116). Nada de rojo: la bandeja SIGUE
               trayendo mensajes, solo que más lento. Lo que no puede pasar es
               que se vea igual que una bandeja sin novedades. */}
           {decirSinVivo && (
-            <p role="status" className="mt-3 rounded-campo bg-warn-soft px-3 py-2 text-dato text-warn-text">
-              Sin conexión en vivo. Seguimos revisando cada 20 segundos.
+            <p role="status" className="rounded-campo bg-warn-soft px-3 py-2 text-dato text-warn-text">
+              Sin conexión en vivo. Buscamos mensajes cada 4 segundos mientras miras la bandeja.
             </p>
           )}
         </div>
-        {hits !== null && (
+        {resultados && (
           <div className="border-b border-line">
             <p className="rotulo px-4 pt-3">Resultados</p>
-            {hits.length === 0 && (
-              <EstadoVacio compacto className="m-3" titulo={`Nada con “${busqueda}”`}
-                descripcion="Prueba con otras palabras del mensaje o de la nota."
-                accion={{ etiqueta: 'Limpiar búsqueda', onClick: () => { setBusqueda(''); setHits(null); } }} />
+            {resultados.estado === 'cargando' && <p role="status" className="px-4 py-2 text-sm text-muted">Buscando…</p>}
+            {resultados.estado === 'error' && (
+              <AvisoResultado tono="error">
+                {resultados.aviso.texto}
+                {resultados.aviso.rastro && <p className="dato text-rotulo text-muted">{resultados.aviso.rastro}</p>}
+                <Button variant="fantasma" size="chico" onClick={() => void buscar(resultados.consulta)}>Reintentar búsqueda</Button>
+              </AvisoResultado>
             )}
-            <ul>
-              {hits.map((h, i) => (
+            {resultados.estado === 'lista' && resultados.hits.length === 0 && (
+              <EstadoVacio compacto className="m-3" titulo={`Nada con “${resultados.consulta}”`}
+                descripcion="Prueba con otras palabras del mensaje o de la nota."
+                accion={{ etiqueta: 'Limpiar búsqueda', onClick: () => cambiarBusqueda('') }} />
+            )}
+            {resultados.estado === 'lista' && resultados.hits.length > 0 && <ul>
+              {resultados.hits.map((h, i) => (
                 <li key={`${h.kind}-${i}`}>
                   <button
                     type="button"
@@ -800,8 +870,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
                     onClick={() => {
                       setSeleccion(h.conversationId);
                       setPane('chat');
-                      setHits(null);
-                      setBusqueda('');
+                      cambiarBusqueda('');
                     }}
                   >
                     <span className="flex items-center gap-2 text-sm font-medium text-ink">
@@ -815,17 +884,28 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
                   </button>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </div>
         )}
-        {aviso && !detalle && (
+        {aviso && (!detalleAbierto || pane === 'lista') && (
           <AvisoResultado>
             {aviso.texto}
             {aviso.rastro && <span className="dato mt-1 block text-rotulo text-muted">{aviso.rastro}</span>}
           </AvisoResultado>
         )}
+        {avisoLista && (
+          <AvisoResultado tono="error">
+            {avisoLista.texto}
+            {avisoLista.rastro && <p className="dato text-rotulo text-muted">{avisoLista.rastro}</p>}
+            <Button variant="fantasma" size="chico" onClick={() => {
+              setErrorLista(null);
+              void cargarLista();
+            }}>Reintentar lista</Button>
+          </AvisoResultado>
+        )}
         {items === null ? (
-          <div className="flex flex-col gap-3 p-4">
+          !avisoLista && <div className="flex flex-col gap-3 p-4" role="status">
+            <span className="sr-only">Cargando conversaciones</span>
             <Skeleton className="h-16" /><Skeleton className="h-16" /><Skeleton className="h-16" />
           </div>
         ) : items.length === 0 ? (
@@ -834,118 +914,89 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
             descripcion={vista === 'todas' ? 'Cuando conectes WhatsApp, los mensajes de tus clientes llegan aquí con su historia.' : 'Las conversaciones que necesiten tu atención aparecerán aquí. Puedes revisar las demás colas.'}
             accion={vista === 'todas' ? { etiqueta: 'Conectar WhatsApp', href: '/ajustes/canales' } : { etiqueta: 'Ver todas las conversaciones', onClick: () => setVista('todas') }} />
         ) : (
-          <ul className="flex flex-col gap-0.5 p-2">
-            {items.map((c) => (
+          <ul className={styles.listaHilos}>
+            {items.map((c) => {
+              const hora = horaCorta(c.lastMessageAt);
+              const prioridad = insigniaDePrioridad(c.priority);
+              const ventana = etiquetaDeLaVentana(c);
+              const nombre = nombreVisible({ name: c.contactName, phone: c.contactPhone, channel: c.channel, identity: c.contactIdentity });
+              const iniciales = c.contactName?.trim().split(/\s+/).slice(0, 2).map((palabra) => palabra[0]?.toUpperCase()).join('');
+              return (
               <li
                 key={c.id}
                 onContextMenu={(e) => {
                   // Click derecho: las acciones de la conversación donde está
                   // el cursor. El click izquierdo en cualquier lugar cierra.
                   e.preventDefault();
-                  setMenuContextual({ id: c.id, x: e.clientX, y: e.clientY, resuelta: c.state === 'resolved' });
+                  const { left, bottom } = e.currentTarget.getBoundingClientRect();
+                  setMenuContextual({ id: c.id, x: e.clientX || left, y: e.clientY || bottom, resuelta: c.state === 'resolved' });
                 }}
               >
                 <button
                   type="button"
                   aria-current={seleccion === c.id ? 'true' : undefined}
                   onClick={() => { setMenuContextual(null); setSeleccion(c.id); setPane('chat'); }}
-                  className={cn(
-                    // Mesón: filas sueltas con radio, no una tabla con filetes.
-                    // La activa es la tarjeta con su filete; el azul no la pinta.
-                    'pulso-conversation flex w-full items-center gap-fila-gap rounded-[10px] px-3 py-fila-y text-dato text-left transition-colors hover:bg-rest',
-                    seleccion === c.id && 'hover:bg-raised',
-                  )}
+                  className={cn('pulso-conversation transition-colors', styles.hilo)}
+                  data-estado={c.state}
                 >
-                  {/* Dos líneas con el avatar al LADO, no encima: arriba quién
-                      y en qué está; abajo, lo último que dijo.
-
-                      Compartiendo una sola línea con el chip de canal y las
-                      insignias, al preview le quedaban unos dieciocho
-                      caracteres —«Hola, ¿me pueden ayu…»— y eso no alcanza
-                      para saber de qué va sin abrir.
-
-                      Con el avatar arriba, en cambio, la fila se iba a 79 px y
-                      `densidad.spec.ts` lo rechaza: el presupuesto es 60 px y
-                      ocho conversaciones a la vista. Una bandeja que muestra
-                      cinco en vez de diez es peor aunque cada fila se lea
-                      mejor. Al lado, el avatar cabe dentro del alto de las dos
-                      líneas y no suma nada. */}
-                  <Avatar size="chico" nombre={c.contactName} />
+                  <span className={styles.avatarHilo} aria-hidden="true">{iniciales || <UserRound size={15} />}</span>
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate leading-tight text-dato font-medium text-ink">
-                      {nombreVisible({
-                        name: c.contactName,
-                        phone: c.contactPhone,
-                        channel: c.channel,
-                        identity: c.contactIdentity,
-                      })}
+                      <span className="min-w-0 flex-1 truncate text-dato font-medium leading-tight text-ink" title={nombre}>{nombre}</span>
+                      <CanalBandeja canal={c.channel} soloIcono />
+                      {hora && <time dateTime={c.lastMessageAt ?? undefined} className="shrink-0 font-mono text-rotulo text-muted">{hora}</time>}
                     </span>
-                    {horaCorta(c.lastMessageAt) && (
-                      <span className="shrink-0 font-mono text-rotulo text-muted">{horaCorta(c.lastMessageAt)}</span>
-                    )}
-                    </span>
-                  {/* De dónde viene y qué dijo. El canal importa antes de
-                      abrir —con tres, cambia cómo se responde— y la frase se
-                      lleva el resto del ancho. Sin texto —una imagen, un
-                      audio— cae al identificador, que es lo que había. */}
                     <span className="flex w-full items-center gap-1.5 leading-tight text-rotulo text-muted">
-                      <CanalChip canal={c.channel} soloIcono />
                       <span className="min-w-0 flex-1 truncate">
                         {c.lastMessagePreview
                           ?? c.contactPhone ?? c.contactIdentity ?? nombreCanal(c.channel)}
                       </span>
-                    <span className="flex shrink-0 items-center gap-1.5 [&_*]:leading-none">
-                    <Badge role={ESTADOS[c.state].role}>{ESTADOS[c.state].label}</Badge>
-                    {/* La prioridad en la lista (#550): es ahí donde sirve,
-                        porque es la lista la que ahora viene ordenada por
-                        ella. Solo si no es normal. */}
-                    {insigniaDePrioridad(c.priority) && (
-                      <Badge role={insigniaDePrioridad(c.priority)!.role}>
-                        {insigniaDePrioridad(c.priority)!.label}
-                      </Badge>
-                    )}
+                      <Badge className={styles.estadoHilo} role={ESTADOS[c.state].role}>{ESTADOS[c.state].label}</Badge>
+                      {prioridad && <Badge role={prioridad.role}>{prioridad.label}</Badge>}
                       {c.unansweredSeconds !== null && (
-                        <span className="flex items-center gap-1 font-mono text-rotulo text-warn-text">
-                          <IconoReloj className="h-3 w-3" />
+                        <span className="flex shrink-0 items-center gap-1 font-mono text-rotulo text-warn-text">
+                          <IconoReloj className="h-3 w-3" aria-hidden />
                           {fmtEspera(c.unansweredSeconds)}
                         </span>
                       )}
                     </span>
-                      {/* La firma: el reloj de la ventana, solo cuando dice algo
-                          (< 2 h). Cerrada va en gris en la lista: es el estado
-                          normal de una conversación vieja, y el rojo queda para
-                          el chat, donde sí impide escribir (ADR-0034). */}
-                      {(() => {
-                        const v = etiquetaDeLaVentana(c);
-                        if (!v) return null;
-                        return (
-                          <span title={v.titulo} className={cn('flex shrink-0 items-center gap-1 font-mono', v.rol === 'warn' ? 'text-warn-text' : 'text-muted')}>
-                            {v.rol === 'warn' && <IconoReloj className="h-3 w-3" aria-hidden />}
-                            {v.rol === 'warn' ? v.texto : 'ventana cerrada'}
-                          </span>
-                        );
-                      })()}
-                    </span>
+                    {ventana && (
+                      <span title={ventana.titulo} className={cn('flex items-center gap-1 font-mono text-rotulo', ventana.rol === 'warn' ? 'text-warn-text' : 'text-muted')}>
+                        {ventana.rol === 'warn' && <IconoReloj className="h-3 w-3" aria-hidden />}
+                        {ventana.rol === 'warn' ? ventana.texto : 'ventana cerrada'}
+                      </span>
+                    )}
                   </span>
                 </button>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </section>
 
       {/* Panel 2 · Chat (--bg) */}
       <section
+        ref={panelChat}
+        tabIndex={-1}
         aria-label="Conversación"
         className={cn(
           'pulso-chat min-h-0 min-w-0 flex-1 flex-col bg-bg lg:flex',
+          styles.chat,
           pane === 'chat' ? 'flex' : 'hidden',
         )}
       >
         <Chat
-          detalle={detalle}
+          key={seleccion ?? 'sin-conversacion'}
+          detalle={detalleAbierto}
           abriendo={!!seleccion}
+          errorDeApertura={detalleAbierto ? null : avisoApertura}
+          onReintentarApertura={() => {
+            if (!seleccion) return;
+            panelChat.current?.focus({ preventScroll: true });
+            setErrorApertura(null);
+            void cargarConversacion(seleccion);
+          }}
           listaVacia={items !== null && items.length === 0 && !busqueda}
           mensajes={mensajes}
           hayAnteriores={hayAnteriores}
@@ -1037,7 +1088,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           modo={analisis?.mode ?? null}
           marcaManual={analisis?.marcaManual}
           miId={miId}
-          aviso={aviso}
+          aviso={aviso ?? (detalleAbierto ? avisoApertura : null)}
           onSugerencia={async (accion, extra) => {
             if (!session || !tenant || !seleccion || !sugerencia) return;
             setAviso(null);
@@ -1167,9 +1218,12 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           el chat de una conversación. */}
       {seleccion && (
       <section
+        ref={panelFicha}
+        tabIndex={-1}
         aria-label="Ficha del contacto"
         className={cn(
           'pulso-inbox-detail relative w-full shrink-0 flex-col overflow-y-auto overscroll-contain border-l border-line bg-raised lg:w-72',
+          styles.ficha,
           pane === 'ficha' ? 'flex' : 'hidden',
           // Oculta por defecto en escritorio (#1443): el chat es lo que se
           // mira todo el día y la ficha se abre cuando hace falta.
@@ -1177,7 +1231,8 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         )}
       >
         <Ficha
-          detalle={detalle}
+          key={seleccion}
+          detalle={detalleAbierto}
           notas={notas}
           analisis={analisis}
           modo={analisis?.mode ?? null}
@@ -1202,15 +1257,18 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           inscripciones={inscripciones}
           onVolver={() => setPane('chat')}
           onAgregarNota={async (texto) => {
-            if (!session || !tenant || !seleccion) return;
+            if (!session || !tenant || !seleccion) {
+              return { texto: 'Vuelve a ingresar para guardar la nota.', rastro: null };
+            }
             try {
               await apiFetch(config, session, tenant, `/conversations/${seleccion}/notes`, {
                 method: 'POST',
                 body: JSON.stringify({ body: texto }),
               });
               await cargarConversacion(seleccion);
+              return null;
             } catch (err) {
-              setAviso(avisoDe(err));
+              return avisoDe(err);
             }
           }}
         />

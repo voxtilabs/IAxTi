@@ -1,11 +1,15 @@
 'use client';
 
-import { AvisoResultado, EncabezadoDePagina , ElegirArchivo } from '@iaxti/ui/react';
+import { AvisoResultado, EncabezadoDePagina, ElegirArchivo } from '@iaxti/ui/react';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, useSession } from '@iaxti/ui/react';
-import { selectedTenant } from '../tenant-switcher';
+import { useSelectedTenant } from '../tenant-switcher';
 import { apiFetch, mensajeDeError } from '../../lib/api';
+import diseno from '../encabezado-de-trabajo.module.css';
+import estilos from './ficha-y-cartera.module.css';
 
 // Importación CSV (#34, SPEC §10): mapeo de columnas, validación fila por
 // fila con el formato único de errores, y NADA se escribe hasta confirmar.
@@ -43,13 +47,26 @@ const CAMPOS = [
 ];
 
 export function Importar() {
+  const tenant = useSelectedTenant();
+  return <ImportarDelNegocio key={tenant ?? ''} tenant={tenant} />;
+}
+
+function ImportarDelNegocio({ tenant }: { tenant: string | null }) {
   const { session, config } = useSession();
   const [csv, setCsv] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [resultado, setResultado] = useState<{ created: number; skipped: number } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [trabajando, setTrabajando] = useState(false);
-  const tenant = typeof window !== 'undefined' ? selectedTenant() : null;
+  const [leyendo, setLeyendo] = useState(false);
+  const lectura = useRef(0);
+
+  function cambiarCsv(texto: string) {
+    setCsv(texto);
+    setPreview(null);
+    setResultado(null);
+    setAviso(null);
+  }
 
   async function api<T>(path: string, body: unknown): Promise<T> {
     if (!session || !tenant) throw new Error('Elige un negocio en el selector.');
@@ -57,6 +74,7 @@ export function Importar() {
   }
 
   async function verPrevia(mapping?: Record<number, string>) {
+    if (trabajando || leyendo) return;
     setAviso(null);
     setResultado(null);
     setTrabajando(true);
@@ -70,7 +88,7 @@ export function Importar() {
   }
 
   async function confirmar() {
-    if (!preview) return;
+    if (!preview || trabajando || leyendo) return;
     setTrabajando(true);
     setAviso(null);
     try {
@@ -85,10 +103,11 @@ export function Importar() {
   }
 
   return (
-    <div className="max-w-3xl">
+    <div className={estilos.importacion}>
+      <Link href="/contactos" className={estilos.retorno}><ArrowLeft size={15} aria-hidden="true" /> Volver a contactos</Link>
       <EncabezadoDePagina
-        rotulo="Contactos"
         titulo="Importar desde una planilla"
+        className={diseno.cabecera}
       />
       <p className="mt-2 max-w-prose text-body">
         Antes de guardar nada te mostramos fila por fila qué entra y qué necesita arreglo. Los
@@ -96,7 +115,7 @@ export function Importar() {
         escriban primero o registres su opt-in.
       </p>
 
-      <div className="mt-6 flex flex-col gap-3">
+      <section className={estilos.origenCsv} aria-label="Origen de los contactos" aria-busy={leyendo || trabajando}>
         {/* Por la primitiva (#1144). Tenía las clases `file:` —el botón con
             la piel de Pulso y el texto de al lado todavía del navegador, en
             inglés—, que es media solución y la peor de las tres que había. */}
@@ -104,29 +123,45 @@ export function Importar() {
           acepta=".csv,text/csv"
           etiqueta="Elegir archivo CSV"
           aria-label="Archivo CSV"
-          onElegir={(archivos) => {
+          deshabilitado={trabajando || !tenant}
+          className={estilos.archivo}
+          onElegir={async (archivos) => {
             const archivo = archivos?.[0];
             if (!archivo) return;
-            void archivo.text().then(setCsv);
+            const numero = ++lectura.current;
+            setLeyendo(true);
+            try {
+              const texto = await archivo.text();
+              if (numero === lectura.current) cambiarCsv(texto);
+            } catch (err) {
+              if (numero === lectura.current) setAviso(mensajeDeError(err));
+            } finally {
+              if (numero === lectura.current) setLeyendo(false);
+            }
           }}
         />
         <Textarea
           aria-label="Contenido CSV"
           placeholder={'nombre;telefono;rut\nMaría Paz;+56 9 1234 5678;11.111.111-1'}
           rows={6}
-          className="dato text-sm"
+          className={`dato text-sm ${estilos.contenidoCsv}`}
           value={csv}
-          onChange={(e) => setCsv(e.target.value)}
+          disabled={trabajando || !tenant}
+          onChange={(e) => {
+            lectura.current += 1;
+            setLeyendo(false);
+            cambiarCsv(e.target.value);
+          }}
         />
         <div>
-          <Button onClick={() => void verPrevia()} disabled={!csv.trim() || trabajando}>
-            {trabajando ? 'Revisando…' : 'Ver la vista previa'}
+          <Button onClick={() => void verPrevia()} disabled={!tenant || !csv.trim() || trabajando || leyendo}>
+            {leyendo ? 'Leyendo archivo…' : trabajando ? 'Revisando…' : 'Ver la vista previa'}
           </Button>
         </div>
-      </div>
+      </section>
 
       {aviso && (
-        <AvisoResultado>
+        <AvisoResultado tono="error">
           {aviso}
         </AvisoResultado>
       )}
@@ -143,16 +178,17 @@ export function Importar() {
           <p className="mt-1 text-sm text-muted">
             Ajusta a qué campo va cada columna si adivinamos mal. Nada se guarda todavía.
           </p>
-          <div className="mt-3 overflow-x-auto rounded-tarjeta border border-line">
+          <div className={estilos.tablaPrevia} role="region" aria-label="Vista previa de la importación" tabIndex={0}>
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-rest">
                   <th className="rotulo px-3 py-2 text-left">Fila</th>
                   {preview.headers.map((h, i) => (
                     <th key={i} className="px-3 py-2 text-left">
-                      <span className="block truncate text-xs text-muted">{h}</span>
+                      <span className={estilos.columnaCsv}>{h}</span>
                       <Select
                         value={preview.mapping[i] ?? SIN_CAMPO}
+                        disabled={trabajando || leyendo}
                         onValueChange={(valor) => {
                           const mapping = { ...preview.mapping };
                           if (valor && valor !== SIN_CAMPO) mapping[i] = valor;
@@ -160,7 +196,7 @@ export function Importar() {
                           void verPrevia(mapping);
                         }}
                       >
-                        <SelectTrigger className="mt-1 h-8 bg-field text-xs" aria-label={`Campo para la columna ${h}`}>
+                        <SelectTrigger className={estilos.selectorCsv} aria-label={`Campo para la columna ${h}`}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -211,7 +247,7 @@ export function Importar() {
             </p>
           )}
           <div className="mt-4 flex items-center gap-4">
-            <Button onClick={() => void confirmar()} disabled={preview.validas === 0 || trabajando}>
+            <Button onClick={() => void confirmar()} disabled={preview.validas === 0 || trabajando || leyendo}>
               Importar {preview.validas} contactos
             </Button>
             <span className="text-sm text-muted">

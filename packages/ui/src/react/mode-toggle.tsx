@@ -7,7 +7,13 @@ import { getMode, toggleMode, type PulsoMode } from '../mode';
 /** Cambia día/noche y persiste la elección por usuario (Pulso §9/§11). */
 export function ModeToggle({ compacto = false }: { compacto?: boolean } = {}) {
   const [mode, setModeState] = useState<PulsoMode>('dia');
-  useEffect(() => setModeState(getMode()), []);
+  useEffect(() => {
+    const sincronizar = () => setModeState(getMode());
+    sincronizar();
+    const observador = new MutationObserver(sincronizar);
+    observador.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mode'] });
+    return () => observador.disconnect();
+  }, []);
   return (
     <button
       type="button"

@@ -1,0 +1,57 @@
+.agenda { min-width: 0; }
+.agenda .encabezado { margin: 0 0 10px; }
+.encabezado > div { align-items: center; gap: 8px 12px; }
+.agenda .encabezado h1 { font: 600 1.25rem/1.3 var(--font-body, sans-serif); }
+.pestanas[role='tablist'] { display: flex; width: 100%; }
+.contenido { min-width: 0; padding-block: 12px 0; }
+.contenido[hidden] { display: none; }
+.contenido > section + section { margin-block-start: 14px; }
+.agenda .contenido > section[aria-label='Por qué se cancelan las horas'] {
+  padding: 14px 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.periodo { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-block-end: 8px; }
+.periodo > p { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: .8125rem; }
+.periodo svg { width: 15px; height: 15px; }
+.fila { border-block-end: 1px solid var(--border); padding-block: 8px; }
+.fila:hover { background: var(--bg-rest); }
+.fila .cita { color: var(--text); font-weight: 500; }
+.fila .cita:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
+.fila .acciones { display: flex; flex-wrap: wrap; gap: 2px; }
+.dia { margin-block: 12px 4px; color: var(--text-muted); font-size: .8125rem; font-weight: 500; text-transform: capitalize; }
+.vacio { padding: 24px 0; text-align: center; }
+.vacio > svg { margin: 0 auto 8px; color: var(--text-muted); width: 26px; height: 26px; }
+.vacio > h2 { color: var(--text); font-size: .9375rem; font-weight: 600; }
+.vacio > p { margin-block-start: 4px; color: var(--text-muted); font-size: .8125rem; }
+.error { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block: 8px; }
+.mes { display: grid; gap: 10px; width: 100%; }
+.mesCabecera { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.calendario { overflow: hidden; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
+.semana, .dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.semana { border-block-end: 1px solid var(--border); background: var(--bg-rest); padding-block: 6px; }
+.celda {
+  min-width: 0;
+  min-height: 62px;
+  padding: 4px 2px;
+  border-block-end: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
+}
+.celda:nth-child(7n) { border-inline-end: 0; }
+.celda:nth-last-child(-n + 7) { border-block-end: 0; }
+button.celda:hover { background: var(--bg-rest); }
+.celda[aria-pressed='true'] { background: var(--action-soft); box-shadow: inset 0 0 0 1px var(--action-soft-br); }
+.celda:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.diaHoy { display: inline-grid; place-items: center; min-width: 1.4rem; min-height: 1.4rem; border-radius: 50%; background: var(--action-soft); }
+.dialogo { max-block-size: calc(100dvh - 24px); overflow-y: auto; }
+.nuevaHora:global(.pulso-button) { min-height: 36px; gap: 6px; padding-inline: 12px; font-size: .8125rem; }
+
+@media (max-width: 480px) {
+  .fila .acciones { flex-basis: 100%; }
+  .agenda .pestanas { flex-wrap: wrap; }
+  .agenda .pestanas [role='tab'] { min-height: 44px; }
+  .celda { min-height: 54px; }
+}

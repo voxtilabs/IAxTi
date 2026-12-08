@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarPlus } from 'lucide-react';
-import { AvisoResultado, Button, Input, useSession , nombreVisible, segundaLinea } from '@iaxti/ui/react';
+import { AvisoResultado, Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Input, useSession, nombreVisible, segundaLinea } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, mensajeDeError } from '../lib/api';
+import estilos from './agenda-vista.module.css';
 
 /**
  * Dar una hora desde la agenda (#460).
@@ -41,39 +42,54 @@ export function DarUnaHora({ onAgendada }: { onAgendada: () => void }) {
   const [abierto, setAbierto] = useState(false);
   const [dia, setDia] = useState(hoy());
   const [huecos, setHuecos] = useState<Hueco[] | null>(null);
+  const [errorHuecos, setErrorHuecos] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [contactos, setContactos] = useState<ContactoLigero[]>([]);
   const [elegido, setElegido] = useState<ContactoLigero | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [agendando, setAgendando] = useState<string | null>(null);
-
+  const solicitudHuecos = useRef<AbortController | null>(null);
+  const solicitudContactos = useRef<AbortController | null>(null);
 
   const cargarHuecos = useCallback(async () => {
-    if (!session || !tenant || !abierto) return;
+    if (!session || !tenant || !abierto || !dia) return;
+    solicitudHuecos.current?.abort();
+    const solicitud = new AbortController();
+    solicitudHuecos.current = solicitud;
     setHuecos(null);
+    setErrorHuecos(null);
     try {
-      setHuecos(await apiFetch<Hueco[]>(config, session, tenant, `/agenda/huecos?dia=${dia}`));
-      setAviso(null);
+      const libres = await apiFetch<Hueco[]>(config, session, tenant, `/agenda/huecos?dia=${dia}`, { signal: solicitud.signal });
+      if (!solicitud.signal.aborted) setHuecos(libres);
     } catch (err) {
-      setAviso(mensajeDeError(err));
-      setHuecos([]);
+      if (!solicitud.signal.aborted) setErrorHuecos(mensajeDeError(err));
     }
   }, [config, session, tenant, dia, abierto]);
-  useEffect(() => void cargarHuecos(), [cargarHuecos]);
+  useEffect(() => {
+    void cargarHuecos();
+    return () => solicitudHuecos.current?.abort();
+  }, [cargarHuecos]);
+  useEffect(() => () => solicitudContactos.current?.abort(), []);
 
   async function buscar() {
     if (!session || !tenant || !busqueda.trim()) return;
+    solicitudContactos.current?.abort();
+    const solicitud = new AbortController();
+    solicitudContactos.current = solicitud;
+    setAviso(null);
     try {
       const r = await apiFetch<{ items: ContactoLigero[] }>(
         config,
         session,
         tenant,
         `/contacts?q=${encodeURIComponent(busqueda.trim())}&limit=5`,
+        { signal: solicitud.signal },
       );
+      if (solicitud.signal.aborted) return;
       setContactos(r.items);
       setAviso(r.items.length === 0 ? 'No encontramos a nadie con eso.' : null);
     } catch (err) {
-      setAviso(mensajeDeError(err));
+      if (!solicitud.signal.aborted) setAviso(mensajeDeError(err));
     }
   }
 
@@ -89,7 +105,7 @@ export function DarUnaHora({ onAgendada }: { onAgendada: () => void }) {
       setElegido(null);
       setContactos([]);
       setBusqueda('');
-      await cargarHuecos();
+      setAbierto(false);
       onAgendada();
     } catch (err) {
       // La hora se puede haber tomado entre que se cargó y el clic: el
@@ -103,29 +119,34 @@ export function DarUnaHora({ onAgendada }: { onAgendada: () => void }) {
 
   if (!tenant) return null;
 
-  if (!abierto) {
-    return (
-      <span>
-        <Button onClick={() => setAbierto(true)}>
-          <CalendarPlus aria-hidden className="size-4" /> Dar una hora
-        </Button>
-      </span>
-    );
-  }
-
   return (
-    <section className="rounded-tarjeta border border-line bg-raised p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-ink">Dar una hora</h2>
-        <Button variant="fantasma" size="chico" onClick={() => setAbierto(false)}>Cerrar</Button>
-      </div>
+    <Dialog open={abierto} onOpenChange={(valor) => {
+      if (agendando) return;
+      if (!valor) {
+        solicitudContactos.current?.abort();
+        setAviso(null);
+      }
+      setAbierto(valor);
+    }}>
+      <DialogTrigger asChild><Button className={estilos.nuevaHora}>
+        <CalendarPlus aria-hidden="true" className="size-4" /> Dar una hora
+      </Button></DialogTrigger>
+      <DialogContent className={estilos.dialogo}>
+      <DialogHeader>
+        <DialogTitle>Dar una hora</DialogTitle>
+        <DialogDescription>Elige un contacto, una fecha y uno de los horarios disponibles.</DialogDescription>
+      </DialogHeader>
 
       {aviso && <AvisoResultado tono="error">{aviso}</AvisoResultado>}
 
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-sm font-medium text-ink">
           Día
-          <Input type="date" className="dato w-44" value={dia} onChange={(e) => setDia(e.target.value)} />
+          <Input type="date" className="dato w-44" value={dia} onChange={(e) => {
+            setHuecos(null);
+            setErrorHuecos(null);
+            setDia(e.target.value);
+          }} />
         </label>
         <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-ink">
           ¿Para quién?
@@ -173,13 +194,20 @@ export function DarUnaHora({ onAgendada }: { onAgendada: () => void }) {
       )}
 
       <div className="mt-4">
-        {huecos === null ? (
-          <p className="text-sm text-muted">Buscando horas libres…</p>
+        {!dia ? (
+          <p className="text-sm text-muted">Elige una fecha para ver horas libres.</p>
+        ) : errorHuecos ? (
+          <AvisoResultado tono="error">
+            {errorHuecos}
+            <Button variant="fantasma" size="chico" onClick={() => void cargarHuecos()}>Reintentar</Button>
+          </AvisoResultado>
+        ) : huecos === null ? (
+          <p className="text-sm text-muted" role="status">Buscando horas libres…</p>
         ) : huecos.length === 0 ? (
           // Sin horarios definidos no hay huecos, y es la causa más común:
           // decirlo acá evita buscar el problema en la agenda.
           <p className="text-sm text-muted">
-            Ese día no tiene horas libres. Revisa los horarios en que atiendes, más abajo.
+            Ese día no tiene horas libres. Revisa los horarios en que atiendes, en Disponibilidad.
           </p>
         ) : (
           <ul className="flex flex-wrap gap-2">
@@ -188,7 +216,7 @@ export function DarUnaHora({ onAgendada }: { onAgendada: () => void }) {
                 <Button
                   variant={elegido ? 'secundario' : 'fantasma'}
                   size="chico"
-                  disabled={!elegido || agendando === h.inicio}
+                  disabled={!elegido || Boolean(agendando)}
                   onClick={() => void agendar(h)}
                 >
                   {agendando === h.inicio ? '…' : h.hora}
@@ -201,6 +229,7 @@ export function DarUnaHora({ onAgendada }: { onAgendada: () => void }) {
           <p className="mt-2 text-xs text-muted">Elige primero a quién le das la hora.</p>
         )}
       </div>
-    </section>
+      </DialogContent>
+    </Dialog>
   );
 }

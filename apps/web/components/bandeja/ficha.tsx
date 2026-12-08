@@ -2,13 +2,13 @@
 
 import { Bot } from 'lucide-react';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  AvisoResultado,
   EstadoVacio,
   Avatar,
   Badge,
   Button,
-  CanalChip,
   IconoVolver,
   Textarea,
   nombreVisible,
@@ -17,6 +17,7 @@ import {
 import { PanelALaEspera } from './panel-a-la-espera';
 import type {
   AnalisisDto,
+  Aviso,
   ConversacionDetalle,
   EtiquetaDto,
   FichaContacto as FichaDeContacto,
@@ -31,10 +32,12 @@ import { RetencionAviso } from './retencion-aviso';
 import { QuienLoHizo } from '../quien-lo-hizo';
 import { Reasignaciones } from './reasignaciones';
 import { BoletaDelAsistente } from './boleta-del-asistente';
+import { CanalBandeja } from './canal-bandeja';
+import styles from './bandeja.module.css';
 
 function Fila({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
-    <div className="border-b border-line py-3">
+    <div className="border-b border-line py-2">
       <p className="rotulo">{rotulo}</p>
       <div className="mt-1 text-sm text-body">{children}</div>
     </div>
@@ -63,7 +66,7 @@ export function Ficha({
   modo: 'assist' | 'autonomous' | 'off' | null;
   onModo: (modo: 'assist' | 'autonomous') => Promise<void>;
   onVolver: () => void;
-  onAgregarNota: (texto: string) => Promise<void>;
+  onAgregarNota: (texto: string) => Promise<Aviso | null>;
   /**
    * Lo que ya trajo el arranque de la conversación (#761), para que los
    * componentes de abajo no lo pidan otra vez. Todo opcional: sin esto se
@@ -76,6 +79,8 @@ export function Ficha({
 }) {
   const [nota, setNota] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [avisoNota, setAvisoNota] = useState<Aviso | null>(null);
+  const campoNota = useRef<HTMLTextAreaElement>(null);
   if (!detalle) {
     return (
       // Este panel ya no se dibuja sin conversación elegida (#1111), así que
@@ -103,10 +108,13 @@ export function Ficha({
       : { role: 'neutral' as const, label: 'Escribió primero' };
 
   return (
-    <div className="p-6">
-      <Button variant="fantasma" size="chico" className="mb-4 lg:hidden" onClick={onVolver}>
-        <IconoVolver className="h-4 w-4" /> Volver al chat
-      </Button>
+    <div className={styles.contenidoFicha}>
+      <header className={styles.cabeceraFicha}>
+        <h2>Ficha del contacto</h2>
+        <Button variant="fantasma" size="chico" className="mt-1 lg:hidden" onClick={onVolver}>
+          <IconoVolver className="h-4 w-4" /> Volver al chat
+        </Button>
+      </header>
       <div className="flex items-center gap-3">
         <Avatar nombre={detalle.contactName} />
         <div className="min-w-0">
@@ -158,7 +166,7 @@ export function Ficha({
           </Fila>
         )}
         {detalle.contactEmail && <Fila rotulo="Correo">{detalle.contactEmail}</Fila>}
-        <Fila rotulo="Canal"><CanalChip canal={detalle.channel} /></Fila>
+        <Fila rotulo="Canal"><CanalBandeja canal={detalle.channel} /></Fila>
         {detalle.unansweredSeconds !== null && (
           <Fila rotulo="Esperando respuesta">
             <span className="dato text-warn-text">{fmtEspera(detalle.unansweredSeconds)}</span>
@@ -186,9 +194,7 @@ export function Ficha({
             accion={{
               etiqueta: 'Escribir la primera',
               onClick: () => {
-                const campo = document.querySelector<HTMLElement>('[aria-label="Nota interna"]');
-                campo?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                campo?.focus();
+                campoNota.current?.focus();
               },
             }}
           />
@@ -205,23 +211,32 @@ export function Ficha({
         </ul>
         <form
           className="mt-3 flex flex-col gap-2"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (!nota.trim() || guardando) return;
             setGuardando(true);
-            void onAgregarNota(nota.trim()).then(() => {
-              setNota('');
+            setAvisoNota(null);
+            try {
+              const error = await onAgregarNota(nota.trim());
+              setAvisoNota(error);
+              if (!error) setNota((actual) => actual === nota ? '' : actual);
+            } finally {
               setGuardando(false);
-            });
+            }
           }}
         >
           <Textarea
+            ref={campoNota}
             aria-label="Nota interna"
             placeholder="Nota para el equipo (con @menciones)"
             rows={2}
             value={nota}
             onChange={(e) => setNota(e.target.value)}
           />
+          {avisoNota && <AvisoResultado tono="error">
+            {avisoNota.texto}
+            {avisoNota.rastro && <p className="dato text-rotulo text-muted">{avisoNota.rastro}</p>}
+          </AvisoResultado>}
           <Button type="submit" variant="secundario" size="chico" disabled={!nota.trim() || guardando}>
             Guardar nota
           </Button>

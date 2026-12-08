@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fuenteLimpia } from '@iaxti/core/testing';
+import { INTEGRACIONES_NAV } from '../lib/nav';
 
 /**
  * Un icono por concepto (#1324, criterio de aceptación 1).
@@ -28,6 +29,7 @@ import { fuenteLimpia } from '@iaxti/core/testing';
 const RAIZ = join(__dirname, '..', '..', '..');
 const MODULOS = join(RAIZ, 'packages', 'modules');
 const SHELL = join(__dirname, '..', 'components', 'app-shell.tsx');
+const PERFIL = join(__dirname, '..', 'components', 'menu-perfil.tsx');
 
 const SHELL_LIMPIO = fuenteLimpia(readFileSync(SHELL, 'utf8'));
 
@@ -62,13 +64,6 @@ function destinos(): Destino[] {
   return salida;
 }
 
-/** Los grupos que el shell muestra por sección, leídos de su constante. */
-function gruposPorSeccion(): string[] {
-  const m = /const POR_SECCION = new Set\(\[([^\]]+)\]\)/.exec(SHELL_LIMPIO);
-  if (!m) throw new Error('no encontré la constante POR_SECCION en app-shell.tsx');
-  return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
-}
-
 /** Un mapa literal `Clave: Identificador` del shell, leído línea por línea. */
 function mapaLiteral(nombre: string): Map<string, string> {
   const m = new RegExp(`const ${nombre}[^=]*= \\{([\\s\\S]*?)\\n\\};`).exec(SHELL_LIMPIO);
@@ -83,30 +78,26 @@ function mapaLiteral(nombre: string): Map<string, string> {
   return mapa;
 }
 
-/** El icono de «Cerrar sesión», que no sale de ningún manifiesto. */
 function iconoDeCerrarSesion(): string {
-  const m = /function CerrarSesion\(\)[\s\S]*?<(\w+)\s*\/>/.exec(SHELL_LIMPIO);
-  if (!m) throw new Error('no encontré el icono de CerrarSesion en app-shell.tsx');
+  const perfil = fuenteLimpia(readFileSync(PERFIL, 'utf8'));
+  const m = /<(\w+) [^>]*\/>\s*Cerrar sesión/.exec(perfil);
+  if (!m) throw new Error('no encontré el icono de Cerrar sesión en menu-perfil.tsx');
   return m[1];
 }
 
 describe('un icono por concepto', () => {
   /**
    * Las entradas que la barra puede llegar a dibujar, con el icono con que las
-   * dibujaría: una por sección en los grupos de POR_SECCION, una por pantalla
-   * en el resto, y «Cerrar sesión» del pie. La visibilidad por permiso o por
-   * plan no se modela a propósito: dos conceptos con el mismo dibujo están mal
-   * aunque solo un rol alcance a ver a los dos.
+   * dibujaría: una por sección en Ajustes y una por cada destino que puede
+   * representar al Asistente según el permiso. Incluye Inicio y Cerrar sesión.
    */
   const entradas = new Map<string, { icono: string; detalle: string }>();
-  const porSeccion = new Set(gruposPorSeccion());
   const iconos = mapaLiteral('ICONOS');
-  const iconosDeSeccion = mapaLiteral('ICONO_SECCION');
+  const iconosDeSeccion = mapaLiteral('ICONOS_SECCION');
 
   for (const d of destinos()) {
-    if (d.grupo && porSeccion.has(d.grupo)) {
-      // El fallback de `porSeccion()`: sin sección declarada, a Cuenta.
-      const seccion = d.seccion ?? 'Cuenta';
+    if (d.grupo === 'Ajustes') {
+      const seccion = d.seccion ?? d.label;
       entradas.set(`sección ${seccion} (${d.grupo})`, {
         icono: iconosDeSeccion.get(seccion) ?? 'Settings',
         detalle: `sección «${seccion}» del grupo «${d.grupo}»`,
@@ -118,13 +109,18 @@ describe('un icono por concepto', () => {
       });
     }
   }
-  entradas.set('cerrar-sesion', { icono: iconoDeCerrarSesion(), detalle: '«Cerrar sesión» (pie de la barra)' });
+  entradas.set('/', { icono: iconos.get('/') ?? 'Settings', detalle: '«Inicio»' });
+  entradas.set('cerrar-sesion', { icono: iconoDeCerrarSesion(), detalle: '«Cerrar sesión» (menú de perfil)' });
 
   it('hay entradas que mirar', () => {
     // Si el manifiesto de un módulo se reestructura y esta guarda deja de
     // leerlo, que se ponga roja por quedarse corta y no verde por vacía.
     expect(entradas.size).toBeGreaterThanOrEqual(10);
     expect(iconos.size).toBeGreaterThanOrEqual(10);
+  });
+
+  it('la portada y la sección de Integraciones comparten el icono de su concepto', () => {
+    expect(iconos.get(INTEGRACIONES_NAV.path)).toBe(iconosDeSeccion.get('Integraciones'));
   });
 
   it('ninguna entrada visible comparte icono con otra', () => {
@@ -137,7 +133,7 @@ describe('un icono por concepto', () => {
       repetidos,
       'Dos entradas de la barra comparten icono (#1324): si dos conceptos llevan el mismo ' +
         'dibujo, uno de los dos está mal nombrado o sobra. Dale un icono propio en ICONOS o ' +
-        'ICONO_SECCION de app-shell.tsx — y si el concepto es el mismo, la entrada que sobra ' +
+        'ICONOS_SECCION de app-shell.tsx — y si el concepto es el mismo, la entrada que sobra ' +
         'es la que hay que sacar.\n' +
         repetidos
           .map(([icono, claves]) => `  ${icono}: ${claves.map((c) => entradas.get(c)!.detalle).join(' · ')}`)
