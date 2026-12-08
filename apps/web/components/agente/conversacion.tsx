@@ -157,6 +157,7 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
             en el popup corre a 672, así que la pantalla dedicada era la
             versión peor de las dos. */}
         <ConversationContent
+          scrollClassName="iaxti-asistente-desplazamiento"
           className={cn(
             'mx-auto w-full max-w-hilo',
             turnos.length === 0 ? 'h-full justify-center' : undefined,
@@ -286,7 +287,7 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
 
         {/* `px-4` en angosto (#1133): con `px-6` fijos, el relleno del panel
             más el del compositor dejaban al campo ~130 px a 360. */}
-        <div className="flex flex-col gap-2 border-t border-line px-4 py-4 sm:px-6">
+        <div className="iaxti-asistente-pie flex flex-col gap-2 border-t border-line px-4 py-4 sm:px-6">
           {abriendoHilo && <p className="mx-auto w-full max-w-hilo ayuda" role="status">Abriendo conversación…</p>}
           {/* Con su rastro (#788): un error sin `code · requestId` deja a la
               persona sin nada que pegar al pedir ayuda. Mismo patrón que la
@@ -331,7 +332,7 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
               }}
               placeholder={iaRota ? '' : 'Pídele lo que necesitas'}
               aria-label="Pídele algo a IAxTi"
-              className="max-h-32"
+              className="max-h-32 resize-none"
             />
             {/* Sin placeholder cuando está muerto (#1326): un campo que no
                 acepta texto no invita, y el mensaje de qué hacer ya lo da la

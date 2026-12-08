@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { Button } from '@iaxti/ui/react';
+import { DestelloDelAsistente } from '../agente/destello-del-asistente';
 import estilos from './portada-conversacional.module.css';
 
 const MOVIMIENTO_REDUCIDO = '(prefers-reduced-motion: reduce)';
@@ -99,7 +99,7 @@ export function SugerenciaDeInicio({ sugerencias, pausa, onElegir }: {
         }}
         onClick={() => onElegir(frase.pregunta)}
       >
-        <Sparkles aria-hidden="true" className="iaxti-asistente-destello" />
+        <DestelloDelAsistente />
         <span aria-hidden="true" className={estilos.textoSugerencia}>
           {frases.map((opcion) => (
             <span key={opcion.pregunta} className={estilos.reservaSugerencia}>{opcion.cuerpo}{opcion.cierre}</span>

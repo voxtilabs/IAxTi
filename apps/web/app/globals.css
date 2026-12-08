@@ -719,7 +719,7 @@ html[data-mode="dia"]:has(.iaxti-espacio) .iaxti-ventana-asa:focus-visible {
       color-mix(in srgb, var(--action) var(--tinte-acceso-asistente), var(--superficie-acceso-asistente))
     ) padding-box,
     linear-gradient(110deg, var(--cian-acceso-asistente), var(--action)) border-box;
-  border-color: transparent;
+  border: 1px solid transparent;
   background: var(--fondo-acceso-asistente);
   color: var(--text);
   box-shadow: none;

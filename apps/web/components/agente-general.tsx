@@ -13,9 +13,10 @@
  * acuerdan uno del otro serían dos asistentes con dos memorias.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Maximize2, Minimize2, Minus, Sparkles } from 'lucide-react';
+import { Maximize, Minimize, Minus } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@iaxti/ui/react';
 import { Conversacion } from './agente/conversacion';
+import { DestelloDelAsistente } from './agente/destello-del-asistente';
 import { SenalDeLaIa } from './agente/senal-de-la-ia';
 import { useAgente } from './agente/estado';
 import { useConfiguracion } from './configuracion-contexto';
@@ -58,7 +59,7 @@ export function AgenteGeneral({
       aria-keyshortcuts="Control+i Meta+i"
       aria-label="Pedirle algo a IAxTi"
     >
-      <Sparkles aria-hidden className="iaxti-asistente-destello size-4" />
+      <DestelloDelAsistente />
       {enBarra
         ? <span className="pulso-fila-texto">Pídeselo a IAxTi</span>
         : <span className="hidden sm:inline">Pídeselo a IAxTi</span>}
@@ -79,8 +80,8 @@ export function AgenteGeneral({
           onOpenAutoFocus={(evento) => prepararFoco(evento, (iaRota ? null : campo.current) ?? cabecera.current)}
         >
           <div {...propsCabecera} className={`flex flex-col gap-1 border-b border-line px-5 py-4 ${escritorio ? 'iaxti-ventana-asa' : ''}`}>
-            <DialogTitle className="flex items-center gap-2 pr-24">
-              <Sparkles aria-hidden className="iaxti-asistente-destello size-5 shrink-0" />
+            <DialogTitle className="iaxti-asistente-identidad flex items-center gap-2 pr-24">
+              <DestelloDelAsistente />
               Pídeselo a IAxTi
             </DialogTitle>
             <DialogDescription>
@@ -94,7 +95,7 @@ export function AgenteGeneral({
                   <Minus aria-hidden />
                 </button>
                 <button type="button" aria-label={ampliada ? 'Reducir asistente' : 'Ampliar asistente'} onClick={alternarTamano}>
-                  {ampliada ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+                  {ampliada ? <Minimize aria-hidden /> : <Maximize aria-hidden />}
                 </button>
               </div>
             )}
@@ -111,7 +112,7 @@ export function AgenteGeneral({
       </Dialog>
       {escritorio && minimizado && !abierto && (
         <button type="button" className="iaxti-asistente-minimizado" aria-label="Restaurar asistente" onClick={mostrar}>
-          <Sparkles aria-hidden className="iaxti-asistente-destello" />
+          <DestelloDelAsistente />
         </button>
       )}
     </>

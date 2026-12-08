@@ -64,6 +64,8 @@ test('Inicio ofrece la consulta visual y el mismo hilo de Pídeselo a IAxTi', as
   const popup = page.getByRole('dialog', { name: 'Pídeselo a IAxTi' });
   await expect(popup.getByText('Revisé el negocio de prueba.', { exact: true })).toBeVisible();
   await expect(popup.getByText(siguienteSugerencia, { exact: true })).toBeVisible();
+  await expect(popup.getByRole('textbox', { name: 'Pídele algo a IAxTi' })).toHaveCSS('resize', 'none');
+  await expect(popup.getByRole('log').locator('.iaxti-asistente-desplazamiento')).toHaveCSS('scrollbar-width', 'none');
 });
 
 test('en móvil, Resumen conserva la guía completa y devuelve el foco', async ({ page }) => {
