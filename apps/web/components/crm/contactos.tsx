@@ -3,7 +3,8 @@
 import { AvisoResultado, EncabezadoDePagina, EstadoVacio } from '@iaxti/ui/react';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Upload } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronDown, Download, Plus, Search, Upload } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -35,6 +36,7 @@ import { UltimaActividad } from './ultima-actividad';
 import { DialogoNuevoContacto } from './nuevo-contacto';
 import { apiDescargar, apiDescargarBinario, mensajeDeError } from '../../lib/api';
 import { telefonoLegible } from '../../lib/telefono';
+import estilos from './contactos.module.css';
 
 interface ContactoItem {
   id: string;
@@ -149,13 +151,17 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
   }
 
   const columns: ColumnDef<ContactoItem, unknown>[] = [
-    { id: 'name', accessorKey: 'name', header: 'Contacto', enableHiding: false, cell: ({ row }) => <div className="flex min-h-control items-center gap-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-rest text-xs font-medium text-body" aria-hidden>
+    { id: 'name', accessorKey: 'name', header: 'Contacto', enableHiding: false, cell: ({ row }) => <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <Link className={estilos.contacto} href={`/contactos/${row.original.id}`}>
+      <span className={estilos.avatar} aria-hidden>
         {iniciales(row.original.name) ?? <IconoPersona className="size-4 text-muted" />}
       </span>
-      <a className="block min-w-0 break-words text-ink hover:text-action-text hover:underline" href={`/contactos/${row.original.id}`}><span className="block font-medium">{row.original.name ?? 'Sin nombre aún'}</span>
-      {row.original.phone && <span className="block break-all font-mono text-muted">{telefonoLegible(row.original.phone)}</span>}</a>
-      {row.original.optedOutAt && <Badge role="bad">No contactar</Badge>}
+      <span className={estilos.identidad}>
+        <span className={estilos.nombre}>{row.original.name ?? 'Sin nombre aún'}</span>
+        {row.original.phone && <span className={estilos.datos}><span className={estilos.telefono}>{telefonoLegible(row.original.phone)}</span></span>}
+      </span>
+      </Link>
+      {row.original.optedOutAt && <Badge role="bad" className={estilos.noContactar}>No contactar</Badge>}
     </div> },
     { id: 'origin', accessorKey: 'origin', header: 'Canal', cell: ({ row }) => <CanalDelContacto canal={row.original.origin} /> },
     { id: 'permiso', accessorKey: 'permiso', header: 'Permiso para escribirle', enableSorting: false, cell: ({ row }) => <Permiso valor={row.original.permiso} /> },
@@ -165,6 +171,8 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
   const filaDeFiltros = (clase = '') => (
     <div className={`flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:flex-1 ${clase}`}>
       {/* Acotado (#1118): `max-w-xs`, el ancho del buscador de Empresas. */}
+      <div className={`w-full sm:w-64 ${estilos.buscador}`} role="search" aria-label="Contactos">
+      <Search aria-hidden="true" />
       <Input
         type="search"
         aria-label="Buscar contactos"
@@ -173,6 +181,7 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
         value={q}
         onChange={(e) => { setQ(e.target.value); firstPage(); }}
       />
+      </div>
       {/* En celular los dos filtros van lado a lado; en escritorio, en la fila del buscador. */}
       <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
       <Select value={origen} onValueChange={(valor) => { setOrigen(valor); firstPage(); }}>
@@ -206,25 +215,19 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
   const hayFiltroDeLista = origen !== 'todos' || permisoFiltro !== 'todos';
   const quitarFiltros = () => { setQ(''); setOrigen('todos'); setPermisoFiltro('todos'); firstPage(); };
   return (
-    <div className="max-w-5xl" data-densidad="densa">
-      <div className="flex flex-wrap items-center gap-4">
-        <EncabezadoDePagina titulo="Contactos" />
-        {/* La jerarquía de #1395: «Nuevo contacto» es el primario —la lista
-            solo se llenaba con quien escribía o con una planilla— y todo lo de
-            mover datos en bloque baja a UN menú: importar y las dos
-            exportaciones son del mismo rango, y tres botones hermanos con tres
-            pesos se leían como inacabado (#1106, #1118). */}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+    <section className={estilos.pagina} data-densidad="densa">
+      <EncabezadoDePagina titulo="Contactos" className={estilos.cabecera} accion={
+        <div className="flex flex-wrap items-center gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="secundario">Importar o exportar</Button>
+              <Button variant="secundario" size="chico">Importar o exportar <ChevronDown size={15} aria-hidden="true" /></Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className={estilos.menuExportar}>
               <DropdownMenuItem asChild>
-                <a href="/contactos/importar">
+                <Link href="/contactos/importar" className={estilos.formato}>
                   <Upload className="mr-2 size-4 text-muted" aria-hidden strokeWidth={1.5} />
                   Importar desde una planilla
-                </a>
+                </Link>
               </DropdownMenuItem>
               <DropdownMenuItem disabled={exportando || items?.length === 0} onSelect={() => void exportarXlsx()}>
                 <Download className="mr-2 size-4 text-muted" aria-hidden strokeWidth={1.5} />
@@ -236,25 +239,30 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="primario" onClick={() => { setExito(null); setNuevoAbierto(true); }}>
-            Nuevo contacto
+          <Button variant="primario" size="chico" onClick={() => { setExito(null); setNuevoAbierto(true); }}>
+            <Plus size={15} aria-hidden="true" /><span>Nuevo contacto</span>
           </Button>
         </div>
-      </div>
+      } />
       {exito && (
         <AvisoResultado tono="success">
           {exito}
         </AvisoResultado>
       )}
       {aviso && (
-        <AvisoResultado>
+        <AvisoResultado tono="error">
           {aviso}
+          {items === null && <Button variant="fantasma" size="chico" onClick={() => void cargar()}>Reintentar</Button>}
         </AvisoResultado>
       )}
+      <div className={estilos.tabla}>
       {items === null ? (
         <>
           {filaDeFiltros('mt-4')}
-          <div className="mt-4 flex flex-col gap-2"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>
+          {!aviso && <div className="mt-4 flex flex-col gap-2" role="status">
+            <span className="sr-only">Cargando contactos</span>
+            <Skeleton className="h-12" /><Skeleton className="h-12" />
+          </div>}
         </>
       ) : items.length === 0 ? (
         <>
@@ -262,7 +270,7 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
           {/* Tres vacíos distintos (#509, #1395): con filtro de canal o
               permiso, solo con búsqueda, y la cartera vacía de verdad. Cada
               uno dice qué pasó y ofrece la salida que corresponde. */}
-          <EstadoVacio className="mt-6"
+          <EstadoVacio compacto className={estilos.vacio}
             titulo={hayFiltroDeLista ? 'Nadie con esos filtros' : q.trim() ? `Nada con “${q.trim()}”` : 'Aquí empieza tu cartera de contactos'}
             descripcion={hayFiltroDeLista
               ? 'Prueba con otro canal o permiso, o quítalos para ver a toda la cartera.'
@@ -284,6 +292,7 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
           <EtiquetarSeleccion tenant={tenant} contactIds={items.filter((c) => selection[c.id]).map((c) => c.id)} onDone={() => setSelection({})} />
         </DataTable>
       )}
+      </div>
       <DialogoNuevoContacto
         abierto={nuevoAbierto}
         onCerrar={() => setNuevoAbierto(false)}
@@ -295,6 +304,6 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
           void cargar();
         }}
       />
-    </div>
+    </section>
   );
 }

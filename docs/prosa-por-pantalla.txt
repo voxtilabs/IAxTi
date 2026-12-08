@@ -67,4 +67,7 @@
 # día, no completo). Son seis palabras de aclaración del dato; la fixture pasó
 # de 19 a 25 y se mantiene la misma holgura de cinco para las pérdidas por etapa.
 /oportunidades 30
-/ajustes/integraciones 12
+# La ruta directa del Centro de integraciones muestra el catálogo completo.
+# Cada conexión incluye su función, su estado y lo que se puede hacer.
+# Los estados cambian según las conexiones que puede consultar el negocio.
+/ajustes/integraciones 153

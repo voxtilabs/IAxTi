@@ -31,7 +31,7 @@ import { useAgente } from './estado';
  * toast rojo cada vez que alguien entra a conversar, y un aviso que aparece
  * en cada visita se vuelve parte del fondo.
  */
-export function SenalDeLaIa() {
+export function SenalDeLaIa({ alNavegar }: { alNavegar?: () => void } = {}) {
   const { pasoRoto } = useAgente();
   if (!pasoRoto) return null;
   return (
@@ -40,7 +40,7 @@ export function SenalDeLaIa() {
       className="shrink-0 rounded-campo border border-bad-soft-br bg-bad-soft px-4 py-3 text-dato text-bad-text"
     >
       <strong className="font-semibold">{pasoRoto.titulo}:</strong> {pasoRoto.detalle}{' '}
-      <Link href="/ajustes/ia/detalle" className="underline">
+      <Link href="/ajustes/ia/detalle" className="underline" onNavigate={alNavegar}>
         Ver qué falta
       </Link>
     </p>

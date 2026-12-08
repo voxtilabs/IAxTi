@@ -15,19 +15,18 @@
  * Acá vive el hilo y nada más que el hilo: la UI está en `conversacion.tsx` y
  * la usan los dos lugares, sin copiarla.
  *
- * Lo que este proveedor NO hace, y queda dicho: el hilo sobrevive a cerrar el
- * popup y a navegar entre pantallas, pero NO a recargar la página. Guardarlo
- * de verdad necesita tabla, endpoint y migración, y va en su propio issue.
+ * El layout de negocio conserva el proveedor al navegar. El historial que
+ * guarda el servidor se puede volver a abrir desde cualquier pantalla.
  */
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { usePathname } from 'next/navigation';
@@ -36,7 +35,7 @@ import { useSession } from '@iaxti/ui/react';
 // porque un `import type` por el contract es hoy gratis y mañana un valor.
 import type { Vista } from '@iaxti/module-agents/vistas';
 import { apiFetch, avisoDe, type Aviso } from '../../lib/api';
-import { selectedTenant } from '../tenant-switcher';
+import { selectedTenant, useSelectedTenant } from '../tenant-switcher';
 import { pantallaDe } from '../../lib/donde-estoy';
 
 interface PasoDto {
@@ -111,6 +110,7 @@ interface Agente {
   setTexto: (v: string) => void;
   pensando: boolean;
   aplicando: boolean;
+  abriendoHilo: boolean;
   /**
    * El aviso CON su rastro (#788): un error sin `code · requestId` deja a la
    * persona sin nada que pegar al pedir ayuda. Era `string` y se perdía.
@@ -119,7 +119,7 @@ interface Agente {
   sugerencias: string[] | null;
   /** Que el servidor mande las de ESTA pantalla. La llama quien se monta. */
   pedirSugerencias: () => void;
-  preguntar: (pregunta: string) => Promise<void>;
+  preguntar: (pregunta: string, campoOrigen?: HTMLTextAreaElement | null) => Promise<void>;
   resolver: (indice: number, aplicar: boolean) => Promise<void>;
   /** Solo lo usa el popup; la pantalla está siempre abierta. */
   abierto: boolean;
@@ -138,46 +138,11 @@ interface Agente {
    */
   iaRota: boolean;
   pasoRoto: PasoDeDiagnostico | null;
-}
-
-/**
- * El hilo vive FUERA de React, y no es capricho (#1129).
- *
- * Primero lo puse en el proveedor, con `useState`. La prueba de navegar entre
- * pantallas se puso roja y mostró por qué: en esta app **cada página monta su
- * propio `AppShell`** —no hay layout compartido—, así que ir de «Tu asistente»
- * a «Contactos» desmonta el proveedor y se lleva la conversación.
- *
- * Un contexto resuelve «dos componentes, un estado». No resuelve «el árbol se
- * vuelve a montar». Esto sí: el módulo no se recarga al navegar.
- *
- * Alcance, dicho: sobrevive a cerrar el popup y a navegar; NO a recargar la
- * página. Guardarlo de verdad necesita tabla, endpoint y migración.
- */
-let hilo: Turno[] = [];
-/** De qué negocio es lo que hay en `hilo`. Ver el listener de más abajo. */
-let duenoDelHilo: string | null = null;
-/** El id del hilo guardado, si ya se guardó alguna vez (#1131). */
-let idDelHilo: string | null = null;
-const oyentes = new Set<() => void>();
-function fijarHilo(siguiente: Turno[] | ((antes: Turno[]) => Turno[])) {
-  hilo = typeof siguiente === 'function' ? siguiente(hilo) : siguiente;
-  for (const avisar of oyentes) avisar();
-}
-function useHilo(): Turno[] {
-  return useSyncExternalStore(
-    (avisar) => {
-      oyentes.add(avisar);
-      return () => void oyentes.delete(avisar);
-    },
-    () => hilo,
-    // En el servidor no hay conversación todavía, y devolver `hilo` acá daría
-    // un desajuste de hidratación si alguna vez quedara con algo.
-    () => [],
-  );
+  pedirDiagnostico: (signal?: AbortSignal) => void;
 }
 
 const Contexto = createContext<Agente | null>(null);
+const SIN_TURNOS: Turno[] = [];
 
 /**
  * Sin proveedor no hay conversación, y se dice fuerte.
@@ -193,14 +158,69 @@ export function useAgente(): Agente {
 
 export function ProveedorAgente({ children }: { children: ReactNode }) {
   const { config, session } = useSession();
+  const tenantActual = useSelectedTenant();
+  const usuario = session?.user?.id ?? null;
+  const usuarioActual = useRef(usuario);
+  usuarioActual.current = usuario;
+  const [estadoDelNegocio, setEstadoDelNegocio] = useState({ tenant: tenantActual, usuario });
+  const negocioDelEstado = useRef(estadoDelNegocio);
+  const revisionNegocio = useRef(0);
+  const revisionHilo = useRef(0);
+  const revisionSugerencias = useRef(0);
+  const revisionDiagnostico = useRef(0);
+  const idDelHilo = useRef<string | null>(null);
   const [abierto, setAbierto] = useState(false);
-  const turnos = useHilo();
+  const [turnos, setTurnos] = useState<Turno[]>(SIN_TURNOS);
+  const turnosActuales = useRef(turnos);
+  const consultando = useRef(false);
+  const resolviendo = useRef(false);
+  const leyendoHilo = useRef(false);
   const [texto, setTexto] = useState('');
   const [pensando, setPensando] = useState(false);
   const [aplicando, setAplicando] = useState(false);
+  const [abriendoHilo, setAbriendoHilo] = useState(false);
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [hilos, setHilos] = useState<HiloResumen[] | null>(null);
   const campo = useRef<HTMLTextAreaElement>(null);
+
+  const mostrarTurnos = useCallback((siguientes: Turno[]) => {
+    turnosActuales.current = siguientes;
+    setTurnos(siguientes);
+  }, []);
+
+  const invalidarNegocio = useCallback(() => {
+    revisionNegocio.current++;
+  }, []);
+
+  const vigenciaDelNegocio = useCallback((tenant: string) => {
+    const revision = revisionNegocio.current;
+    const quien = usuarioActual.current;
+    return () => revisionNegocio.current === revision
+      && usuarioActual.current === quien
+      && negocioDelEstado.current.tenant === tenant
+      && negocioDelEstado.current.usuario === quien
+      && selectedTenant() === tenant;
+  }, []);
+
+  const vigenciaDelHilo = useCallback((tenant: string) => {
+    const vigente = vigenciaDelNegocio(tenant);
+    const revision = revisionHilo.current;
+    return () => vigente() && revisionHilo.current === revision;
+  }, [vigenciaDelNegocio]);
+
+  const nuevaConversacion = useCallback(() => {
+    revisionHilo.current++;
+    idDelHilo.current = null;
+    consultando.current = false;
+    resolviendo.current = false;
+    leyendoHilo.current = false;
+    mostrarTurnos(SIN_TURNOS);
+    setTexto('');
+    setPensando(false);
+    setAplicando(false);
+    setAbriendoHilo(false);
+    setAviso(null);
+  }, [mostrarTurnos]);
   /**
    * El diagnóstico que antes pedía `SenalDeLaIa` por su cuenta (#1326).
    *
@@ -223,20 +243,19 @@ export function ProveedorAgente({ children }: { children: ReactNode }) {
     () => pantallaDe(ruta).id === 'asistente',
     [ruta],
   );
-  useEffect(() => {
-    const tenant = selectedTenant();
-    if (!session || !tenant || !esPantallaDeConversar) {
-      setPasoRoto(null);
-      return;
-    }
-    let vigente = true;
+  const esInicio = ruta === '/';
+  const pedirDiagnostico = useCallback((signal?: AbortSignal) => {
+    if (!session || !tenantActual) return;
+    const vigente = vigenciaDelNegocio(tenantActual);
+    if (!vigente()) return;
+    const revision = ++revisionDiagnostico.current;
     void apiFetch<{ problema: string | null; pasos: PasoDeDiagnostico[] }>(
-      config, session, tenant, '/agents/diagnostico',
+      config, session, tenantActual, '/agents/diagnostico', { signal },
     )
       .then((r) => {
         // `problema` es el ID del paso que falla: el paso entero se resuelve
         // UNA vez acá, para que la señal no tenga que volver a pedirlo.
-        if (!vigente) return;
+        if (signal?.aborted || !vigente() || revisionDiagnostico.current !== revision) return;
         setPasoRoto(
           r.problema ? (r.pasos.find((p) => p.id === r.problema) ?? null) : null,
         );
@@ -245,8 +264,16 @@ export function ProveedorAgente({ children }: { children: ReactNode }) {
       // y avisar de la revisión encima de un chat que funciona enseña a
       // ignorar avisos — la misma lección de la señal.
       .catch(() => undefined);
-    return () => { vigente = false; };
-  }, [config, session, esPantallaDeConversar]);
+  }, [config, session, tenantActual, vigenciaDelNegocio]);
+  useEffect(() => {
+    if (!esPantallaDeConversar) {
+      if (!esInicio) setPasoRoto(null);
+      return;
+    }
+    const consulta = new AbortController();
+    pedirDiagnostico(consulta.signal);
+    return () => consulta.abort();
+  }, [esInicio, esPantallaDeConversar, pedirDiagnostico]);
 
   // El listener del evento se suscribe una vez y llama SIEMPRE a la última
   // versión de `preguntar`: sin este ref, la suscripción se quedaría con el
@@ -286,22 +313,25 @@ export function ProveedorAgente({ children }: { children: ReactNode }) {
    * mira. Así que lo decide el que la muestra.
    */
   const pedirSugerencias = useCallback(() => {
-    if (!session) return;
-    // El tenant se lee en el momento, igual que en `preguntar`: puede cambiar
-    // con el selector sin que esto se vuelva a montar.
-    const tenant = selectedTenant();
-    if (!tenant) return;
+    if (!session || !tenantActual) return;
+    const vigente = vigenciaDelNegocio(tenantActual);
+    if (!vigente()) return;
+    const revision = ++revisionSugerencias.current;
     void apiFetch<{ sugerencias: string[] }>(
       config,
       session,
-      tenant,
+      tenantActual,
       `/agente-general/sugerencias?pantalla=${encodeURIComponent(pantalla.id)}`,
     )
-      .then((r) => setSugerencias(r.sugerencias))
+      .then((r) => {
+        if (vigente() && revisionSugerencias.current === revision) setSugerencias(r.sugerencias);
+      })
       // Un fallo acá no se le muestra: es una ayuda, no el producto. Lo que NO
       // se hace es caer a una lista fija, que es el defecto que esto saca.
-      .catch(() => setSugerencias([]));
-  }, [session, config, pantalla.id]);
+      .catch(() => {
+        if (vigente() && revisionSugerencias.current === revision) setSugerencias([]);
+      });
+  }, [session, config, pantalla.id, tenantActual, vigenciaDelNegocio]);
 
   // Ctrl+I / ⌘I lo abre desde cualquier pantalla: es la misma tecla en toda
   // la app y por eso está acá y no en cada página.
@@ -336,32 +366,32 @@ export function ProveedorAgente({ children }: { children: ReactNode }) {
    * Cambiar de negocio corta la conversación: lo que se habló era de ESE
    * negocio, y seguirla con otro sería configurarlo con el contexto ajeno.
    *
-   * Pero se compara el id, no se confía en que el evento signifique un cambio
-   * (#1129). El listener se dispara también al navegar —el selector se vuelve
-   * a montar en cada pantalla y avisa—, así que borraba el hilo en cada
-   * navegación.
-   *
-   * No se notaba porque el popup se cerraba al navegar y nadie veía que la
-   * conversación se hubiera ido. Con la conversación incrustada en una
-   * pantalla, se nota al primer clic.
+   * El selector también emite eventos al inicializarse y entre pestañas.
+   * Solo una identidad distinta invalida el hilo (#1129).
    */
-  useEffect(() => {
+  useLayoutEffect(() => {
     const cambio = () => {
-      const ahora = selectedTenant();
-      if (ahora === duenoDelHilo) return;
-      duenoDelHilo = ahora;
-      idDelHilo = null;
-      fijarHilo([]);
-      setAviso(null);
+      const tenant = selectedTenant();
+      if (tenant === negocioDelEstado.current.tenant && usuario === negocioDelEstado.current.usuario) return;
+      const siguiente = { tenant, usuario };
+      negocioDelEstado.current = siguiente;
+      setEstadoDelNegocio(siguiente);
+      invalidarNegocio();
+      nuevaConversacion();
+      setSugerencias(null);
+      setPasoRoto(null);
+      setHilos(null);
       setAbierto(false);
     };
+    cambio();
     window.addEventListener('iaxti-tenant-changed', cambio);
     window.addEventListener('storage', cambio);
     return () => {
       window.removeEventListener('iaxti-tenant-changed', cambio);
       window.removeEventListener('storage', cambio);
+      invalidarNegocio();
     };
-  }, []);
+  }, [usuario, invalidarNegocio, nuevaConversacion]);
 
   /**
    * Guardar lo que la pantalla DIBUJA, no lo que el modelo recibió (#1131).
@@ -377,15 +407,15 @@ export function ProveedorAgente({ children }: { children: ReactNode }) {
    * vez de crear una conversación nueva en cada vuelta.
    */
   const guardar = useCallback(
-    (turnosAGuardar: Turno[]) => {
-      const tenant = selectedTenant();
-      if (!session || !tenant || turnosAGuardar.length === 0) return;
+    (tenant: string, turnosAGuardar: Turno[], vigente: () => boolean) => {
+      if (!session || !vigente() || turnosAGuardar.length === 0) return;
       void apiFetch<{ id: string }>(config, session, tenant, '/agente-general/hilos', {
         method: 'POST',
-        body: JSON.stringify({ id: idDelHilo, turnos: turnosAGuardar }),
+        body: JSON.stringify({ id: idDelHilo.current, turnos: turnosAGuardar }),
       })
         .then((r) => {
-          idDelHilo = r.id;
+          if (!vigente()) return;
+          idDelHilo.current = r.id;
           setHilos(null);
         })
         .catch(() => undefined);
@@ -394,12 +424,16 @@ export function ProveedorAgente({ children }: { children: ReactNode }) {
   );
 
   const preguntar = useCallback(
-    async (pregunta: string) => {
+    async (pregunta: string, campoOrigen?: HTMLTextAreaElement | null) => {
       const tenant = selectedTenant();
-      if (!session || !tenant || !pregunta.trim() || pensando) return;
-      duenoDelHilo = tenant;
-      const mios: Turno[] = [...turnos, { role: 'user', content: pregunta.trim() }];
-      fijarHilo(mios);
+      if (!session || !tenant || !pregunta.trim() || consultando.current || leyendoHilo.current || pasoRoto) return;
+      const vigente = vigenciaDelHilo(tenant);
+      if (!vigente()) return;
+      const destinoDeFoco = campoOrigen ?? campo.current;
+      const focoInicial = document.activeElement;
+      const mios: Turno[] = [...turnosActuales.current, { role: 'user', content: pregunta.trim() }];
+      consultando.current = true;
+      mostrarTurnos(mios);
       setTexto('');
       setPensando(true);
       setAviso(null);
@@ -418,8 +452,9 @@ export function ProveedorAgente({ children }: { children: ReactNode }) {
             pantalla: pantalla.id,
           }),
         });
+        if (!vigente()) return;
         const completo: Turno[] = [
-          ...mios,
+          ...turnosActuales.current,
           {
             role: 'assistant',
             content: r.texto,
@@ -430,40 +465,49 @@ export function ProveedorAgente({ children }: { children: ReactNode }) {
             vista: r.vista,
           },
         ];
-        fijarHilo(completo);
+        mostrarTurnos(completo);
         // Guardar al terminar la vuelta y no al empezarla: si el proveedor
         // falla, lo que queda guardado es la conversación que de verdad pasó
         // y no una pregunta colgando sin respuesta (#1131).
-        guardar(completo);
+        guardar(tenant, completo, vigente);
         if (r.truncada) {
           setAviso({ texto: 'La respuesta quedó cortada. Pídele lo mismo en partes más chicas.', rastro: null });
         }
       } catch (err) {
-        setAviso(avisoDe(err));
+        if (vigente()) setAviso(avisoDe(err));
       } finally {
-        setPensando(false);
-        campo.current?.focus();
+        if (vigente()) {
+          consultando.current = false;
+          setPensando(false);
+          if (destinoDeFoco?.isConnected && (document.activeElement === focoInicial || destinoDeFoco.form?.contains(document.activeElement))) {
+            destinoDeFoco.focus();
+          }
+        }
       }
     },
-    [config, session, turnos, pensando, pantalla, guardar],
+    [config, session, pantalla.id, guardar, mostrarTurnos, pasoRoto, vigenciaDelHilo],
   );
   preguntarRef.current = preguntar;
 
   /** Aplica —o descarta— la acción que quedó esperando. */
   const resolver = useCallback(
     async (indice: number, aplicar: boolean) => {
-      const turno = turnos[indice];
+      const turno = turnosActuales.current[indice];
       const propuesta = turno?.propuesta;
       const tenant = selectedTenant();
-      if (!propuesta || !session || !tenant || aplicando) return;
+      if (!propuesta || turno.resuelta || !session || !tenant || resolviendo.current || leyendoHilo.current) return;
+      const vigente = vigenciaDelHilo(tenant);
+      if (!vigente()) return;
+      const guardarResolucion = (resuelta: 'aplicada' | 'descartada') => {
+        const siguiente = turnosActuales.current.map((t, i) => i === indice ? { ...t, resuelta } : t);
+        mostrarTurnos(siguiente);
+        guardar(tenant, siguiente, vigente);
+      };
       if (!aplicar) {
-        fijarHilo((antes) => {
-          const siguiente = antes.map((t, i) => (i === indice ? { ...t, resuelta: 'descartada' as const } : t));
-          guardar(siguiente);
-          return siguiente;
-        });
+        guardarResolucion('descartada');
         return;
       }
+      resolviendo.current = true;
       setAplicando(true);
       setAviso(null);
       try {
@@ -476,87 +520,107 @@ export function ProveedorAgente({ children }: { children: ReactNode }) {
         });
         // También acá: resolver cambia un turno ANTERIOR, que es justo lo
         // que se perdería si el guardado fuera «agregar el último».
-        fijarHilo((antes) => {
-          const siguiente = antes.map((t, i) => (i === indice ? { ...t, resuelta: 'aplicada' as const } : t));
-          guardar(siguiente);
-          return siguiente;
-        });
+        if (vigente()) guardarResolucion('aplicada');
       } catch (err) {
         // El motivo viene del servidor con el formato único: se muestra tal
         // cual, porque explica qué pasó y qué hacer.
-        setAviso(avisoDe(err));
+        if (vigente()) setAviso(avisoDe(err));
       } finally {
-        setAplicando(false);
+        if (vigente()) {
+          resolviendo.current = false;
+          setAplicando(false);
+        }
       }
     },
-    [config, session, turnos, aplicando, guardar],
+    [config, session, guardar, mostrarTurnos, vigenciaDelHilo],
   );
 
 
   const pedirHilos = useCallback(() => {
     const tenant = selectedTenant();
     if (!session || !tenant) return;
+    const vigente = vigenciaDelNegocio(tenant);
+    if (!vigente()) return;
     void apiFetch<{ items: HiloResumen[] }>(config, session, tenant, '/agente-general/hilos')
-      .then((r) => setHilos(r.items))
+      .then((r) => { if (vigente()) setHilos(r.items); })
       // Sin historial se sigue conversando: es una ayuda, no el producto.
-      .catch(() => setHilos([]));
-  }, [config, session]);
+      .catch(() => { if (vigente()) setHilos([]); });
+  }, [config, session, vigenciaDelNegocio]);
 
   const abrirHilo = useCallback(
     async (id: string) => {
       const tenant = selectedTenant();
       if (!session || !tenant) return;
+      if (!vigenciaDelNegocio(tenant)()) return;
+      revisionHilo.current++;
+      const vigente = vigenciaDelHilo(tenant);
+      consultando.current = false;
+      resolviendo.current = false;
+      leyendoHilo.current = true;
+      setPensando(false);
+      setAplicando(false);
+      setAbriendoHilo(true);
       try {
         const r = await apiFetch<{ turnosCompletos: Turno[] }>(
           config, session, tenant, `/agente-general/hilos/${id}`,
         );
-        idDelHilo = id;
-        duenoDelHilo = tenant;
-        fijarHilo(r.turnosCompletos ?? []);
+        if (!vigente()) return;
+        idDelHilo.current = id;
+        mostrarTurnos(r.turnosCompletos ?? SIN_TURNOS);
+        setTexto('');
         setAviso(null);
       } catch (err) {
-        setAviso(avisoDe(err));
+        if (vigente()) setAviso(avisoDe(err));
+      } finally {
+        if (vigente()) {
+          leyendoHilo.current = false;
+          setAbriendoHilo(false);
+        }
       }
     },
-    [config, session],
+    [config, session, mostrarTurnos, vigenciaDelHilo, vigenciaDelNegocio],
   );
 
   const olvidarHilo = useCallback(
     async (id: string) => {
       const tenant = selectedTenant();
-      if (!session || !tenant) return;
+      if (!session || !tenant || leyendoHilo.current) return;
+      const vigente = vigenciaDelNegocio(tenant);
+      if (!vigente()) return;
       try {
         await apiFetch(config, session, tenant, `/agente-general/hilos/${id}`, { method: 'DELETE' });
         // Si era la que está abierta, la pantalla queda limpia: seguir
         // escribiendo en una conversación borrada la resucitaría.
-        if (idDelHilo === id) {
-          idDelHilo = null;
-          fijarHilo([]);
-        }
+        if (!vigente()) return;
+        if (idDelHilo.current === id) nuevaConversacion();
         setHilos((antes) => (antes ?? []).filter((h) => h.id !== id));
       } catch (err) {
-        setAviso(avisoDe(err));
+        if (vigente()) setAviso(avisoDe(err));
       }
     },
-    [config, session],
+    [config, session, nuevaConversacion, vigenciaDelNegocio],
   );
 
-  /** Empezar de nuevo sin borrar la anterior: la de antes queda en la lista. */
-  const nuevaConversacion = useCallback(() => {
-    idDelHilo = null;
-    fijarHilo([]);
-    setAviso(null);
-  }, []);
-
+  const mismoNegocio = estadoDelNegocio.tenant === tenantActual && estadoDelNegocio.usuario === usuario;
   const valor = useMemo<Agente>(
     () => ({
-      turnos, texto, setTexto, pensando, aplicando, aviso, sugerencias,
-      pedirSugerencias, preguntar, resolver, abierto, setAbierto, campo,
-      hilos, pedirHilos, abrirHilo, olvidarHilo, nuevaConversacion,
-      iaRota: pasoRoto !== null, pasoRoto,
+      turnos: mismoNegocio ? turnos : SIN_TURNOS,
+      texto: mismoNegocio ? texto : '',
+      setTexto,
+      pensando: mismoNegocio && pensando,
+      aplicando: mismoNegocio && aplicando,
+      abriendoHilo: mismoNegocio && abriendoHilo,
+      aviso: mismoNegocio ? aviso : null,
+      sugerencias: mismoNegocio ? sugerencias : null,
+      pedirSugerencias, preguntar, resolver, abierto: mismoNegocio && abierto, setAbierto, campo,
+      hilos: mismoNegocio ? hilos : null,
+      pedirHilos, abrirHilo, olvidarHilo, nuevaConversacion,
+      iaRota: mismoNegocio && pasoRoto !== null,
+      pasoRoto: mismoNegocio ? pasoRoto : null,
+      pedirDiagnostico,
     }),
-    [turnos, texto, pensando, aplicando, aviso, sugerencias, pedirSugerencias, preguntar, resolver,
-     abierto, hilos, pedirHilos, abrirHilo, olvidarHilo, nuevaConversacion, pasoRoto],
+    [turnos, texto, pensando, aplicando, abriendoHilo, aviso, sugerencias, pedirSugerencias, preguntar, resolver,
+     abierto, hilos, pedirHilos, abrirHilo, olvidarHilo, nuevaConversacion, pasoRoto, mismoNegocio, pedirDiagnostico],
   );
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }

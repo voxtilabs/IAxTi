@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { comoAdmin } from './como-admin';
+import { medirRegion } from './medir-region';
 import type { RetencionDto } from '../components/retencion-del-negocio';
 import type { ConfigDto } from '../components/recordatorios-de-cita';
 import type { CorridaDto } from '../components/evaluaciones';
@@ -36,11 +37,12 @@ async function focoVisible(page: Page, control: Locator) {
   expect(foco.style).not.toBe('none');
   expect(foco.color).not.toBe('rgba(0, 0, 0, 0)');
 }
+
 const paneles = [
   // La retención es una configuración: months:null significa «sin límite»,
   // nunca una colección vacía. No se inventa un estado que el contrato no tiene.
   { nombre: 'retencion', titulo: 'Cuánto se guardan las conversaciones', pagina: '/ajustes/bandeja', ruta: '**/v1/settings/retencion', cuerpo: retencion, vacio: undefined },
-  { nombre: 'recordatorios', titulo: 'Recordatorios de cita', pagina: '/agenda', ruta: '**/v1/agenda/recordatorios', cuerpo: recordatorios, vacio: { ...recordatorios, plantillas: [], recordatorios: { '24h': null, '2h': null } } },
+  { nombre: 'recordatorios', titulo: 'Recordatorios de cita', pagina: '/agenda?vista=recordatorios', ruta: '**/v1/agenda/recordatorios', cuerpo: recordatorios, vacio: { ...recordatorios, plantillas: [], recordatorios: { '24h': null, '2h': null } } },
   // Las evaluaciones viven en la página de CADA asistente desde #1429; el id
   // es el del asistente de presentación que la prueba simula más abajo.
   { nombre: 'evaluaciones', titulo: 'Evaluaciones del asistente', pagina: '/ajustes/asistentes/00000000-0000-4000-8000-00000000a001', ruta: '**/v1/agents/*/evals', cuerpo: corridas, vacio: [] },
@@ -70,6 +72,7 @@ for (const modo of ['dia', 'noche']) for (const panel of paneles) for (const est
     // Responden por el mismo asistente de presentación, no uno inexistente
     // en Postgres que contaminaría la captura con un 404 ajeno a la medición.
     await page.route(`**/v1/agents/${asistente.id}`, (r) => r.fulfill({ json: { ...asistente, ...r.request().postDataJSON() } }));
+    await page.route(`**/v1/agents/${asistente.id}/herramientas`, (r) => r.fulfill({ json: { destinatario: 'cliente', herramientas: [] } }));
     let liberar!: () => void;
     const espera = new Promise<void>((resolve) => { liberar = resolve; });
     await page.route(panel.ruta, async (r) => {
@@ -96,7 +99,7 @@ for (const modo of ['dia', 'noche']) for (const panel of paneles) for (const est
         : page.getByRole('region', { name: panel.titulo }).first();
       const silueta = region.locator('.animate-pulse').first();
       await expect(silueta).toBeVisible();
-      const antes = (await region.boundingBox())!;
+      const antes = await medirRegion(region);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const colores = await silueta.evaluate((el) => {
         let padre = el.parentElement;
@@ -107,8 +110,12 @@ for (const modo of ['dia', 'noche']) for (const panel of paneles) for (const est
       expect(colores.barra).not.toBe(colores.fondo);
       await region.screenshot({ path: testInfo.outputPath(`${panel.nombre}-${modo}-cargando.png`) });
       liberar();
+      if (panel.nombre === 'evaluaciones') {
+        const resultado = estado === 'vacio' ? 'Todavía no se ha medido nada' : '83%';
+        await expect(region.getByText(resultado, { exact: true })).toBeVisible();
+      }
       await expect(region.locator('.animate-pulse')).toHaveCount(0);
-      const despues = (await region.boundingBox())!;
+      const despues = await medirRegion(region);
       const medidas = testInfo.outputPath('medidas.json');
       writeFileSync(medidas, JSON.stringify({ panel: panel.nombre, estado, modo, ancho: 360, tolerancia: 16, antes, despues, diferencia: Math.abs(antes.height - despues.height) }, null, 2));
       await testInfo.attach('medidas', { path: medidas, contentType: 'application/json' });

@@ -14,13 +14,15 @@ import { join } from 'node:path';
  */
 const ATAJOS = readFileSync(join(__dirname, '..', 'components', 'atajos-de-respuesta.tsx'), 'utf8');
 const PAGINA = readFileSync(
-  join(__dirname, '..', 'app', 'ajustes', 'bandeja', 'page.tsx'),
+  join(__dirname, '..', 'app', '(negocio)', 'ajustes', 'bandeja', 'page.tsx'),
   'utf8',
 );
+const AJUSTES = readFileSync(join(__dirname, '..', 'components', 'contenido-ajustes-bandeja.tsx'), 'utf8');
 
 describe('administrar los atajos', () => {
   it('vive en los ajustes de la bandeja', () => {
-    expect(PAGINA).toContain('<AtajosDeRespuesta />');
+    expect(PAGINA).toContain('<ContenidoAjustesBandeja />');
+    expect(AJUSTES).toContain('<AtajosDeRespuesta />');
   });
 
   it('se crean y se borran', () => {

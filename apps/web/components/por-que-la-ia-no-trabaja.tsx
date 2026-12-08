@@ -1,17 +1,28 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   AvisoResultado,
   Badge,
   Button,
   Skeleton,
   useSession,
-  type BadgeRole,
 } from '@iaxti/ui/react';
-import { Seccion } from '@iaxti/ui/react';
-import { ApiError, apiFetch } from '../lib/api';
+import {
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  CircleHelp,
+  FlaskConical,
+  ListChecks,
+  RefreshCw,
+  ShieldCheck,
+  TriangleAlert,
+} from 'lucide-react';
+import { apiFetch, avisoDe, type Aviso } from '../lib/api';
+import estilos from './estado-y-consumo-ia.module.css';
 import { useSelectedTenant } from './tenant-switcher';
+import { useCarga } from './use-carga';
 
 /**
  * Por qué la IA no está trabajando (#614).
@@ -73,54 +84,59 @@ interface PruebaDto {
   mensaje: string;
 }
 
-const TONO_DEL_PASO: Record<PasoDto['estado'], { rol: BadgeRole; texto: string }> = {
-  bien: { rol: 'good', texto: 'Bien' },
-  atencion: { rol: 'warn', texto: 'Atención' },
-  mal: { rol: 'bad', texto: 'Falla' },
-  desconocido: { rol: 'neutral', texto: 'Sin datos' },
-};
+const ESTADOS = {
+  bien: {
+    rol: 'good',
+    texto: 'Bien',
+    titulo: 'Lista',
+    descripcion: 'Todo lo que la IA necesita está configurado en este ambiente.',
+    icono: CircleCheck,
+  },
+  atencion: {
+    rol: 'warn',
+    texto: 'Atención',
+    titulo: 'Trabaja a medias',
+    descripcion: 'Revisa el diagnóstico para ver qué tareas están limitadas.',
+    icono: TriangleAlert,
+  },
+  mal: {
+    rol: 'bad',
+    texto: 'Falla',
+    titulo: 'No puede trabajar',
+    descripcion: 'Revisa el diagnóstico para ver qué impide que la IA trabaje.',
+    icono: CircleAlert,
+  },
+  desconocido: {
+    rol: 'neutral',
+    texto: 'Sin datos',
+    titulo: 'Sin datos',
+    descripcion: 'No pudimos consultar el estado de la IA.',
+    icono: CircleHelp,
+  },
+} as const;
 
 export function PorQueLaIaNoTrabaja() {
-  const { config, session } = useSession();
   const tenant = useSelectedTenant();
-  const [datos, setDatos] = useState<DiagnosticoDto | null | undefined>();
-  const [prueba, setPrueba] = useState<PruebaDto | null | undefined>(null);
-  const [probando, setProbando] = useState(false);
-  const [abierto, setAbierto] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  return tenant ? <DiagnosticoIa key={tenant} tenant={tenant} /> : null;
+}
 
+type EstadoPrueba =
+  | { estado: 'probando' }
+  | { estado: 'resultado'; dato: PruebaDto }
+  | { estado: 'error'; aviso: Aviso };
 
-  const mirar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      const r = await apiFetch<DiagnosticoDto>(config, session, tenant, '/agents/diagnostico');
-      setDatos(r);
-      // Con problema se abre solo. Sin problema queda cerrado y en una línea.
-      setAbierto(r.problema !== null);
-      setError(null);
-    } catch (e) {
-      // Sin `tenant.read` —o con el módulo apagado para este negocio— esto es
-      // un 403, y no es un error que mostrar: quien atiende no revisa el
-      // ambiente y no tiene por qué ver un aviso rojo por entrar a su propia
-      // pantalla. Es el mismo criterio de los ajustes de IA.
-      //
-      // Cualquier otra cosa SÍ se muestra. Un diagnóstico que se calla cuando
-      // él mismo falla es la forma más cruel de este defecto: la pantalla que
-      // vino a explicar por qué algo no anda, sin explicar por qué no anda
-      // ella. Por eso el 403 se distingue por su `status` y no hay un `catch`
-      // que se lo coma todo.
-      if (e instanceof ApiError && e.status === 403) {
-        setDatos(null);
-        return;
-      }
-      setDatos({ problema: null, pasos: [] });
-      setError(
-        e instanceof Error ? e.message : 'No pudimos revisar el estado de la IA. Intenta de nuevo.',
-      );
-    }
-  }, [config, session, tenant]);
+function DiagnosticoIa({ tenant }: { tenant: string }) {
+  const { config, session } = useSession();
+  const { carga, recargando, reintentar } = useCarga<DiagnosticoDto | null>('/agents/diagnostico');
+  const [estadoPrueba, setEstadoPrueba] = useState<EstadoPrueba | null>(null);
+  const [apertura, setApertura] = useState<boolean | null>(null);
+  const solicitudPrueba = useRef<AbortController | null>(null);
+  const idDetalle = useId();
 
-  useEffect(() => void mirar(), [mirar]);
+  useEffect(() => {
+    const solicitud = solicitudPrueba;
+    return () => solicitud.current?.abort();
+  }, []);
 
   /**
    * Probar de verdad: una llamada al proveedor, a pedido.
@@ -130,109 +146,105 @@ export function PorQueLaIaNoTrabaja() {
    * le pregunta, y cada pregunta se le paga. Un botón también significa que el
    * costo lo decide quien mira.
    */
-  const probar = useCallback(async () => {
-    if (!session || !tenant) return;
-    setProbando(true);
-    setPrueba(undefined);
-    setError(null);
+  const probar = async () => {
+    if (!session || solicitudPrueba.current) return;
+    const solicitud = new AbortController();
+    solicitudPrueba.current = solicitud;
+    setEstadoPrueba({ estado: 'probando' });
     try {
-      setPrueba(
-        await apiFetch<PruebaDto>(config, session, tenant, '/agents/probar', {
-          method: 'POST',
-          body: JSON.stringify({}),
-        }),
-      );
-    } catch (e) {
-      setError(
-        e instanceof ApiError
-          ? e.message
-          : 'No pudimos probar la IA. Vuelve a intentarlo en un momento.',
-      );
+      const dato = await apiFetch<PruebaDto | null>(config, session, tenant, '/agents/probar', {
+        method: 'POST',
+        body: JSON.stringify({}),
+        signal: solicitud.signal,
+      });
+      if (!dato) throw new Error('La prueba no devolvió un resultado. Intenta de nuevo.');
+      if (!solicitud.signal.aborted) setEstadoPrueba({ estado: 'resultado', dato });
+    } catch (error) {
+      if (!solicitud.signal.aborted) setEstadoPrueba({ estado: 'error', aviso: avisoDe(error) });
     } finally {
-      setProbando(false);
+      solicitudPrueba.current = null;
     }
-  }, [config, session, tenant]);
+  };
 
-  if (datos === null) return null;
-  if (datos === undefined) return <Skeleton className="mt-6 h-16" />;
+  if (!session || carga.estado === 'sin-permiso') return null;
+  if (carga.estado === 'cargando' || carga.estado === 'nada-que-pedir') {
+    return (
+      <Skeleton className={`max-w-seccion ${estilos.estadoEsqueleto}`} role="status" aria-label="Consultando el estado de la IA" />
+    );
+  }
 
   // Sin pasos no se sabe nada, y «Lista» sería una afirmación inventada: es lo
   // que queda cuando el propio diagnóstico falló.
-  const sinRespuesta = datos.pasos.length === 0;
-  const hayProblema = datos.problema !== null;
-  const conAtencion = datos.pasos.some((p) => p.estado === 'atencion');
+  const datos = carga.estado === 'ok' ? carga.dato : null;
+  const sinRespuesta = !datos?.pasos.length;
+  const hayProblema = Boolean(datos?.problema);
+  const conAtencion = datos?.pasos.some((p) => p.estado === 'atencion');
+  const estado = ESTADOS[sinRespuesta ? 'desconocido' : hayProblema ? 'mal' : conAtencion ? 'atencion' : 'bien'];
+  const IconoEstado = estado.icono;
+  const causa = datos?.pasos.find((paso) => paso.id === datos.problema);
+  const abierto = apertura ?? hayProblema;
+  const probando = estadoPrueba?.estado === 'probando';
+  const prueba = estadoPrueba?.estado === 'resultado' ? estadoPrueba.dato : null;
 
   return (
-    <Seccion aria-label="Por qué la IA no está trabajando">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="rotulo">Estado de la IA</span>
-        <Badge
-          role={sinRespuesta ? 'neutral' : hayProblema ? 'bad' : conAtencion ? 'warn' : 'good'}
-        >
-          {sinRespuesta
-            ? 'Sin datos'
-            : hayProblema
-              ? 'No puede trabajar'
-              : conAtencion
-                ? 'Trabaja a medias'
-                : 'Lista'}
-        </Badge>
-        {!sinRespuesta && (
-          <Button variant="secundario" size="chico" onClick={() => setAbierto(!abierto)}>
-            {abierto ? 'Ocultar el detalle' : 'Ver el detalle'}
+    <section aria-label="Por qué la IA no está trabajando" className={`max-w-seccion ${estilos.salud}`}>
+      <div className={estilos.estadoResumen} data-tono={estado.rol} aria-busy={recargando}>
+        <div className={estilos.estadoContenido}>
+          <IconoEstado aria-hidden="true" className={estilos.estadoIcono} />
+          <div>
+            <h2 className={estilos.estadoEtiqueta}>Estado de la IA</h2>
+            <div role="status">
+              <p className={estilos.estadoTitulo}>{estado.titulo}</p>
+              <p className={estilos.estadoDescripcion}>{causa?.detalle ?? estado.descripcion}</p>
+            </div>
+          </div>
+        </div>
+        <div className={estilos.estadoAcciones}>
+          <Button
+            variant="fantasma"
+            size="chico"
+            disabled={recargando}
+            onClick={() => {
+              setApertura(null);
+              reintentar();
+            }}
+          >
+            <RefreshCw aria-hidden="true" />
+            {recargando ? 'Revisando…' : 'Revisar de nuevo'}
           </Button>
-        )}
-        <Button variant="secundario" size="chico" onClick={() => void mirar()}>
-          Revisar de nuevo
-        </Button>
-        <Button
-          variant="secundario"
-          size="chico"
-          disabled={probando}
-          onClick={() => void probar()}
-        >
-          {probando ? 'Probando…' : 'Probar la IA ahora'}
-        </Button>
+          <Button
+            variant="primario"
+            size="chico"
+            className={estilos.probar}
+            disabled={probando}
+            onClick={() => void probar()}
+          >
+            <FlaskConical aria-hidden="true" />
+            {probando ? 'Probando…' : 'Probar la IA ahora'}
+          </Button>
+        </div>
       </div>
 
-      <p className="mt-2 max-w-prose text-sm text-body">
-        {sinRespuesta
-          ? 'No alcanzamos a revisarlo. Abajo está qué pasó al intentarlo.'
-          : hayProblema
-            ? 'Ninguna credencial se muestra, solo si está configurada: esta pantalla se ' +
-              'puede compartir para pedir ayuda.'
-            : conAtencion
-              ? 'La IA puede trabajar, pero no en todo. En el detalle está qué tarea queda afuera.'
-              : 'Todo lo que la IA necesita está configurado en este ambiente.'}
-      </p>
+      {carga.estado === 'falla' && (
+        <div className={estilos.aviso}>
+          <AvisoResultado tono="error" persistente>
+            {carga.aviso.texto}
+            {carga.aviso.rastro && <span className="dato mt-1 block text-xs">{carga.aviso.rastro}</span>}
+          </AvisoResultado>
+        </div>
+      )}
 
-      {abierto && (
-        <ul className="mt-4 flex flex-col gap-2">
-          {datos.pasos.map((paso) => {
-            const tono = TONO_DEL_PASO[paso.estado];
-            return (
-              <li key={paso.id} className="rounded-campo border border-line bg-bg p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge role={tono.rol}>{tono.texto}</Badge>
-                  <span className="text-sm font-medium text-ink">{paso.titulo}</span>
-                  {datos.problema === paso.id && (
-                    <span className="text-xs text-warn-text">— es esto</span>
-                  )}
-                </div>
-                <p className="mt-1 text-sm text-body">{paso.detalle}</p>
-                {paso.queHacer && (
-                  <p className="mt-1 text-sm text-muted">
-                    <strong className="font-medium text-body">Qué hacer:</strong> {paso.queHacer}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      {estadoPrueba?.estado === 'error' && (
+        <div className={estilos.aviso}>
+          <AvisoResultado tono="error" persistente>
+            {estadoPrueba.aviso.texto}
+            {estadoPrueba.aviso.rastro && <span className="dato mt-1 block text-xs">{estadoPrueba.aviso.rastro}</span>}
+          </AvisoResultado>
+        </div>
       )}
 
       {prueba && (
-        <div className="mt-4 rounded-campo border border-line bg-bg p-3">
+        <div className={estilos.resultado} role="status">
           <div className="flex flex-wrap items-center gap-2">
             <Badge role={prueba.contesto ? 'good' : 'bad'}>
               {prueba.contesto ? 'Contestó' : 'No contestó'}
@@ -254,7 +266,58 @@ export function PorQueLaIaNoTrabaja() {
         </div>
       )}
 
-      {error && <AvisoResultado tono="error">{error}</AvisoResultado>}
-    </Seccion>
+      {datos && datos.pasos.length > 0 && (
+        <div className={estilos.diagnostico}>
+          <Button
+            variant="fantasma"
+            size="chico"
+            className={estilos.verDetalle}
+            aria-expanded={abierto}
+            aria-controls={idDetalle}
+            onClick={() => setApertura(!abierto)}
+          >
+            <ListChecks aria-hidden="true" />
+            {abierto ? 'Ocultar el detalle' : 'Ver el detalle'}
+            <ChevronDown aria-hidden="true" className={estilos.chevron} />
+          </Button>
+          <div id={idDetalle} hidden={!abierto}>
+            <ul role="list" className={estilos.pasos}>
+              {datos.pasos.map((paso) => {
+                const tono = ESTADOS[paso.estado];
+                const IconoPaso = tono.icono;
+                const esCausa = paso.id === causa?.id;
+                return (
+                  <li key={paso.id} className={estilos.paso}>
+                    <div className={estilos.pasoEncabezado}>
+                      <h3>{paso.titulo}</h3>
+                      <Badge className={estilos.etiqueta} role={tono.rol}>
+                        <IconoPaso aria-hidden="true" />
+                        {tono.texto}
+                      </Badge>
+                    </div>
+                    {esCausa ? (
+                      <p className={estilos.marcaCausa}>Causa principal</p>
+                    ) : (
+                      <p>{paso.detalle}</p>
+                    )}
+                    {paso.queHacer && (
+                      <p className={estilos.pasoSiguiente}>
+                        <strong>Qué hacer</strong> {paso.queHacer}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {hayProblema && (
+              <p className={estilos.privacidad}>
+                <ShieldCheck aria-hidden="true" />
+                El diagnóstico muestra el estado de las credenciales sin revelar sus valores.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

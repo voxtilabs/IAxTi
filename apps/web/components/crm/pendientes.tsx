@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Bot, CalendarClock, Check, Phone, StickyNote, Users } from 'lucide-react';
+import { useState } from 'react';
+import { Bot, CalendarClock, Check, ContactRound, Phone, StickyNote, UserRound, Users } from 'lucide-react';
 import {
   AvisoResultado,
   Badge,
@@ -10,12 +10,16 @@ import {
   EstadoVacio,
   Skeleton,
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger,
   useSession,
 } from '@iaxti/ui/react';
 import { useSelectedTenant } from '../tenant-switcher';
-import { apiFetch, mensajeDeError } from '../../lib/api';
+import { SinPermiso } from '../sin-permiso';
+import { useCarga } from '../use-carga';
+import { apiFetch, avisoDe, type Aviso } from '../../lib/api';
+import estilos from '../listado.module.css';
 
 /**
  * Lo que hay que hacer (#454).
@@ -62,94 +66,109 @@ function cuando(iso: string | null): { texto: string; vencida: boolean } {
 }
 
 export function Pendientes() {
-  const { config, session } = useSession();
   const tenant = useSelectedTenant();
+  return (
+    <section className={estilos.pagina} data-densidad="densa">
+      <EncabezadoDePagina titulo="Qué hay que hacer" className={estilos.cabecera} apoyo="Lo vencido primero. Incluye lo que dejó anotado el asistente." />
+      {tenant ? <PendientesDelNegocio key={tenant} tenant={tenant} /> : (
+        <p className={estilos.nota}>Elige un negocio en el selector.</p>
+      )}
+    </section>
+  );
+}
+
+function PendientesDelNegocio({ tenant }: { tenant: string }) {
+  const { config, session } = useSession();
   const [ambito, setAmbito] = useState<'mias' | 'equipo'>('mias');
-  const [items, setItems] = useState<ActividadDto[] | null>(null);
+  const [hechas, setHechas] = useState<string[]>([]);
   const [marcando, setMarcando] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
-
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      setItems(
-        await apiFetch<ActividadDto[]>(
-          config,
-          session,
-          tenant,
-          `/contacts/activities${ambito === 'equipo' ? '?todas=true' : ''}`,
-        ),
-      );
-    } catch (e) {
-      setAviso(mensajeDeError(e));
-    }
-  }, [config, session, tenant, ambito]);
-  useEffect(() => void cargar(), [cargar]);
-
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
+  const [aviso, setAviso] = useState<Aviso | null>(null);
 
   const marcarHecha = async (id: string) => {
-    if (!session) return;
+    if (!session || marcando) return;
     setAviso(null);
     setMarcando(id);
     try {
       await apiFetch(config, session, tenant, `/contacts/activities/${id}/done`, { method: 'POST' });
       // Se saca de la lista en vez de recargar entera: lo que se acaba de
       // hacer desaparece, y lo demás no se mueve debajo del cursor.
-      setItems((previos) => (previos ?? []).filter((a) => a.id !== id));
+      setHechas((anteriores) => [...anteriores, id]);
     } catch (e) {
-      setAviso(mensajeDeError(e));
+      setAviso(avisoDe(e));
     } finally {
       setMarcando(null);
     }
   };
 
   return (
-    <div className="max-w-3xl">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <EncabezadoDePagina rotulo="Pendientes" titulo="Qué hay que hacer" />
-        <Tabs value={ambito} onValueChange={(v) => setAmbito(v as 'mias' | 'equipo')}>
-          <TabsList aria-label="De quién">
-            <TabsTrigger value="mias">Mías</TabsTrigger>
-            <TabsTrigger value="equipo">Del equipo</TabsTrigger>
-          </TabsList>
-        </Tabs>
+    <Tabs value={ambito} onValueChange={(v) => setAmbito(v as 'mias' | 'equipo')}>
+      <div className={estilos.herramientas}>
+        <TabsList aria-label="De quién" className={estilos.pestanas}>
+          <TabsTrigger value="mias"><UserRound aria-hidden="true" /> Mías</TabsTrigger>
+          <TabsTrigger value="equipo"><Users aria-hidden="true" /> Del equipo</TabsTrigger>
+        </TabsList>
       </div>
-      <p className="mt-2 text-sm text-muted">
-        Lo vencido primero. Incluye lo que dejó anotado el asistente.
-      </p>
+      {aviso && <AvisoResultado tono="error" persistente>
+        {aviso.texto}
+        {aviso.rastro && <p className="dato text-rotulo text-muted">{aviso.rastro}</p>}
+      </AvisoResultado>}
+      <TabsContent key={ambito} value={ambito} className={estilos.resultados}>
+        <ListaPendientes ambito={ambito} hechas={hechas} marcando={marcando} marcarHecha={marcarHecha} />
+      </TabsContent>
+    </Tabs>
+  );
+}
 
-      {aviso && <AvisoResultado tono="error" persistente>{aviso}</AvisoResultado>}
+function ListaPendientes({ ambito, hechas, marcando, marcarHecha }: {
+  ambito: 'mias' | 'equipo';
+  hechas: string[];
+  marcando: string | null;
+  marcarHecha: (id: string) => Promise<void>;
+}) {
+  const { carga, reintentar } = useCarga<ActividadDto[]>(`/contacts/activities${ambito === 'equipo' ? '?todas=true' : ''}`);
 
-      {items === null ? (
-        <div className="mt-5 flex flex-col gap-2">
-          <Skeleton className="h-16" />
-          <Skeleton className="h-16" />
-        </div>
-      ) : items.length === 0 ? (
+  if (carga.estado === 'sin-permiso') return <SinPermiso />;
+  if (carga.estado === 'falla') return (
+    <div className={estilos.error}>
+      <AvisoResultado tono="error">
+        {carga.aviso.texto}
+        {carga.aviso.rastro && <p className="dato text-rotulo text-muted">{carga.aviso.rastro}</p>}
+      </AvisoResultado>
+      <Button variant="fantasma" size="chico" className={estilos.accion} onClick={reintentar}>Reintentar</Button>
+    </div>
+  );
+  if (carga.estado !== 'ok') return (
+    <div className={estilos.carga} role="status">
+      <span className="sr-only">Cargando pendientes</span>
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+    </div>
+  );
+
+  const items = carga.dato.filter((a) => !hechas.includes(a.id));
+  return items.length === 0 ? (
         <EstadoVacio
-          className="mt-5"
-          titulo="No tienes nada pendiente"
-          descripcion={
-            'Nacen en la ficha de un contacto. ' +
-            'algo queda por hacer después de una conversación.'
-          }
-          accion={{ etiqueta: 'Ir a contactos', href: '/contactos' }}
+          compacto
+          className={estilos.vacio}
+          titulo={ambito === 'mias' ? 'No tienes nada pendiente' : 'El equipo está al día'}
+          descripcion="Crea una actividad en la ficha de un contacto cuando quede algo por hacer."
+          accion={{ etiqueta: 'Ir a contactos', href: '/contactos', icono: <ContactRound aria-hidden="true" /> }}
         />
       ) : (
-        <ul className="mt-5 flex flex-col gap-2">
+        <ul className={estilos.lista}>
           {items.map((a) => {
             const Icono = ICONO[a.type];
             const { texto, vencida } = cuando(a.dueAt);
             return (
               <li
                 key={a.id}
-                className="flex flex-wrap items-center gap-x-4 gap-y-2 pulso-panel rounded-tarjeta border border-line bg-raised px-4 py-3"
+                className={estilos.fila}
               >
+                <div className={estilos.identidad}>
                 <Icono aria-hidden className="size-4 shrink-0 text-muted" />
                 <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-ink">{a.title}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className={estilos.tituloFila}>{a.title}</h2>
                     {/* Lo que anotó el asistente se revisa distinto de lo
                         que anotó uno mismo (#454). */}
                     {a.createdByKind === 'agent' && (
@@ -157,16 +176,17 @@ export function Pendientes() {
                         <Bot aria-hidden className="size-3" /> del asistente
                       </span>
                     )}
-                  </p>
-                  <p className="text-sm text-muted">
+                  </div>
+                  <p className={estilos.detalleFila}>
                     {TIPO[a.type]} ·{' '}
-                    <a className="text-action-text" href={`/contactos/${a.contactId}`}>
+                    <a className={estilos.contacto} href={`/contactos/${a.contactId}`}>
                       {a.contactName ?? a.contactPhone ?? 'un contacto'}
                     </a>
                     {a.body ? ` · ${a.body}` : ''}
                   </p>
                 </div>
-                <span className="flex items-center gap-1">
+                </div>
+                <span className={estilos.datoFila}>
                   <CalendarClock aria-hidden className="size-3.5 text-faint" />
                   {vencida ? (
                     <Badge role="warn">{texto}</Badge>
@@ -174,19 +194,19 @@ export function Pendientes() {
                     <span className="text-sm text-body">{texto}</span>
                   )}
                 </span>
-                <Button
-                  variant="secundario"
+                <div className={estilos.accionesFila}><Button
+                  variant="fantasma"
                   size="chico"
-                  disabled={marcando === a.id}
+                  className={estilos.accion}
+                  disabled={marcando !== null}
+                  aria-label={`Marcar como hecha: ${a.title}`}
                   onClick={() => void marcarHecha(a.id)}
                 >
-                  {marcando === a.id ? '…' : 'Hecha'}
-                </Button>
+                  <Check aria-hidden="true" /> {marcando === a.id ? 'Marcando…' : 'Hecha'}
+                </Button></div>
               </li>
             );
           })}
         </ul>
-      )}
-    </div>
-  );
+      );
 }

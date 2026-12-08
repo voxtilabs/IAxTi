@@ -132,6 +132,43 @@ describe('la grilla de canales', () => {
     expect(within(detalle).getByRole('button', { name: 'Desconectar canal' })).toBeTruthy();
   });
 
+  it('comparte la autorización de los chats entre la tarjeta y Administrar', async () => {
+    const ruta = '/channels/whatsapp/wa1/historial';
+    const autorizado = { estado: 'esperando', autorizadoPor: 'persona-1', autorizadoEl: '2026-12-08T12:00:00Z' };
+    let historial: typeof autorizado | null = null;
+    let terminarAutorizacion!: () => void;
+    const confirmar = new Promise<void>((resolve) => { terminarAutorizacion = resolve; });
+    servir([WHATSAPP], [], {
+      [ruta]: () => ({ coexistencia: true, historial, deMeta: null }),
+      [`${ruta}/autorizar`]: async () => {
+        await confirmar;
+        historial = autorizado;
+        return { autorizado: true };
+      },
+      [`${ruta}/retirar`]: () => { historial = null; return { retirado: true }; },
+    });
+    render(<Canales />);
+    const cuentas = await screen.findByRole('list', { name: 'Cuentas conectadas' });
+    await within(cuentas).findByRole('button', { name: 'Sí, léelos' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Administrar' }));
+    const detalle = await screen.findByRole('dialog', { name: 'WhatsApp' });
+    fireEvent.click(await within(detalle).findByRole('button', { name: 'Sí, léelos' }));
+    expect(await within(detalle).findByRole('button', { name: 'Autorizando…' })).toBeDisabled();
+    fireEvent.click(within(detalle).getByRole('button', { name: 'Cerrar' }));
+    expect(await within(cuentas).findByRole('button', { name: 'Autorizando…' })).toBeDisabled();
+    terminarAutorizacion();
+
+    fireEvent.click(await within(cuentas).findByRole('button', { name: 'Retirar autorización' }));
+    await within(cuentas).findByRole('button', { name: 'Sí, léelos' });
+    fireEvent.click(screen.getByRole('button', { name: 'Administrar' }));
+    const reabierto = await screen.findByRole('dialog', { name: 'WhatsApp' });
+    await within(reabierto).findByRole('button', { name: 'Sí, léelos' });
+    expect(within(reabierto).queryByRole('button', { name: 'Retirar autorización' })).toBeNull();
+    expect(pedir.mock.calls.filter(([, , , path, init]) => path.startsWith(ruta) && init?.method === 'POST').map(([, , , path]) => path))
+      .toEqual([`${ruta}/autorizar`, `${ruta}/retirar`]);
+  });
+
   it('un alta que se cortó a mitad dice «Sin terminar» y ofrece terminarla', async () => {
     const aMedias = { ...WHATSAPP, state: 'connecting', numbers: [] };
     servir([aMedias], [], {
@@ -145,13 +182,15 @@ describe('la grilla de canales', () => {
     expect(await within(detalle).findByRole('button', { name: 'Conectar este número' })).toBeTruthy();
   });
 
-  it('el simulador ya no está en la vista principal: queda detrás de su enlace', async () => {
+  it('el simulador se puede usar en la vista principal y en el detalle de las cuentas de demostración', async () => {
     servir([WHATSAPP, SIMULADOR]);
     render(<Canales />);
     await screen.findByText('WhatsApp');
-    expect(screen.queryByText('Probar sin número real')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Probar sin número real' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Abrir el simulador' }));
-    await waitFor(() => expect(screen.getByText('Probar sin número real')).toBeTruthy());
+    const detalle = await screen.findByRole('dialog', { name: 'Canales de demostración' });
+    expect(within(detalle).getByRole('button', { name: 'Simular mensaje' })).toBeVisible();
+    expect(within(detalle).getByRole('button', { name: '¿Por qué no llegan los mensajes?' })).toBeVisible();
   });
 });
 

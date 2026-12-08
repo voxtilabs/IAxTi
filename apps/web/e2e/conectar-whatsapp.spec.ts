@@ -59,19 +59,25 @@ for (const [modo, ancho, alto] of [['dia', 1280, 900], ['noche', 1280, 900], ['d
       await r.fulfill({ json: { id: 'c1', name: 'WhatsApp', state: 'active', renovada: false } });
     });
 
-    await page.goto('/ajustes/canales');
-    const tarjeta = page.getByRole('listitem').filter({ hasText: 'WhatsApp' }).first();
+    await page.goto('/ajustes/integraciones');
+    const accesoWhatsApp = page.getByRole('link', { name: 'Abrir Canales: WhatsApp', exact: true });
+    await expect(accesoWhatsApp).toHaveAttribute('href', '/ajustes/canales');
+    await accesoWhatsApp.click();
+    await expect(page).toHaveURL(/\/ajustes\/canales$/);
+
+    const tarjeta = page.getByRole('list', { name: 'Conexión de WhatsApp', exact: true }).getByRole('listitem');
     await expect(tarjeta.getByText('Sin conectar')).toBeVisible();
     if (process.env.CAPTURAS) {
       mkdirSync(DESTINO, { recursive: true });
       await page.screenshot({ path: join(DESTINO, `canales-${modo}-${ancho}.png`) });
     }
 
-    await tarjeta.getByRole('button', { name: 'Conectar' }).click();
-    const dialogo = page.getByRole('dialog');
+    await tarjeta.getByRole('button', { name: 'Conectar', exact: true }).click();
+    const dialogo = page.getByRole('dialog', { name: 'WhatsApp', exact: true });
     await expect(dialogo.getByText('¿Cómo usas hoy ese número?')).toBeVisible();
     // Antes de ir a Meta, la dueña dice cómo usa hoy ese número (#1405). Sin
     // elección el botón no se aprieta, así que acá se elige la coexistencia.
+    await expect(dialogo.getByRole('button', { name: 'Conectar otro número', exact: true })).toBeDisabled();
     await dialogo.getByRole('button', { name: 'Lo uso en la app WhatsApp Business del teléfono' }).click();
     await expect(dialogo.getByRole('button', { name: 'Conectar este número' })).toBeVisible();
     await expect(dialogo.getByRole('button', { name: 'Conectar otro número' })).toBeVisible();
@@ -88,9 +94,8 @@ for (const [modo, ancho, alto] of [['dia', 1280, 900], ['noche', 1280, 900], ['d
     // La vuelta de Meta (?whatsapp=volvio) reabre el diálogo, y el alta manda
     // el modo que quedó guardado: la cuenta sabe que convive con la app.
     await page.goto('/ajustes/canales?whatsapp=volvio');
-    const dialogoDeVuelta = page.getByRole('dialog');
-    await expect(dialogoDeVuelta.getByRole('button', { name: 'Conectar este número' })).toBeVisible();
-    await dialogoDeVuelta.getByRole('button', { name: 'Conectar este número' }).click();
+    await expect(dialogo.getByRole('button', { name: 'Conectar este número', exact: true })).toBeVisible();
+    await dialogo.getByRole('button', { name: 'Conectar este número', exact: true }).click();
     await expect.poll(() => alta).not.toBeNull();
     expect(alta!.cuerpo).toEqual({ cuenta: 'acc_demo', modo: 'coexistencia' });
     expect(alta!.llave).toMatch(/^[0-9a-f-]{36}$/);

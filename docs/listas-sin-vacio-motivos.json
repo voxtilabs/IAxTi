@@ -37,6 +37,27 @@
         "fragmento": "scopes.map((s) => {"
       }
     },
+    "app-shell.tsx#diarios": {
+      "motivo": "Son accesos autorizados a Bandeja y Agenda. Trabajo diario se muestra cuando el perfil tiene algún acceso y se omite por completo cuando no lo tiene.",
+      "evidencia": {
+        "archivo": "apps/web/components/app-shell.tsx",
+        "fragmento": "diarios.length > 0 && ("
+      }
+    },
+    "app-shell.tsx#gruposAjustes": {
+      "motivo": "El menú contextual de Ajustes aparece cuando el destino activo pertenece a uno de sus grupos autorizados.",
+      "evidencia": {
+        "archivo": "apps/web/components/app-shell.tsx",
+        "fragmento": "gruposAjustes.some(([, rutas])"
+      }
+    },
+    "app-shell.tsx#trabajo": {
+      "motivo": "Son accesos de navegación complementarios según los módulos habilitados. Inicio está disponible en el mismo grupo aunque el perfil carezca de accesos complementarios.",
+      "evidencia": {
+        "archivo": "apps/web/components/app-shell.tsx",
+        "fragmento": "aria-label=\"Accesos de trabajo\""
+      }
+    },
     "asistente.tsx#agentes": {
       "motivo": "Cuando no hay asistentes se muestra el formulario para crear el primero; la lista solo se dibuja con agentes. El formulario es la salida que existe para ese caso, sin EstadoVacio.",
       "evidencia": {

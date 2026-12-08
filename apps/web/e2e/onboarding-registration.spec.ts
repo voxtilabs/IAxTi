@@ -141,8 +141,14 @@ for (const identity of auth.registrations) {
       await pool.end();
     }
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Tu negocio está en marcha' })).toBeVisible();
-    await expect(pasos.getByRole('listitem').filter({ hasText: 'Recibe tu primer mensaje' }).getByText('Listo', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Mostrar resumen del negocio', exact: true }).click();
+    const resumen = page.getByRole('dialog', { name: 'Resumen del negocio', exact: true });
+    await expect(resumen.getByRole('heading', { name: 'Tu negocio está en marcha' })).toBeVisible();
+    await resumen.getByRole('button', { name: 'Ver puesta en marcha' }).click();
+    const guia = page.getByRole('dialog', { name: 'Puesta en marcha de tu negocio', exact: true });
+    await expect(guia.getByRole('list', { name: 'Pasos de puesta en marcha' }).getByRole('listitem').filter({
+      hasText: 'Recibe tu primer mensaje',
+    }).getByText('Listo', { exact: true })).toBeVisible();
     await page.goto('/bandeja');
     const contacto = page.getByRole('region', { name: 'Conversaciones' }).getByRole('button', { name: /70000001/ });
     await contacto.click();

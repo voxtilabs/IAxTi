@@ -11,8 +11,9 @@
  * dibuja. Copiarlo habría dejado dos conversaciones que se desincronizan, y
  * la que se desincroniza es siempre la que nadie está mirando.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import dynamic from 'next/dynamic';
+import { ArrowUp } from 'lucide-react';
 import {
   AvisoResultado,
   Badge,
@@ -29,7 +30,7 @@ import {
   useSession,
 } from '@iaxti/ui/react';
 import { apiFetch } from '../../lib/api';
-import { selectedTenant } from '../tenant-switcher';
+import { useSelectedTenant } from '../tenant-switcher';
 import { useAgente } from './estado';
 import { Propuesta } from './propuesta';
 
@@ -105,12 +106,14 @@ const NOMBRE_DEL_PASO: Record<string, string> = {
   'agents.list': 'Revisé tus asistentes',
 };
 
-export function Conversacion({ alto }: { alto?: string }) {
+export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio?: RefObject<HTMLTextAreaElement | null> }) {
   const {
-    turnos, texto, setTexto, pensando, aplicando, aviso, sugerencias,
+    turnos, texto, setTexto, pensando, aplicando, abriendoHilo, aviso, sugerencias,
     pedirSugerencias, preguntar, resolver, campo, iaRota,
   } = useAgente();
   const { config, session } = useSession();
+  const tenant = useSelectedTenant();
+  const entrada = campoPropio ?? campo;
   /**
    * La primera vez, dicha como primera vez (#1401).
    *
@@ -122,9 +125,8 @@ export function Conversacion({ alto }: { alto?: string }) {
    */
   const [sinAsistentes, setSinAsistentes] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!session || turnos.length > 0) return;
-    const tenant = selectedTenant();
-    if (!tenant) return;
+    if (!session || !tenant || turnos.length > 0) return;
+    setSinAsistentes(null);
     let vigente = true;
     void apiFetch<Array<{ active: boolean }>>(config, session, tenant, '/agents')
       .then((agentes) => {
@@ -134,7 +136,7 @@ export function Conversacion({ alto }: { alto?: string }) {
       // caído no puede tapar la conversación, que es el producto.
       .catch(() => undefined);
     return () => { vigente = false; };
-  }, [config, session, turnos.length]);
+  }, [config, session, tenant, turnos.length]);
 
   // Las de ESTA pantalla, al montarse. En el popup eso es al abrirlo; en la
   // pantalla, al entrar.
@@ -155,12 +157,13 @@ export function Conversacion({ alto }: { alto?: string }) {
             en el popup corre a 672, así que la pantalla dedicada era la
             versión peor de las dos. */}
         <ConversationContent
+          scrollClassName="iaxti-asistente-desplazamiento"
           className={cn(
             'mx-auto w-full max-w-hilo',
             turnos.length === 0 ? 'h-full justify-center' : undefined,
           )}
         >
-            {turnos.length === 0 && (
+            {turnos.length === 0 && !iaRota && (
               // El saludo y sus sugerencias en UN bloque con fondo (#1417 de
               // pulido): flotando sueltos sobre el vacío se leían como texto
               // de sistema; con la superficie, es la tarjeta que invita a
@@ -182,8 +185,9 @@ export function Conversacion({ alto }: { alto?: string }) {
                       <Button
                         variant="secundario"
                         size="chico"
+                        disabled={abriendoHilo}
                         className="h-auto justify-start rounded-campo py-2 text-left"
-                        onClick={() => void preguntar(e)}
+                        onClick={() => void preguntar(e, entrada.current)}
                       >
                         {e}
                       </Button>
@@ -263,7 +267,7 @@ export function Conversacion({ alto }: { alto?: string }) {
                   <Propuesta
                     propuesta={t.propuesta}
                     resuelta={t.resuelta}
-                    aplicando={aplicando}
+                    aplicando={aplicando || abriendoHilo}
                     onAplicar={(aplicar) => void resolver(i, aplicar)}
                   />
                 )}
@@ -283,7 +287,8 @@ export function Conversacion({ alto }: { alto?: string }) {
 
         {/* `px-4` en angosto (#1133): con `px-6` fijos, el relleno del panel
             más el del compositor dejaban al campo ~130 px a 360. */}
-        <div className="flex flex-col gap-2 border-t border-line px-4 py-4 sm:px-6">
+        <div className="iaxti-asistente-pie flex flex-col gap-2 border-t border-line px-4 py-4 sm:px-6">
+          {abriendoHilo && <p className="mx-auto w-full max-w-hilo ayuda" role="status">Abriendo conversación…</p>}
           {/* Con su rastro (#788): un error sin `code · requestId` deja a la
               persona sin nada que pegar al pedir ayuda. Mismo patrón que la
               bandeja. */}
@@ -310,24 +315,24 @@ export function Conversacion({ alto }: { alto?: string }) {
             className="mx-auto flex w-full max-w-hilo flex-col items-stretch gap-2 sm:flex-row sm:items-end"
             onSubmit={(e) => {
               e.preventDefault();
-              void preguntar(texto);
+              void preguntar(texto, entrada.current);
             }}
           >
             <Textarea
-              ref={campo}
+              ref={entrada}
               rows={1}
               value={texto}
-              readOnly={iaRota}
+              readOnly={iaRota || abriendoHilo}
               onChange={(e) => setTexto(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  void preguntar(texto);
+                  void preguntar(texto, entrada.current);
                 }
               }}
               placeholder={iaRota ? '' : 'Pídele lo que necesitas'}
               aria-label="Pídele algo a IAxTi"
-              className="max-h-32"
+              className="max-h-32 resize-none"
             />
             {/* Sin placeholder cuando está muerto (#1326): un campo que no
                 acepta texto no invita, y el mensaje de qué hacer ya lo da la
@@ -341,8 +346,8 @@ export function Conversacion({ alto }: { alto?: string }) {
             {/* Con la IA rota el campo NO invita (#1326): el texto no entra,
                 el botón está apagado, y la señal de arriba lleva a configurar.
                 La misma regla de siempre: si no puede, no ofrece. */}
-            <Button type="submit" disabled={iaRota || pensando || !texto.trim()}>
-              {pensando ? 'Pidiendo…' : 'Pedir'}
+            <Button type="submit" size="icono" aria-label={pensando ? 'Pidiendo…' : 'Pedir'} disabled={iaRota || pensando || abriendoHilo || !texto.trim()}>
+              {pensando ? <Loader size={16} /> : <ArrowUp size={18} aria-hidden />}
             </Button>
           </form>
         </div>

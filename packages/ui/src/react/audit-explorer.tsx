@@ -4,8 +4,9 @@ import { AvisoResultado } from './ui/avisos';
 import { EstadoVacio } from './estado-vacio';
 import { Skeleton } from './ui/skeleton';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Badge } from './ui/badge';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowDownToLine, Search, ShieldCheck } from 'lucide-react';
+import { Badge, type BadgeRole } from './ui/badge';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 
@@ -77,7 +78,20 @@ const TIPO_ACTOR: Record<string, string> = {
   superadmin: 'SuperAdmin',
 };
 
-export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
+const RESULTADOS = new Map<string, { etiqueta: string; tono: BadgeRole }>([
+  ['ok', { etiqueta: 'Correcto', tono: 'good' }],
+  ['success', { etiqueta: 'Correcto', tono: 'good' }],
+  ['denied', { etiqueta: 'Denegado', tono: 'bad' }],
+  ['error', { etiqueta: 'Error', tono: 'bad' }],
+]);
+
+function ResultadoAuditoria({ codigo, adaptable }: { codigo: string; adaptable: boolean }) {
+  if (!adaptable) return <Badge role={codigo === 'ok' ? 'good' : 'bad'}>{codigo}</Badge>;
+  const resultado = RESULTADOS.get(codigo);
+  return <Badge role={resultado?.tono ?? 'neutral'} title={codigo} data-audit-result={codigo}>{resultado?.etiqueta ?? codigo}</Badge>;
+}
+
+export function AuditExplorer({ fetcher, adaptable = false }: { fetcher: AuditFetcher; adaptable?: boolean }) {
   const [filtros, setFiltros] = useState<Record<string, string>>({});
   const [filas, setFilas] = useState<AuditRow[] | null>(null);
   /** Desde dónde sigue; `null` es «no hay más» y `undefined` «todavía no sé». */
@@ -86,7 +100,10 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
   const [cadena, setCadena] = useState<ChainCheckDto | null>(null);
   const [firma, setFirma] = useState<SignedExportDto | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [cargando, setCargando] = useState(false);
+  const [errorBusqueda, setErrorBusqueda] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const consulta = useRef(0);
+  const aplicados = useRef<Record<string, string>>({});
 
   const limpios = useCallback(
     () => Object.fromEntries(Object.entries(filtros).filter(([, v]) => v.trim())),
@@ -103,24 +120,42 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
   const traer = useCallback(
     async (params: Record<string, string>) => {
       if (!fetcher.searchPaginado) {
-        setSiguiente(null);
-        return fetcher.search(params);
+        return { entries: await fetcher.search(params), nextCursor: null };
       }
-      const r = await fetcher.searchPaginado({ ...params, cursor: '' });
-      setSiguiente(r.nextCursor);
-      return r.entries;
+      return fetcher.searchPaginado({ ...params, cursor: '' });
     },
     [fetcher],
   );
 
-  const buscar = useCallback(() => {
+  const pedir = useCallback((params: Record<string, string>) => {
+    const actual = ++consulta.current;
+    aplicados.current = params;
     setCargando(true);
+    setTrayendoMas(false);
     setAviso(null);
-    traer(limpios())
-      .then(setFilas)
-      .catch((err: Error) => setAviso(err.message))
-      .finally(() => setCargando(false));
-  }, [traer, limpios]);
+    setErrorBusqueda(null);
+    void traer(params)
+      .then((r) => {
+        if (consulta.current !== actual) return;
+        setFilas(r.entries);
+        setSiguiente(r.nextCursor);
+      })
+      .catch((err: Error) => {
+        if (consulta.current !== actual) return;
+        if (adaptable) {
+          setFilas(null);
+          setSiguiente(null);
+          setErrorBusqueda(err.message);
+        } else {
+          setAviso(err.message);
+        }
+      })
+      .finally(() => {
+        if (consulta.current === actual) setCargando(false);
+      });
+  }, [adaptable, traer]);
+
+  const buscar = useCallback(() => pedir(limpios()), [pedir, limpios]);
 
   /**
    * La página siguiente se AGREGA abajo, no reemplaza.
@@ -130,17 +165,23 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
    */
   const verMas = useCallback(() => {
     if (!fetcher.searchPaginado || !siguiente) return;
+    const actual = consulta.current;
     setTrayendoMas(true);
     setAviso(null);
     fetcher
-      .searchPaginado({ ...limpios(), cursor: siguiente })
+      .searchPaginado({ ...(adaptable ? aplicados.current : limpios()), cursor: siguiente })
       .then((r) => {
+        if (consulta.current !== actual) return;
         setFilas((previas) => [...(previas ?? []), ...r.entries]);
         setSiguiente(r.nextCursor);
       })
-      .catch((err: Error) => setAviso(err.message))
-      .finally(() => setTrayendoMas(false));
-  }, [fetcher, limpios, siguiente]);
+      .catch((err: Error) => {
+        if (consulta.current === actual) setAviso(err.message);
+      })
+      .finally(() => {
+        if (consulta.current === actual) setTrayendoMas(false);
+      });
+  }, [adaptable, fetcher, limpios, siguiente]);
 
   /**
    * La accion del estado vacio: quitar los filtros y volver a buscar (#588).
@@ -154,13 +195,8 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
    */
   const limpiarYBuscar = useCallback(() => {
     setFiltros({});
-    setCargando(true);
-    setAviso(null);
-    traer({})
-      .then(setFilas)
-      .catch((err: Error) => setAviso(err.message))
-      .finally(() => setCargando(false));
-  }, [traer]);
+    pedir({});
+  }, [pedir]);
 
   // Primera carga sin filtros: el libro se abre en la última página escrita.
   // Solo al montar — después manda el botón, no cada tecla del filtro.
@@ -168,8 +204,12 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
   useEffect(() => {
     if (cargadoUnaVez) return;
     setCargadoUnaVez(true);
-    buscar();
-  }, [cargadoUnaVez, buscar]);
+    pedir({});
+  }, [cargadoUnaVez, pedir]);
+
+  useEffect(() => () => {
+    consulta.current += 1;
+  }, []);
 
   const campos = fetcher.global
     ? [{ name: 'tenantId', label: 'Tenant (uuid)' }, ...CAMPOS]
@@ -183,25 +223,42 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
       .catch((err: Error) => setAviso(err.message));
   };
 
+  const Filtros = adaptable ? 'form' : 'div';
+  const etiqueta = (nombre: string) => adaptable && <span className="hidden" data-audit-label aria-hidden>{nombre}</span>;
+
   return (
     <div>
-      <div className="pulso-panel rounded-tarjeta border border-line bg-raised p-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-          {campos.map((c) => (
-            <Input
-              key={c.name}
-              aria-label={c.label}
-              placeholder={c.label}
-              value={filtros[c.name] ?? ''}
-              onChange={(e) => setFiltros({ ...filtros, [c.name]: e.target.value })}
-            />
-          ))}
+      <Filtros
+        className="pulso-panel rounded-tarjeta border border-line bg-raised p-4"
+        onSubmit={adaptable ? (e) => {
+          e.preventDefault();
+          if (!cargando) buscar();
+        } : undefined}
+      >
+        {adaptable && <h2 data-audit-title>Buscar registros</h2>}
+        <div data-audit-filters className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {campos.map((c) => {
+            const input = (
+              <Input
+                key={c.name}
+                aria-label={c.label}
+                placeholder={adaptable ? (c.name === 'from' || c.name === 'to' ? 'AAAA-MM-DD' : undefined) : c.label}
+                value={filtros[c.name] ?? ''}
+                onChange={(e) => setFiltros({ ...filtros, [c.name]: e.target.value })}
+              />
+            );
+            return adaptable
+              ? <label key={c.name}>{c.label.replace(' (AAAA-MM-DD)', '')}{input}</label>
+              : input;
+          })}
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button onClick={buscar} disabled={cargando}>
+        <div data-audit-actions className="mt-3 flex flex-wrap gap-2">
+          <Button type={adaptable ? 'submit' : 'button'} onClick={adaptable ? undefined : buscar} disabled={cargando}>
+            {adaptable && <Search aria-hidden className="size-4" />}
             {cargando ? 'Buscando…' : 'Buscar'}
           </Button>
           <Button variant="secundario" onClick={correrVerify}>
+            {adaptable && <ShieldCheck aria-hidden className="size-4" />}
             Verificar cadena
           </Button>
           {(['csv', 'json'] as const).map((f) => (
@@ -215,6 +272,7 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
                   .catch((err: Error) => setAviso(err.message))
               }
             >
+              {adaptable && <ArrowDownToLine aria-hidden className="size-4" />}
               Exportar {f.toUpperCase()}
             </Button>
           ))}
@@ -257,29 +315,31 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
           </div>
         )}
 
+        {errorBusqueda && <p role="alert" className="mt-3 text-sm text-bad-text">{errorBusqueda} Puedes volver a buscar.</p>}
         {aviso && (
           <AvisoResultado>
             {aviso}
           </AvisoResultado>
         )}
-      </div>
+      </Filtros>
 
       {/* A 360 px el vacío explicativo ocupa 408 px; reservar el mismo marco
           evita el salto también cuando la consulta vuelve sin entradas. */}
-      <div className="mt-4 overflow-x-auto pulso-panel rounded-tarjeta border border-line bg-raised max-[399px]:min-h-[408px]">
-        <table className="w-full min-w-[46rem] text-sm">
-          <thead>
-            <tr className="border-b border-line bg-rest text-left">
+      <div data-audit-results className="mt-4 overflow-x-auto pulso-panel rounded-tarjeta border border-line bg-raised max-[399px]:min-h-[408px]">
+        {adaptable && <h2 data-audit-title>Actividad registrada</h2>}
+        <table role={adaptable ? 'table' : undefined} aria-label={adaptable ? 'Actividad de auditoría' : undefined} className="w-full min-w-[46rem] text-sm">
+          <thead role={adaptable ? 'rowgroup' : undefined}>
+            <tr role={adaptable ? 'row' : undefined} className="border-b border-line bg-rest text-left">
               {['Cuándo', ...(fetcher.global ? ['Tenant'] : []), 'Actor', 'Tipo', 'Acción', 'Recurso', 'IP', 'Resultado'].map(
                 (h) => (
-                  <th key={h} className="rotulo px-3 py-2 font-normal">
+                  <th key={h} scope="col" role={adaptable ? 'columnheader' : undefined} className="rotulo px-3 py-2 font-normal">
                     {h}
                   </th>
                 ),
               )}
             </tr>
           </thead>
-          <tbody>
+          <tbody role={adaptable ? 'rowgroup' : undefined}>
             {/*
               Mientras busca NO se muestran las filas viejas (#588).
 
@@ -296,28 +356,42 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
               afirma nada.
             */}
             {(cargando ? [] : filas ?? []).map((f) => (
-              <tr key={String(f.id)} className="border-b border-line last:border-0">
-                <td className="dato whitespace-nowrap px-3 py-2 text-xs text-muted">
+              <tr key={String(f.id)} role={adaptable ? 'row' : undefined} className="border-b border-line last:border-0">
+                <td role={adaptable ? 'cell' : undefined} data-audit-column="date" className="dato whitespace-nowrap px-3 py-2 text-xs text-muted">
+                  {etiqueta('Cuándo')}
                   {new Date(f.occurred_at).toLocaleString('es-CL')}
                 </td>
                 {fetcher.global && (
-                  <td className="dato px-3 py-2 text-xs text-faint">
+                  <td role={adaptable ? 'cell' : undefined} className="dato px-3 py-2 text-xs text-faint">
+                    {etiqueta('Tenant')}
                     {String(f.tenant_id ?? '').slice(0, 8)}
                   </td>
                 )}
-                <td className="dato px-3 py-2 text-xs text-body">{f.actor.slice(0, 13)}</td>
-                <td className="px-3 py-2 text-xs text-body">
+                <td role={adaptable ? 'cell' : undefined} data-audit-column="actor" title={adaptable ? f.actor : undefined} className="dato px-3 py-2 text-xs text-body">
+                  {etiqueta('Actor')}{f.actor.slice(0, 13)}
+                </td>
+                <td role={adaptable ? 'cell' : undefined} data-audit-column="actor-kind" className="px-3 py-2 text-xs text-body">
+                  {etiqueta('Tipo')}
                   {TIPO_ACTOR[f.actor_kind] ?? f.actor_kind}
                 </td>
-                <td className="dato px-3 py-2 text-xs text-ink">{f.action}</td>
-                <td className="dato px-3 py-2 text-xs text-muted">
+                <td role={adaptable ? 'cell' : undefined} data-audit-column="action" title={adaptable ? f.action : undefined} className="dato px-3 py-2 text-xs text-ink">
+                  {etiqueta('Acción')}
+                  {adaptable ? f.action.split('.').map((parte, i, partes) => (
+                    <Fragment key={i}>{parte}{i < partes.length - 1 && <>.<wbr /></>}</Fragment>
+                  )) : f.action}
+                </td>
+                <td role={adaptable ? 'cell' : undefined} data-audit-column="resource" title={adaptable ? f.resource_id ?? undefined : undefined} className="dato px-3 py-2 text-xs text-muted">
+                  {etiqueta('Recurso')}
                   {f.resource}
                   {f.resource_id ? ` · ${String(f.resource_id).slice(0, 8)}` : ''}
                 </td>
-                <td className="dato px-3 py-2 text-xs text-muted">{f.ip ?? '—'}</td>
-                <td className="px-3 py-2 text-xs">
+                <td role={adaptable ? 'cell' : undefined} data-audit-column="ip" className="dato px-3 py-2 text-xs text-muted">
+                  {etiqueta('IP')}{f.ip ?? '—'}
+                </td>
+                <td role={adaptable ? 'cell' : undefined} data-audit-column="result" className="px-3 py-2 text-xs">
+                  {etiqueta('Resultado')}
                   {f.result ? (
-                    <Badge role={f.result === 'ok' ? 'good' : 'bad'}>{f.result}</Badge>
+                    <ResultadoAuditoria codigo={f.result} adaptable={adaptable} />
                   ) : (
                     <span className="text-muted">—</span>
                   )}
@@ -342,11 +416,10 @@ export function AuditExplorer({ fetcher }: { fetcher: AuditFetcher }) {
           para decidir nada, y en la segunda lectura es peor que un error:
           parece una respuesta.
 
-          `filas === null` es solo la primera carga, porque el `useEffect` de
-          arriba busca al abrir. Así que no hay estado «todavía no buscaste».
+          Sin filas y con un error, el aviso de arriba ofrece volver a buscar.
         */}
         {cargando && (
-          <div aria-busy="true" aria-label="Buscando en el libro de auditoría" className="flex flex-col gap-2 px-3 py-3">
+          <div aria-busy="true" aria-label="Buscando en el libro de auditoría" data-audit-loading className="flex flex-col gap-2 px-3 py-3">
             {/*
               Cinco filas, medidas junto al encabezado y el resumen: 325 px
               frente a 328 con cinco entradas a 360 px (#588). Las barras de

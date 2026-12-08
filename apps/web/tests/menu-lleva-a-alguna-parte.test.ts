@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fuenteLimpia } from '@iaxti/core/testing';
-import { RUTAS_SIN_REGLA_DE_PERMISO } from '../lib/nav';
+import { INTEGRACIONES_NAV, RUTAS_SIN_REGLA_DE_PERMISO } from '../lib/nav';
 
 /**
  * Un ítem del menú que lleva a un 404.
@@ -26,7 +26,7 @@ const APP = join(__dirname, '..', 'app');
 
 /** Las rutas que el menú promete, con el módulo que las declara. */
 function rutasDelMenu(): Array<{ modulo: string; path: string }> {
-  const salida: Array<{ modulo: string; path: string }> = [];
+  const salida: Array<{ modulo: string; path: string }> = [{ modulo: 'web', path: INTEGRACIONES_NAV.path }];
   for (const modulo of readdirSync(MODULOS)) {
     const yaml = join(MODULOS, modulo, 'module.yaml');
     if (!existsSync(yaml)) continue;
@@ -45,7 +45,8 @@ function paginas(dir = APP, prefijo = ''): string[] {
   const salida: string[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.isDirectory()) {
-      salida.push(...paginas(join(dir, e.name), `${prefijo}/${e.name}`));
+      const grupoDeRutas = e.name.startsWith('(') && e.name.endsWith(')');
+      salida.push(...paginas(join(dir, e.name), grupoDeRutas ? prefijo : `${prefijo}/${e.name}`));
     } else if (e.name === 'page.tsx') {
       salida.push(prefijo || '/');
     }

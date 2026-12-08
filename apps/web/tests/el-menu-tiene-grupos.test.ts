@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { INTEGRACIONES_NAV } from '../lib/nav';
 
 /**
  * Cada destino del menú declara a qué grupo va.
@@ -21,17 +22,12 @@ const RAIZ = join(__dirname, '..', '..', '..');
 const MODULOS = join(RAIZ, 'packages', 'modules');
 const SHELL = join(__dirname, '..', 'components', 'app-shell.tsx');
 
-/** Los grupos que el shell sabe ordenar, leídos de su propia constante. */
-function gruposDelShell(): string[] {
-  const m = /const ORDEN = \[([^\]]+)\]/.exec(readFileSync(SHELL, 'utf8'));
-  if (!m) throw new Error('no encontré la constante ORDEN en app-shell.tsx');
-  return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
-}
+const GRUPOS_CATALOGO = ['Trabajo', 'Clientes', 'Asistente', 'Resultados', 'Ajustes'];
+const GRUPOS_POR_SECCION = ['Asistente', 'Ajustes'];
 
-/** Los grupos que el shell muestra POR SECCIÓN, leídos de su constante. */
-function gruposPorSeccionDelShell(): string[] {
-  const m = /const POR_SECCION = new Set\(\[([^\]]+)\]\)/.exec(readFileSync(SHELL, 'utf8'));
-  if (!m) throw new Error('no encontré la constante POR_SECCION en app-shell.tsx');
+function seccionesDelShell(nombre: string): string[] {
+  const m = new RegExp(`const ${nombre} = \\[([^\\]]+)\\]`).exec(readFileSync(SHELL, 'utf8'));
+  if (!m) throw new Error(`no encontré ${nombre} en app-shell.tsx`);
   return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
 }
 
@@ -43,7 +39,12 @@ interface Destino {
 }
 
 function destinos(): Destino[] {
-  const salida: Destino[] = [];
+  const salida: Destino[] = [{
+    modulo: 'web',
+    label: INTEGRACIONES_NAV.label,
+    grupo: INTEGRACIONES_NAV.grupo ?? null,
+    seccion: INTEGRACIONES_NAV.seccion ?? null,
+  }];
   for (const modulo of readdirSync(MODULOS)) {
     const yaml = join(MODULOS, modulo, 'module.yaml');
     if (!existsSync(yaml)) continue;
@@ -51,7 +52,7 @@ function destinos(): Destino[] {
     const bloque = /^nav:\s*\n((?:\s+.*\n)+?)(?=^\S|$)/m.exec(texto);
     if (!bloque) continue;
     for (const linea of bloque[1].split('\n')) {
-      if (!linea.includes('label:')) continue;
+      if (linea.trim().startsWith('#') || !linea.includes('label:')) continue;
       const label = /label:\s*([^,}]+)/.exec(linea)?.[1].trim() ?? '?';
       const grupo = /grupo:\s*([^,}]+)/.exec(linea)?.[1].trim() ?? null;
       const seccion = /seccion:\s*([^,}]+)/.exec(linea)?.[1].trim() ?? null;
@@ -63,7 +64,7 @@ function destinos(): Destino[] {
 
 describe('el menú tiene grupos', () => {
   const todos = destinos();
-  const conocidos = gruposDelShell();
+  const conocidos = GRUPOS_CATALOGO;
 
   it('hay destinos que mirar', () => {
     expect(todos.length).toBeGreaterThanOrEqual(15);
@@ -74,19 +75,17 @@ describe('el menú tiene grupos', () => {
     const sin = todos.filter((d) => !d.grupo);
     expect(
       sin,
-      'Estos destinos no dicen a qué grupo van y caerían en Ajustes:\n' +
+      'Estos destinos no declaran grupo:\n' +
         sin.map((d) => `  ${d.label} (${d.modulo})`).join('\n'),
     ).toEqual([]);
   });
 
-  it('todos los grupos usados son de los que el shell ordena', () => {
-    // Un grupo desconocido se dibuja igual, al final. No es un error: es
-    // que nadie decidió dónde va.
+  it('todos los grupos usados pertenecen al catálogo de navegación', () => {
     const raros = [...new Set(todos.map((d) => d.grupo!))].filter((g) => !conocidos.includes(g));
     expect(
       raros,
-      `Grupos que el shell no sabe dónde poner y manda al final: ${raros.join(', ')}.\n` +
-        `Agrégalos a ORDEN en app-shell.tsx, o usa uno de: ${conocidos.join(', ')}.`,
+      `Grupos fuera del catálogo de navegación: ${raros.join(', ')}.\n` +
+        `Grupos conocidos: ${conocidos.join(', ')}.`,
     ).toEqual([]);
   });
 
@@ -108,12 +107,8 @@ describe('el menú tiene grupos', () => {
  * una pantalla suelta al final que nadie nota.
  */
 describe('los grupos por sección declaran su sección', () => {
-  const porSeccion = destinos().filter((d) => gruposPorSeccionDelShell().includes(d.grupo!));
-  const conocidas = (() => {
-    const m = /const ORDEN_SECCIONES = \[([^\]]+)\]/.exec(readFileSync(SHELL, 'utf8'));
-    if (!m) throw new Error('no encontré ORDEN_SECCIONES en app-shell.tsx');
-    return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
-  })();
+  const porSeccion = destinos().filter((d) => d.grupo && GRUPOS_POR_SECCION.includes(d.grupo));
+  const conocidas = [...seccionesDelShell('ORDEN_ASISTENTE'), ...seccionesDelShell('ORDEN_AJUSTES')];
 
   it('hay pantallas que mirar', () => {
     expect(porSeccion.length).toBeGreaterThanOrEqual(10);
@@ -134,7 +129,7 @@ describe('los grupos por sección declaran su sección', () => {
     expect(
       raras,
       `Secciones que el shell no sabe dónde poner: ${raras.join(', ')}.\n` +
-        `Agrégalas a ORDEN_SECCIONES, o usa una de: ${conocidas.join(', ')}.`,
+        `Secciones conocidas: ${conocidas.join(', ')}.`,
     ).toEqual([]);
   });
 

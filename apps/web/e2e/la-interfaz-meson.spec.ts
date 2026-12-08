@@ -161,7 +161,8 @@ for (const modo of ['dia', 'noche'] as const) {
         };
       });
 
-      expect(m.familia, 'la letra no es Instrument Sans').toMatch(/^"?Instrument Sans"?/);
+      const fuente = modo === 'dia' ? 'Instrument Sans' : 'Geist';
+      expect(m.familia, `la familia en modo ${modo} debe ser ${fuente}`).toMatch(new RegExp(`^"?${fuente}"?(?:,|$)`));
       // El ambiente de Pulso Vivo quedó transparente: o no hay imagen, o solo
       // degradados a transparente que no pintan nada.
       expect(m.ambiente.replace(/rgba\(0, 0, 0, 0\)|transparent/g, ''), 'el marco volvió a tener ambiente').not.toMatch(/rgb/);

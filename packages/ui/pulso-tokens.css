@@ -158,3 +158,36 @@
   --elevacion-accion:none;
   --elevacion-accion-hover:none;
 }
+
+/* Paleta del espacio de trabajo web. */
+[data-mode="noche"] {
+  --workspace-canvas:#0A0A0A;
+  --workspace-night-surface:#131416;
+  --workspace-night-raised:#1E1F21;
+  --workspace-night-rest:#242527;
+  --workspace-night-field:#1B1C1E;
+  --workspace-night-border:#28292B;
+  --workspace-night-border-strong:#65666A;
+  --workspace-night-highlight:#303133;
+  --workspace-night-text:#F0F0F0;
+  --workspace-night-text-body:#D2D2D4;
+  --workspace-night-text-muted:#AAAAB0;
+  --workspace-night-text-faint:#95959B;
+  --workspace-night-focus:#EEF0F2;
+  --workspace-night-action-text:#E8E8EC;
+  --workspace-night-action-soft:#262729;
+  --workspace-night-action-soft-br:#494A4D;
+}
+
+html[data-mode="dia"]:has(.iaxti-espacio) {
+  --bg:#F7F1E9;
+  --bg-raised:#FBF7F1;
+  --bg-rest:#EFE5D8;
+  --border:#E4D9CC;
+  --field-bg:#FBF7F1;
+  --canvas:#F7F1E9;
+  --panel:#FBF7F1;
+  --chrome:#F3EBE1;
+  --hero-surface:#FBF7F1;
+  --shade:#E4D9CC;
+}

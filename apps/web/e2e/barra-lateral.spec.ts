@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { comoAdmin } from './como-admin';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,14 +7,11 @@ interface Auth {
   accessToken: string;
   userId: string;
   tenantId: string;
-  /** El negocio donde la usuaria es ADMIN: el que tiene MÁS entradas (#1142). */
   tableTenantId: string;
 }
 
 const auth: Auth = JSON.parse(readFileSync(join(__dirname, '.auth.json'), 'utf8'));
 
-// La sesión se inyecta como la guardaría supabase-js, igual que el resto de la
-// suite: el token lo firmó run-e2e.mjs y la API lo verifica contra el JWKS local.
 test.beforeEach(async ({ page }) => {
   const sesion = {
     access_token: auth.accessToken,
@@ -33,181 +30,101 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-/**
- * «No veo los botones en la izquierda.»
- *
- * La barra lateral se arma con lo que devuelve `GET /me/modules`, así que
- * puede quedar vacía sin que nada falle: la pantalla carga, el encabezado está,
- * y donde iba el menú no hay nada. Toda la suite corre en viewport de celular
- * (es el criterio de salida de la Fase 2), y en celular la barra de shadcn es un
- * panel que sale de costado — o sea que el caso de escritorio, que es donde se
- * mira el menú, no lo estaba viendo NADIE.
- *
- * Esta prueba mira las dos anchuras y cuenta destinos de verdad.
- */
-async function destinos(page: import('@playwright/test').Page): Promise<string[]> {
-  /**
-   * Una sola pasada por el DOM, y no `count()` y después leer uno por uno.
-   *
-   * La versión anterior hacía N+1 viajes al navegador: contaba, y después
-   * pedía el texto de cada índice. Si la barra se vuelve a dibujar entre el
-   * conteo y la lectura —y se vuelve a dibujar, el armazón reacciona al
-   * negocio— el índice que ya se tenía apunta a un nodo que quedó desprendido,
-   * Playwright se queda esperándolo y la prueba muere en el timeout de 60 s.
-   *
-   * Lo vi en #789: la prueba pasó 1 de 3 corridas y el rojo decía «waiting for
-   * locator(...).nth(11)» sobre una barra que tiene 11 destinos. No era la
-   * barra, era la forma de leerla — y el síntoma apuntaba al menú, que es lo
-   * caro de un rojo así.
-   *
-   * `evaluateAll` resuelve el locator y lee los textos en el mismo instante,
-   * así que lo que vuelve es una foto coherente.
-   */
-  const items = await page
-    .locator('[data-sidebar="menu-button"]')
-    .evaluateAll((nodos) => nodos.map((n) => (n.textContent ?? '').trim()));
-  return items.filter((t) => t !== '');
+function barra(page: Page) {
+  return page.getByRole('navigation', { name: 'Navegación principal' });
 }
 
-test.describe('la barra lateral tiene destinos', () => {
-  test('en escritorio', async ({ page }) => {
+test.describe('la barra lateral del negocio', () => {
+  test('Inicio abre la barra y el perfil lleva a Configuración', async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
-    // El encabezado de la barra existe siempre; lo que se vacía es el contenido.
-    await expect(page.getByRole('link', { name: 'IAxTi, inicio' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'IAxTi, inicio', exact: true })).toBeVisible();
+    const destinos = barra(page);
+    await expect(destinos.getByRole('link').first()).toHaveAccessibleName('Inicio');
+    await expect(destinos.getByRole('link', { name: 'Bandeja', exact: true })).toBeVisible();
+    expect(await destinos.getByRole('link').count()).toBeGreaterThan(3);
+    await page.screenshot({ path: info.outputPath('barra-escritorio.png') });
 
-    const items = await destinos(page);
-    console.log(`escritorio · destinos en la barra (${items.length}):`, JSON.stringify(items));
-    await page.screenshot({ path: 'e2e/capturas/barra-escritorio.png', fullPage: false });
-
-    expect(
-      items.length,
-      'La barra lateral no tiene ningún destino. Sale de GET /me/modules: o la ' +
-        'llamada falló, o el registro no trae módulos activos.',
-    ).toBeGreaterThan(3);
-
-    // Lo primero de la barra es lo que se hace al empezar el día (#1324): la
-    // bandeja. El asistente dejó de abrir la barra — su grupo es UNA entrada
-    // que se mira más abajo, en `la-navegacion-dice-la-verdad.spec.ts`.
-    const primero = items[0];
-    expect(
-      primero,
-      'La bandeja dejó de ser el primer destino de la barra. El orden de #1324 es ' +
-        'Trabajo · Clientes · Asistente · Resultados · Ajustes: si la bandeja no abre, ' +
-        'la barra volvió a contar otra cosa.',
-    ).toBe('Bandeja');
-
-    // Lo que motivó el #635: las pantallas de ajustes quedaban detrás
-    // de un rótulo idéntico a los que NO se pueden tocar, y ahí viven conectar
-    // WhatsApp y prender la IA. Se cuenta lo que se VE, no lo que trae la API.
-    //
-    // La sección «Inteligencia» ya no existe (#1324): Conocimiento y
-    // Automatizaciones viven en el grupo Asistente, como pestañas de «Tu
-    // asistente», y para esta supervisora ni siquiera aparecen — piden
-    // permisos que no tiene, así que no aparecer es lo correcto.
-    for (const seccion of ['Canales', 'Tu negocio', 'Cuenta']) {
-      await expect(
-        page.getByRole('link', { name: seccion, exact: true }),
-        `"${seccion}" no está a la vista en la barra: los ajustes volvieron a ` +
-          'quedar escondidos detrás de un rótulo.',
-      ).toBeVisible();
-    }
+    const perfil = page.getByRole('button', { name: 'Perfil', exact: true });
+    await perfil.click();
+    await page.getByRole('menuitem', { name: 'Configuración', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Configuración', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(perfil).toBeFocused();
+    await expect(page).toHaveURL(/\/$/);
   });
 
-  test('la barra, en el negocio con MÁS entradas: cabe, o se ve que sigue', async ({ page }) => {
-    /*
-     * El presupuesto vertical de la barra, medido donde duele (#1108, #1142).
-     *
-     * «CONFIGURACIÓN» quedaba cortado por la mitad contra el filete del pie.
-     * #1108 apretó el aire —cabecera 187→127, pie 128→99— y dejó 32 px de
-     * sobra, con un comentario que decía que esto se pondría rojo «el día que
-     * alguien agregue una entrada de navegación».
-     *
-     * Nadie agregó nada. El caso peor YA EXISTÍA: con el negocio donde la
-     * usuaria es ADMIN, el menú no cabe. La guarda estaba midiendo el tenant
-     * cómodo, y una guarda que mide el caso cómodo no mide.
-     *
-     * Por eso la afirmación es otra, y es la que de verdad importa: un menú
-     * cargado de 42 px por entrada NO cabe, y eso es normal en cualquier CRM.
-     * Lo que no puede pasar es que se corte sin decirlo.
-     */
-    await page.setViewportSize({ width: 1440, height: 900 });
+  test('la barra muestra cuándo desborda en un negocio con más entradas', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 530 });
     await comoAdmin(page, auth);
-    await page.goto('/');
-    await expect(page.getByRole('button', { name: /^Ajustes \(/ })).toBeVisible();
+    await page.goto('/ajustes/bandeja');
+    await expect(barra(page).getByRole('list', { name: 'Ajustes', exact: true })).toBeVisible();
 
-    const barra = await page.evaluate(() => {
-      const c = document.querySelector('[data-sidebar="content"]') as HTMLElement;
-      const ultimo = c.lastElementChild as HTMLElement;
+    const medicion = await barra(page).evaluate((contenedor) => {
+      const ultimo = contenedor.lastElementChild!;
       return {
-        entradas: c.querySelectorAll('[data-sidebar="menu-button"]').length,
-        desborda: c.scrollHeight > c.clientHeight + 1,
-        marcada: c.dataset.desborda === 'true',
-        atenuada: getComputedStyle(c).maskImage !== 'none',
-        holgura: Math.round(c.getBoundingClientRect().bottom - ultimo.getBoundingClientRect().bottom),
+        entradas: contenedor.querySelectorAll('[data-sidebar="menu-button"]').length,
+        desborda: contenedor.scrollHeight > contenedor.clientHeight + 1,
+        marcada: contenedor.dataset.desborda === 'true',
+        atenuada: getComputedStyle(contenedor).maskImage !== 'none',
+        holgura: Math.round(contenedor.getBoundingClientRect().bottom - ultimo.getBoundingClientRect().bottom),
       };
     });
 
-    // Que de verdad estamos en el caso peor y no en otro tenant. Con el orden
-    // de #1324 son doce entradas: cuatro de Trabajo, dos de Clientes, una del
-    // asistente, una de resultados y las cuatro secciones de Ajustes.
-    expect(barra.entradas, 'este negocio tendría que ser el de más entradas').toBeGreaterThanOrEqual(12);
-
-    if (barra.desborda) {
-      expect(barra.marcada, 'la barra desborda y no quedó marcada: se corta en silencio').toBe(true);
-      expect(barra.atenuada, 'la barra desborda y no se atenúa: parece que la lista terminó').toBe(true);
-    } else {
-      // Si llegara a caber, la pista no debe estar: una señal permanente es ruido.
-      expect(barra.marcada).toBe(false);
-      expect(barra.holgura, 'cabe, así que nada puede quedar fuera').toBeGreaterThanOrEqual(0);
-    }
+    expect(medicion.entradas).toBeGreaterThanOrEqual(12);
+    expect(medicion.marcada).toBe(medicion.desborda);
+    if (medicion.desborda) expect(medicion.atenuada).toBe(true);
+    else expect(medicion.holgura).toBeGreaterThanOrEqual(0);
   });
 
-  test('donde la barra SÍ cabe, no hay pista de desborde', async ({ page }) => {
-    // La otra mitad: la atenuación aparece solo cuando hace falta. Sin esto,
-    // «marcar cuando desborda» podría ser «marcar siempre» y nadie lo notaría.
+  test('la barra no muestra desborde cuando cabe', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1400 });
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /^Ajustes \(/ })).toBeVisible();
-    const m = await page.evaluate(() => {
-      const c = document.querySelector('[data-sidebar="content"]') as HTMLElement;
-      return { desborda: c.scrollHeight > c.clientHeight + 1, marcada: c.dataset.desborda === 'true' };
-    });
-    expect(m.desborda, 'a 1400 px de alto esta barra tendría que caber').toBe(false);
-    expect(m.marcada).toBe(false);
+    await expect(barra(page).getByRole('link', { name: 'Bandeja', exact: true })).toBeVisible();
+    const medicion = await barra(page).evaluate((contenedor) => ({
+      desborda: contenedor.scrollHeight > contenedor.clientHeight + 1,
+      marcada: contenedor.dataset.desborda === 'true',
+    }));
+    expect(medicion).toEqual({ desborda: false, marcada: false });
   });
 
-  test('el grupo que se pliega SE VE que se pliega, y se recuerda', async ({ page }) => {
+  test('el rail conserva su estado al navegar y al volver y ofrece el tema', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
-    const boton = page.getByRole('button', { name: /^Ajustes \(/ });
-    // Es un control, no un rótulo: tiene rol de botón y dice si está abierto.
+    const panel = page.locator('[data-sidebar="sidebar"]');
+    const boton = panel.locator('[data-sidebar="trigger"]');
     await expect(boton).toHaveAttribute('aria-expanded', 'true');
-    await expect(boton.locator('svg')).toBeVisible();
-
     await boton.click();
     await expect(boton).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.getByRole('link', { name: 'Canales', exact: true })).toHaveCount(0);
+    const modo = await page.locator('html').getAttribute('data-mode');
+    await panel.getByRole('button', { name: 'Cambiar entre modo día y modo noche' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-mode', modo === 'dia' ? 'noche' : 'dia');
 
-    // Y se recuerda: antes era useState a secas y se volvía a plegar en cada
-    // navegación, así que abrirlo no servía de nada dos clics después.
-    await page.goto('/contactos');
-    await expect(page.getByRole('button', { name: /^Ajustes \(/ })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    await barra(page).getByRole('link', { name: 'Contactos', exact: true }).click();
+    await expect(page).toHaveURL(/\/contactos$/);
+    await expect(boton).toHaveAttribute('aria-expanded', 'false');
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(boton).toHaveAttribute('aria-expanded', 'false');
   });
 
-  test('en celular se puede abrir', async ({ page }) => {
+  test('en celular se elige negocio y el menú recupera el foco tras cerrar Configuración', async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 780 });
     await page.goto('/');
-    // En celular la barra está fuera de pantalla: sin el botón que la abre, no
-    // hay ninguna forma de llegar al menú.
-    const abrir = page.getByRole('button', { name: /barra|sidebar|menú/i });
-    await expect(abrir).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Negocio', exact: true })).toBeVisible();
+    const abrir = page.locator('.iaxti-cabecera-movil').getByRole('button', { name: 'Mostrar u ocultar el menú' });
     await abrir.click();
-    const items = await destinos(page);
-    console.log(`celular · destinos tras abrir (${items.length}):`, JSON.stringify(items));
-    await page.screenshot({ path: 'e2e/capturas/barra-celular.png' });
-    expect(items.length).toBeGreaterThan(3);
+    const menu = page.getByRole('dialog', { name: 'Menú principal', exact: true });
+    await expect(menu.getByRole('link', { name: 'Bandeja', exact: true })).toBeVisible();
+    expect(await barra(page).getByRole('link').count()).toBeGreaterThan(3);
+    await page.screenshot({ path: info.outputPath('barra-celular.png') });
+
+    await menu.getByRole('button', { name: 'Perfil', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Configuración', exact: true }).click();
+    const ajustes = page.getByRole('dialog', { name: 'Configuración', exact: true });
+    await expect(ajustes.getByRole('button', { name: 'Cerrar', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(ajustes).toHaveCount(0);
+    await expect(abrir).toBeFocused();
   });
 });

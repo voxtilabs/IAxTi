@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { comoAdmin } from './como-admin';
 import type { Franja } from '../components/horarios-de-atencion';
 import type { Cierre } from '../components/dias-cerrados';
 import type { RetencionDto } from '../components/retencion-del-negocio';
@@ -9,6 +8,7 @@ import type { CorridaDto } from '../components/evaluaciones';
 import type { TasaDto } from '../components/logro-del-objetivo';
 import type { QuePuedeHacerDto } from '../components/que-puede-hacer';
 import { join } from 'node:path';
+import { medirRegion } from './medir-region';
 
 /**
  * «Ningún esqueleto de alto distinto al del contenido: medido, no a ojo»
@@ -21,7 +21,7 @@ import { join } from 'node:path';
  *
  * ## Cómo mide, y por qué así
  *
- * Demora la petición y la contesta con un cuerpo propio. Lo primero que
+ * Retiene la respuesta hasta medir el esqueleto y la contesta con un cuerpo propio. Lo primero que
  * intenté fue dejar pasar la real, para medir contra los datos sembrados: no
  * se podía, porque el usuario del e2e NO tenía los permisos de estos cinco
  * paneles. Desde #57 sí tiene agenda personal; configurar el negocio sigue
@@ -62,11 +62,11 @@ import { join } from 'node:path';
 
 const auth = JSON.parse(readFileSync(join(__dirname, '.auth.json'), 'utf8'));
 const TOLERANCIA = 16;
-const DEMORA = 2_000;
 
 test.beforeEach(async ({ page }, testInfo) => {
   const actor = testInfo.title === 'sin el permiso, la pantalla no se dibuja ni ofrece reintentar'
-    ? { ...auth, ...auth.restricted } : auth;
+    ? { ...auth, ...auth.restricted }
+    : { ...auth, tenantId: auth.tableTenantId };
   await page.addInitScript((auth) => {
     localStorage.setItem('iaxti-tenant', auth.tenantId);
     localStorage.setItem('sb-127-auth-token', JSON.stringify({ access_token: auth.accessToken,
@@ -152,9 +152,9 @@ const PANELES: Array<{
   previas?: Array<{ ruta: string; cuerpo: unknown }>;
 }> = [
   { titulo: 'Cuánto se guardan las conversaciones', pantalla: '/ajustes/bandeja', ruta: '**/v1/settings/retencion', cuerpo: RETENCION },
-  { titulo: 'Horario de atención', pantalla: '/agenda', ruta: '**/v1/agenda/disponibilidad', cuerpo: FRANJAS },
-  { titulo: 'Recordatorios de cita', pantalla: '/agenda', ruta: '**/v1/agenda/recordatorios', cuerpo: RECORDATORIOS },
-  { titulo: 'Días que no abro', pantalla: '/agenda', ruta: '**/v1/agenda/cierres*', cuerpo: CIERRES },
+  { titulo: 'Horario de atención', pantalla: '/agenda?vista=disponibilidad', ruta: '**/v1/agenda/disponibilidad', cuerpo: FRANJAS },
+  { titulo: 'Recordatorios de cita', pantalla: '/agenda?vista=recordatorios', ruta: '**/v1/agenda/recordatorios', cuerpo: RECORDATORIOS },
+  { titulo: 'Días que no abro', pantalla: '/agenda?vista=disponibilidad', ruta: '**/v1/agenda/cierres*', cuerpo: CIERRES },
   { titulo: 'Evaluaciones del asistente', pantalla: PAGINA_DEL_ASISTENTE, ruta: '**/v1/agents/*/evals', cuerpo: CORRIDAS,
     previas: [{ ruta: '**/v1/agents', cuerpo: ASISTENTES }] },
   { titulo: 'Logro del objetivo', pantalla: PAGINA_DEL_ASISTENTE, ruta: '**/v1/agents/*/objetivo', cuerpo: TASA,
@@ -163,44 +163,39 @@ const PANELES: Array<{
     previas: [{ ruta: '**/v1/agents', cuerpo: ASISTENTES }] },
 ];
 
-async function alto(page: Page, titulo: string): Promise<number> {
-  const caja = await page.getByRole('region', { name: titulo }).first().boundingBox();
-  expect(caja, `no se pudo medir «${titulo}»`).not.toBeNull();
-  return caja!.height;
+async function dejarRespuestaPendiente(page: Page, ruta: string, cuerpo: unknown): Promise<() => void> {
+  let liberar!: () => void;
+  const pendiente = new Promise<void>((resolver) => { liberar = resolver; });
+  await page.route(ruta, async (respuesta) => {
+    await pendiente;
+    await respuesta.fulfill({ json: cuerpo });
+  });
+  return liberar;
 }
 
 for (const panel of PANELES) {
   test(`el esqueleto de «${panel.titulo}» tiene el alto del contenido`, async ({ page }) => {
-    // Los cinco paneles viven en pantallas de configuración, o sea de ADMIN.
-    // Hasta #815 daba igual —la pantalla se dibujaba sin el permiso— y estas
-    // pruebas medían el alto de algo que la usuaria del seed no podía ver.
-    await comoAdmin(page, auth);
     for (const previa of panel.previas ?? []) {
       await page.route(previa.ruta, (r) => r.fulfill({ json: previa.cuerpo }));
     }
-    await page.route(panel.ruta, async (r) => {
-      // `fulfill` y NO `continue()`: con `continue()` la petición a la API
-      // —que es otro origen— no volvía nunca y los cinco paneles quedaban con
-      // el esqueleto puesto para siempre. `fulfill` es además el patrón que ya
-      // usan `bandeja-scroll` y `reportes-rendimiento`.
-      await new Promise((listo) => setTimeout(listo, DEMORA));
-      await r.fulfill({ json: panel.cuerpo });
-    });
-    await page.goto(panel.pantalla);
+    const liberar = await dejarRespuestaPendiente(page, panel.ruta, panel.cuerpo);
+    try {
+      await page.goto(panel.pantalla);
+      const region = page.getByRole('region', { name: panel.titulo }).first();
+      await expect(region).toHaveAttribute('aria-busy', 'true');
+      const esqueleto = (await medirRegion(region)).height;
 
-    const region = page.getByRole('region', { name: panel.titulo }).first();
-    // El esqueleto: mismo nombre accesible, `aria-busy` puesto.
-    await expect(region).toHaveAttribute('aria-busy', 'true');
-    const esqueleto = await alto(page, panel.titulo);
+      liberar();
+      await expect(region).not.toHaveAttribute('aria-busy', 'true');
+      const contenido = (await medirRegion(region)).height;
 
-    // Y el contenido, cuando la petición demorada por fin vuelve.
-    await expect(region).not.toHaveAttribute('aria-busy', 'true', { timeout: DEMORA + 10_000 });
-    const contenido = await alto(page, panel.titulo);
-
-    expect(
-      Math.abs(esqueleto - contenido),
-      `esqueleto ${esqueleto}px vs contenido ${contenido}px: ajustá el \`alto\` del PanelCargando`,
-    ).toBeLessThanOrEqual(TOLERANCIA);
+      expect(
+        Math.abs(esqueleto - contenido),
+        `esqueleto ${esqueleto}px vs contenido ${contenido}px: ajustá el \`alto\` del PanelCargando`,
+      ).toBeLessThanOrEqual(TOLERANCIA);
+    } finally {
+      liberar();
+    }
   });
 }
 
@@ -219,29 +214,29 @@ for (const panel of PANELES) {
 for (const modo of ['dia', 'noche']) {
   test(`el esqueleto a 360 px en ${modo} no desborda ni se pierde en el fondo`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 900 });
-    await comoAdmin(page, auth);
-    await page.route('**/v1/agenda/disponibilidad', async (r) => {
-      await new Promise((listo) => setTimeout(listo, DEMORA));
-      await r.fulfill({ json: FRANJAS });
-    });
-    await page.goto('/agenda');
-    await page.evaluate((modo) => document.documentElement.setAttribute('data-mode', modo), modo);
+    const liberar = await dejarRespuestaPendiente(page, '**/v1/agenda/disponibilidad', FRANJAS);
+    try {
+      await page.goto('/agenda?vista=disponibilidad');
+      await page.evaluate((modo) => document.documentElement.setAttribute('data-mode', modo), modo);
 
-    const region = page.getByRole('region', { name: 'Horario de atención' }).first();
-    await expect(region).toHaveAttribute('aria-busy', 'true');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const region = page.getByRole('region', { name: 'Horario de atención' }).first();
+      await expect(region).toHaveAttribute('aria-busy', 'true');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-    // Y que la silueta se VEA: `bg-rest` sobre el fondo del modo. Un esqueleto
-    // del mismo color que su fondo ocupa el lugar correcto y no comunica nada.
-    const colores = await region.evaluate((seccion) => {
-      const barra = seccion.querySelector('div > div');
-      return {
-        barra: getComputedStyle(barra as Element).backgroundColor,
-        fondo: getComputedStyle(seccion).backgroundColor,
-      };
-    });
-    expect(colores.barra).not.toBe(colores.fondo);
-    expect(colores.barra).not.toBe('rgba(0, 0, 0, 0)');
+      // Y que la silueta se VEA: `bg-rest` sobre el fondo del modo. Un esqueleto
+      // del mismo color que su fondo ocupa el lugar correcto y no comunica nada.
+      const colores = await region.evaluate((seccion) => {
+        const barra = seccion.querySelector('div > div');
+        return {
+          barra: getComputedStyle(barra as Element).backgroundColor,
+          fondo: getComputedStyle(seccion).backgroundColor,
+        };
+      });
+      expect(colores.barra).not.toBe(colores.fondo);
+      expect(colores.barra).not.toBe('rgba(0, 0, 0, 0)');
+    } finally {
+      liberar();
+    }
   });
 }
 
@@ -275,7 +270,7 @@ test('sin el permiso, la pantalla no se dibuja ni ofrece reintentar', async ({ p
   ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
 
-  await page.goto('/agenda');
+  await page.goto('/agenda?vista=disponibilidad');
   await expect(page.getByText('Esto no es para ti', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Horario de atención' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
@@ -292,7 +287,6 @@ test('sin el permiso, la pantalla no se dibuja ni ofrece reintentar', async ({ p
  * que no se puede provocar con una cuenta fija.
  */
 test('un 403 de un panel, dentro de una pantalla que sí se abre, no ofrece reintentar', async ({ page }) => {
-  await comoAdmin(page, auth);
   await page.route('**/v1/settings/retencion', (r) =>
     r.fulfill({
       status: 403,
@@ -309,7 +303,6 @@ test('un 403 de un panel, dentro de una pantalla que sí se abre, no ofrece rein
 });
 
 test('una caída sí ofrece reintentar, con el identificador para pedir ayuda', async ({ page }) => {
-  await comoAdmin(page, auth);
   await page.route('**/v1/settings/retencion', (r) =>
     r.fulfill({
       status: 500,
@@ -342,34 +335,21 @@ test('una caída sí ofrece reintentar, con el identificador para pedir ayuda', 
  * escucha, este disparo no hace nada y la petición nueva nunca sale.
  */
 test('al cambiar de negocio, la pantalla vuelve a preguntar', async ({ page }) => {
-  await comoAdmin(page, auth);
   const pedidos: string[] = [];
   await page.route('**/v1/settings/retencion', (r) => {
-    pedidos.push(r.request().headers()['x-tenant-id'] ?? '');
-    return r.fulfill({ json: { months: 24, cutoff: null, deferredUntil: null } });
+    const tenant = r.request().headers()['x-tenant-id'] ?? '';
+    pedidos.push(tenant);
+    return r.fulfill({ json: { months: tenant === auth.campaignTenantId ? 12 : 24, cutoff: null, deferredUntil: null } });
   });
   await page.goto('/ajustes/bandeja');
-  await expect(page.getByRole('region', { name: 'Cuánto se guardan las conversaciones' })).toBeVisible();
-  expect(pedidos).toHaveLength(1);
+  const panel = page.getByRole('region', { name: 'Cuánto se guardan las conversaciones' });
+  await expect(panel).toContainText('Tu plan guarda 24 meses');
+  expect(pedidos[0]).toBe(auth.tableTenantId);
 
-  // El otro negocio, y el aviso que da el selector.
-  await page.evaluate(() => {
-    localStorage.setItem('iaxti-tenant', '00000000-0000-4000-8000-00000000b002');
+  await page.evaluate((tenant) => {
+    localStorage.setItem('iaxti-tenant', tenant);
     window.dispatchEvent(new Event('iaxti-tenant-changed'));
-  });
-  /**
-   * Lo que se afirma es que SALIÓ una petición por el negocio nuevo, no un
-   * total de peticiones.
-   *
-   * Escrita contra el total daba tres, y la tercera enseñó algo: el selector
-   * de negocio también escucha el evento, ve que este id no es de los que
-   * este usuario tiene, y lo devuelve al válido. O sea que la pantalla siguió
-   * los DOS cambios —el falso y la corrección—, que es exactamente lo que
-   * tiene que hacer. Contar peticiones habría convertido ese acierto en rojo.
-   */
-  await expect(async () => {
-    expect(pedidos).toContain('00000000-0000-4000-8000-00000000b002');
-  }).toPass({ timeout: 5_000 });
-  // Y la primera fue por el negocio de la sesión, no por el inventado.
-  expect(pedidos[0]).not.toBe('00000000-0000-4000-8000-00000000b002');
+  }, auth.campaignTenantId);
+  await expect(panel).toContainText('Tu plan guarda 12 meses');
+  expect(pedidos).toContain(auth.campaignTenantId);
 });

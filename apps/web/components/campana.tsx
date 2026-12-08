@@ -1,10 +1,10 @@
 'use client';
 
-import { Bell } from 'lucide-react';
+import { AtSign, Bell, Clock3, CreditCard, ListTodo, MessageSquare, Settings2, ShieldAlert, Sparkles, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AvisoResultado, Badge, Button, DropdownMenu, DropdownMenuContent,
-  DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  AvisoResultado, Button, DropdownMenu, DropdownMenuContent,
+  DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
   EstadoVacio, Skeleton, toast, useSession,
 } from '@iaxti/ui/react';
 import { useArranque } from './arranque';
@@ -12,6 +12,7 @@ import { useSelectedTenant } from './tenant-switcher';
 import { ApiError, apiFetch, avisoDe, type Aviso } from '../lib/api';
 import { AvisoDeCarga } from './aviso-de-carga';
 import type { Carga } from './use-carga';
+import estilos from './campana.module.css';
 
 export interface AvisoDto {
   id: string;
@@ -25,6 +26,16 @@ export interface AvisoDto {
 }
 export interface AvisosDto { items: AvisoDto[]; unread: number }
 type CargaDeAvisos = Carga<AvisosDto> | { estado: 'modulo-apagado' };
+const ICONO_DE_AVISO: Record<string, LucideIcon> = {
+  conversacion_sin_dueno: MessageSquare,
+  sla_vencido: Clock3,
+  mencion: AtSign,
+  tarea_vencida: ListTodo,
+  cuota_ia: Sparkles,
+  calidad_numero: ShieldAlert,
+  pago_recibido: CreditCard,
+  estado_cuenta: ShieldAlert,
+};
 
 export function Campana() {
   const { session } = useSession();
@@ -155,10 +166,10 @@ function CampanaDelNegocio({ tenant }: { tenant: string }) {
       <DropdownMenuTrigger asChild>
         <Button variant="fantasma" size="icono" aria-label={`Avisos${unread ? `, ${unread} sin leer` : ''}`} className="relative">
           <Bell className="size-5" aria-hidden />
-          {unread > 0 && <span className="dato absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-boton bg-action px-1 text-rotulo font-semibold text-white">{unread > 9 ? '9+' : unread}</span>}
+          {unread > 0 && <span className={estilos.contador} aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-2rem)]" onKeyDownCapture={(e) => {
+      <DropdownMenuContent align="end" className={estilos.panel} onKeyDownCapture={(e) => {
         // Radix recorre sus items con flechas y bloquea Tab. Este panel también
         // contiene las acciones nativas de EstadoVacio/AvisoDeCarga: Tab debe
         // alcanzarlas sin duplicar esos componentes ni perder el foco del menú.
@@ -173,24 +184,25 @@ function CampanaDelNegocio({ tenant }: { tenant: string }) {
           : (actual + (e.shiftKey ? -1 : 1) + controles.length) % controles.length;
         controles[siguiente].focus();
       }}>
-        <div className="flex min-h-control items-center justify-between gap-2 px-3">
-          <DropdownMenuLabel className="p-0">Avisos</DropdownMenuLabel>
-          {unread > 0 && <DropdownMenuItem asChild disabled={marcando || recargando} onSelect={(e) => { e.preventDefault(); void marcar(); }} className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"><Button variant="fantasma" size="chico" disabled={marcando || recargando}>{marcando ? 'Marcando…' : 'Marcar todo leído'}</Button></DropdownMenuItem>}
+        <div className={estilos.cabecera}>
+          <DropdownMenuLabel className={estilos.titulo}><Bell aria-hidden="true" /> Avisos</DropdownMenuLabel>
+          {unread > 0 && <DropdownMenuItem asChild disabled={marcando || recargando} onSelect={(e) => { e.preventDefault(); void marcar(); }}><Button variant="fantasma" size="chico" className={estilos.marcar} disabled={marcando || recargando}>{marcando ? 'Marcando…' : 'Marcar todo leído'}</Button></DropdownMenuItem>}
         </div>
-        <DropdownMenuSeparator />
         {/* El panel conserva sus 320 px en carga, vacío y contenido: la lista
             desplaza por dentro. El e2e mide este mismo marco en ambos estados. */}
-        <section aria-label="Lista de avisos" aria-busy={carga.estado === 'cargando' || recargando} className="h-80 overflow-y-auto">
+        <section aria-label="Lista de avisos" aria-busy={carga.estado === 'cargando' || recargando} className={estilos.lista}>
           {carga.estado === 'cargando' && <div role="status" aria-label="Cargando avisos" className="flex flex-col gap-3 p-3">
             {[0, 1, 2].map((fila) => <div key={fila} className="flex flex-col gap-2"><Skeleton className="h-5 w-3/4" /><Skeleton className="h-4 w-full" /></div>)}
           </div>}
           {carga.estado === 'modulo-apagado' && <p className="p-3 text-sm text-muted">Los avisos están desactivados en la plataforma.</p>}
           {carga.estado !== 'modulo-apagado' && <AvisoDeCarga carga={carga} onReintentar={() => void cargar()} sinPermiso="No tienes permiso para ver los avisos. Pide acceso a quien administra tu negocio." />}
           {aviso && <AvisoResultado tono="error" persistente>{aviso.texto}{aviso.rastro && <span className="dato mt-1 block text-rotulo">{aviso.rastro}</span>}</AvisoResultado>}
-          {dato && items.length === 0 && <EstadoVacio compacto titulo="Nada nuevo por ahora" descripcion="Aquí aparecerán las menciones, tareas y novedades de tu negocio. Puedes elegir qué avisos recibir." accion={{ etiqueta: 'Configurar avisos', href: '/ajustes/notificaciones' }} />}
+          {dato && items.length === 0 && <EstadoVacio compacto className={estilos.vacio} titulo="Nada nuevo por ahora" descripcion="Aquí aparecerán las menciones, tareas y novedades de tu negocio. Puedes elegir qué avisos recibir." accion={{ etiqueta: 'Configurar avisos', href: '/ajustes/notificaciones', icono: <Settings2 aria-hidden="true" /> }} />}
           {dato && items.length > 0 && <ul>
-            {items.map((n) => <li key={n.id}>
-              <DropdownMenuItem asChild onSelect={(e) => e.preventDefault()} className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"><a href={n.link ?? '#'} className="block min-h-control rounded-campo px-3 py-2 transition-colors hover:bg-rest" onClick={(e) => {
+            {items.map((n) => {
+              const Icono = ICONO_DE_AVISO[n.type] ?? Bell;
+              return <li key={n.id}>
+              <DropdownMenuItem asChild onSelect={(e) => e.preventDefault()}><a href={n.link ?? '#'} className={estilos.aviso} data-no-leido={!n.readAt || undefined} onClick={(e) => {
                 if (n.readAt) return;
                 if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) {
                   // La página actual permanece abierta y puede avisar del fallo.
@@ -204,10 +216,14 @@ function CampanaDelNegocio({ tenant }: { tenant: string }) {
                 e.preventDefault();
                 void marcar([n.id]).then((ok) => { if (ok) window.location.assign(n.link ?? '#'); });
               }}>
-                <span className="flex items-center gap-2"><span className={`text-sm ${n.readAt ? 'text-muted' : 'font-medium text-ink'}`}>{n.title}</span>{n.groupCount > 1 && <Badge role="action">×{n.groupCount}</Badge>}</span>
-                {n.body && <span className="block truncate text-xs text-muted">{n.body}</span>}
+                <Icono className={estilos.iconoAviso} aria-hidden="true" />
+                <span className={estilos.contenidoAviso}>
+                  <span className={estilos.asunto}>{n.title}{n.groupCount > 1 && <span className={estilos.cantidad}>×{n.groupCount}</span>}</span>
+                  {n.body && <span className={estilos.mensaje}>{n.body}</span>}
+                </span>
               </a></DropdownMenuItem>
-            </li>)}
+              </li>;
+            })}
           </ul>}
         </section>
       </DropdownMenuContent>
