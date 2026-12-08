@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { comoAdmin } from './como-admin';
+import { medirRegion } from './medir-region';
 import type { RetencionDto } from '../components/retencion-del-negocio';
 import type { ConfigDto } from '../components/recordatorios-de-cita';
 import type { CorridaDto } from '../components/evaluaciones';
@@ -35,16 +36,6 @@ async function focoVisible(page: Page, control: Locator) {
   expect(parseFloat(foco.width)).toBeGreaterThanOrEqual(2);
   expect(foco.style).not.toBe('none');
   expect(foco.color).not.toBe('rgba(0, 0, 0, 0)');
-}
-
-async function medirRegion(region: Locator) {
-  let caja: Awaited<ReturnType<Locator['boundingBox']>>;
-  // La transición puede reemplazar el nodo entre resolver el locator y medirlo.
-  await expect.poll(async () => {
-    caja = await region.boundingBox();
-    return caja?.height ?? 0;
-  }).toBeGreaterThan(0);
-  return caja!;
 }
 
 const paneles = [

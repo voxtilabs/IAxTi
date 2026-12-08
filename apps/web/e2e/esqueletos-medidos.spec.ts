@@ -8,6 +8,7 @@ import type { CorridaDto } from '../components/evaluaciones';
 import type { TasaDto } from '../components/logro-del-objetivo';
 import type { QuePuedeHacerDto } from '../components/que-puede-hacer';
 import { join } from 'node:path';
+import { medirRegion } from './medir-region';
 
 /**
  * «Ningún esqueleto de alto distinto al del contenido: medido, no a ojo»
@@ -162,12 +163,6 @@ const PANELES: Array<{
     previas: [{ ruta: '**/v1/agents', cuerpo: ASISTENTES }] },
 ];
 
-async function alto(page: Page, titulo: string): Promise<number> {
-  const caja = await page.getByRole('region', { name: titulo }).first().boundingBox();
-  expect(caja, `no se pudo medir «${titulo}»`).not.toBeNull();
-  return caja!.height;
-}
-
 async function dejarRespuestaPendiente(page: Page, ruta: string, cuerpo: unknown): Promise<() => void> {
   let liberar!: () => void;
   const pendiente = new Promise<void>((resolver) => { liberar = resolver; });
@@ -188,11 +183,11 @@ for (const panel of PANELES) {
       await page.goto(panel.pantalla);
       const region = page.getByRole('region', { name: panel.titulo }).first();
       await expect(region).toHaveAttribute('aria-busy', 'true');
-      const esqueleto = await alto(page, panel.titulo);
+      const esqueleto = (await medirRegion(region)).height;
 
       liberar();
       await expect(region).not.toHaveAttribute('aria-busy', 'true');
-      const contenido = await alto(page, panel.titulo);
+      const contenido = (await medirRegion(region)).height;
 
       expect(
         Math.abs(esqueleto - contenido),
