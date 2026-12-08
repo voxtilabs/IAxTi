@@ -36,6 +36,17 @@ async function focoVisible(page: Page, control: Locator) {
   expect(foco.style).not.toBe('none');
   expect(foco.color).not.toBe('rgba(0, 0, 0, 0)');
 }
+
+async function medirRegion(region: Locator) {
+  let caja: Awaited<ReturnType<Locator['boundingBox']>>;
+  // La transición puede reemplazar el nodo entre resolver el locator y medirlo.
+  await expect.poll(async () => {
+    caja = await region.boundingBox();
+    return caja?.height ?? 0;
+  }).toBeGreaterThan(0);
+  return caja!;
+}
+
 const paneles = [
   // La retención es una configuración: months:null significa «sin límite»,
   // nunca una colección vacía. No se inventa un estado que el contrato no tiene.
@@ -97,7 +108,7 @@ for (const modo of ['dia', 'noche']) for (const panel of paneles) for (const est
         : page.getByRole('region', { name: panel.titulo }).first();
       const silueta = region.locator('.animate-pulse').first();
       await expect(silueta).toBeVisible();
-      const antes = (await region.boundingBox())!;
+      const antes = await medirRegion(region);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const colores = await silueta.evaluate((el) => {
         let padre = el.parentElement;
@@ -113,7 +124,7 @@ for (const modo of ['dia', 'noche']) for (const panel of paneles) for (const est
         await expect(region.getByText(resultado, { exact: true })).toBeVisible();
       }
       await expect(region.locator('.animate-pulse')).toHaveCount(0);
-      const despues = (await region.boundingBox())!;
+      const despues = await medirRegion(region);
       const medidas = testInfo.outputPath('medidas.json');
       writeFileSync(medidas, JSON.stringify({ panel: panel.nombre, estado, modo, ancho: 360, tolerancia: 16, antes, despues, diferencia: Math.abs(antes.height - despues.height) }, null, 2));
       await testInfo.attach('medidas', { path: medidas, contentType: 'application/json' });
