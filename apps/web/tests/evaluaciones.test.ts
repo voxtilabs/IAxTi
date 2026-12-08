@@ -11,11 +11,13 @@ import { join } from 'node:path';
  * saber por qué.
  */
 const PANEL = readFileSync(join(__dirname, '..', 'components', 'evaluaciones.tsx'), 'utf8');
-const PAGINA = readFileSync(join(__dirname, '..', 'app', 'ajustes', 'ia', 'page.tsx'), 'utf8');
+const CONTENIDO = readFileSync(join(__dirname, '..', 'components', 'contenido-ajustes-ia.tsx'), 'utf8');
+const PAGINA = readFileSync(join(__dirname, '..', 'app', '(negocio)', 'ajustes', 'ia', 'page.tsx'), 'utf8');
 
 describe('las evaluaciones del asistente', () => {
   it('viven donde se cambia el asistente', () => {
-    expect(PAGINA).toContain('Evaluaciones');
+    expect(PAGINA).toContain('<ContenidoAjustesIa />');
+    expect(CONTENIDO).toContain('<Evaluaciones />');
   });
 
   it('muestra la COMPARACIÓN, no un número suelto', () => {

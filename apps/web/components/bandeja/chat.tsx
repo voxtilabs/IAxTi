@@ -2,10 +2,29 @@
 
 import { AvisoResultado, toast } from '@iaxti/ui/react';
 
-import { Bot, Paperclip, ThumbsDown, ThumbsUp } from 'lucide-react';
-
-import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  ArrowLeft,
+  Bot,
+  Check,
+  CheckCheck,
+  Clock3,
+  Ellipsis,
+  Info,
+  Keyboard,
+  PanelRightClose,
+  PanelRightOpen,
+  Paperclip,
+  Send,
+  ThumbsDown,
+  ThumbsUp,
+  TriangleAlert,
+  UserRound,
+} from 'lucide-react';
+
+import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Avatar,
   Badge,
   Button,
   Dialog,
@@ -20,17 +39,11 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  IconoAlerta,
-  IconoCheck,
-  IconoChevronAbajo,
-  IconoDobleCheck,
-  IconoEnviar,
-  IconoPersona,
-  IconoReloj,
-  IconoVolver,
   Input,
+  Skeleton,
   Textarea,
   cn,
+  nombreVisible,
   useArrastre,
 } from '@iaxti/ui/react';
 import {
@@ -48,6 +61,8 @@ import {
   type Aviso,
 } from '../../lib/api';
 import { ESTADOS, PRIORIDADES, insigniaDePrioridad } from './estado';
+import { CanalBandeja } from './canal-bandeja';
+import styles from './chat-detalles.module.css';
 
 /** Cuántos valores pide una plantilla: el mayor índice, como en el servidor. */
 function cuantasVariables(p: PlantillaDto): number {
@@ -57,17 +72,25 @@ function cuantasVariables(p: PlantillaDto): number {
 
 function HoraDato({ iso }: { iso: string }) {
   const d = new Date(iso);
-  const hh = `${d.getHours()}`.padStart(2, '0');
-  const mm = `${d.getMinutes()}`.padStart(2, '0');
-  return <time dateTime={iso} className="dato text-faint">{hh}:{mm}</time>;
+  return <time dateTime={iso} title={d.toLocaleString('es-CL')}>{d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</time>;
 }
 
 function Entrega({ estado }: { estado: Mensaje['deliveryStatus'] }) {
-  if (estado === 'read') return <IconoDobleCheck className="h-3.5 w-3.5 text-action-text" aria-label="Leído" />;
-  if (estado === 'delivered') return <IconoDobleCheck className="h-3.5 w-3.5 text-faint" aria-label="Entregado" />;
-  if (estado === 'sent') return <IconoCheck className="h-3.5 w-3.5 text-faint" aria-label="Enviado" />;
-  if (estado === 'failed') return <IconoAlerta className="h-3.5 w-3.5 text-bad-text" aria-label="Falló" />;
-  return <IconoReloj className="h-3.5 w-3.5 text-faint" aria-label="En cola" />;
+  if (estado === 'read') return <CheckCheck className={cn(styles.iconoDato, 'text-action-text')} role="img" aria-label="Leído" />;
+  if (estado === 'delivered') return <CheckCheck className={cn(styles.iconoDato, 'text-faint')} role="img" aria-label="Entregado" />;
+  if (estado === 'sent') return <Check className={cn(styles.iconoDato, 'text-faint')} role="img" aria-label="Enviado" />;
+  if (estado === 'failed') return <TriangleAlert className={cn(styles.iconoDato, 'text-bad-text')} role="img" aria-label="Falló" />;
+  return <Clock3 className={cn(styles.iconoDato, 'text-faint')} role="img" aria-label="En cola" />;
+}
+
+function IconoConversacionesVacias() {
+  return (
+    <svg className={styles.iconoChatVacio} width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path className={styles.dialogoPosterior} d="M32 15.5h3a4 4 0 0 1 4 4V37l-6.5-4.5h-8a4.5 4.5 0 0 1-4.1-2.7" />
+      <path d="M10 6.5h14a4.5 4.5 0 0 1 4.5 4.5v10a4.5 4.5 0 0 1-4.5 4.5H12l-6.5 5V11A4.5 4.5 0 0 1 10 6.5Z" />
+      <path d="M11.5 13.5h11m-11 5.5H19" />
+    </svg>
+  );
 }
 
 /**
@@ -86,6 +109,9 @@ export interface LimitesDeAdjunto {
 
 export interface ChatProps {
   detalle: ConversacionDetalle | null;
+  cargando?: boolean;
+  errorDeApertura?: Aviso | null;
+  onReintentarApertura?: () => void;
   mensajes: Mensaje[] | null;
   atajos: QuickReplyDto[];
   sugerencia: SugerenciaDto | null;
@@ -93,6 +119,7 @@ export interface ChatProps {
   sinSugerencia: { codigo: string; texto: string; queHacer?: string; loArreglaElNegocio: boolean } | null;
   /** Modo efectivo del copiloto; null = módulo agents apagado. */
   modo: 'assist' | 'autonomous' | 'off' | null;
+  cambiandoModo?: boolean;
   miId: string;
   aviso: Aviso | null;
   /** Qué acepta este canal; null mientras carga o si la ruta falló. */
@@ -104,6 +131,9 @@ export interface ChatProps {
   onVerAnteriores?: () => void | Promise<void>;
   onVolver: () => void;
   onVerFicha: () => void;
+  fichaEscritorio?: { abierta: boolean; alternar: () => void; id: string };
+  accionesDetalle?: HTMLDivElement | null;
+  botonFichaMovil?: Ref<HTMLButtonElement>;
   /**
    * Responde. El adjunto es opcional: una foto sola ya es un mensaje (#458).
    *
@@ -218,10 +248,11 @@ function enCastellano(herramienta: string): string {
 }
 
 export function Chat({
-  detalle, mensajes, atajos, sugerencia, sinSugerencia, modo, miId, aviso,
+  detalle, mensajes, atajos, sugerencia, sinSugerencia, modo, cambiandoModo, miId, aviso,
+  cargando, errorDeApertura, onReintentarApertura,
   hayAnteriores, trayendoAnteriores, onVerAnteriores,
   onReintentar, reintentando,
-  onVolver, onVerFicha, onResponder, onAsignar, onEstado, onPrioridad, onSugerencia, onModo, onCobrar, onCrearOportunidad,
+  onVolver, onVerFicha, fichaEscritorio, accionesDetalle, botonFichaMovil, onResponder, onAsignar, onEstado, onPrioridad, onSugerencia, onModo, onCobrar, onCrearOportunidad,
   plantillas, onCargarPlantillas, onEnviarPlantilla, onAbrirAdjunto, limitesDeAdjunto,
 }: ChatProps) {
   const [motivoAbajo, setMotivoAbajo] = useState(false);
@@ -240,6 +271,7 @@ export function Chat({
   const [valores, setValores] = useState<string[]>([]);
   const [mandandoPlantilla, setMandandoPlantilla] = useState(false);
   const [motivo, setMotivo] = useState('');
+  const botonPlantilla = useRef<HTMLButtonElement>(null);
   const historialRef = useRef<HTMLDivElement>(null);
   const estabaAbajo = useRef(true);
   /** Alto del historial antes de pegar los anteriores, para no perder el lugar. */
@@ -339,11 +371,31 @@ export function Chat({
 
   if (!detalle) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-        <p className="rotulo">Bandeja</p>
-        <p className="max-w-xs text-body">Elige una conversación de la lista para atenderla aquí.</p>
-        <Button variant="secundario" size="chico" className="mt-2 lg:hidden" onClick={onVolver}>
-          <IconoVolver className="h-4 w-4" /> Ver la lista
+      <div className={styles.chatSinHilo}>
+        {cargando ? (
+          <div role="status" className={styles.cargaChat}>
+            <span className="sr-only">Cargando conversación</span>
+            <Skeleton className="h-9 w-48 max-w-full" />
+            <Skeleton className="mt-6 h-16 w-3/5" />
+            <Skeleton className="ml-auto mt-4 h-14 w-2/5" />
+          </div>
+        ) : errorDeApertura ? (
+          <div className={styles.errorChat}>
+            <AvisoResultado tono="error" persistente>
+              <p>{errorDeApertura.texto}</p>
+              {errorDeApertura.rastro && <p className="dato mt-1 text-rotulo text-muted">{errorDeApertura.rastro}</p>}
+            </AvisoResultado>
+            {onReintentarApertura && <Button variant="secundario" size="chico" onClick={onReintentarApertura}>Reintentar conversación</Button>}
+          </div>
+        ) : (
+          <div className={styles.vacioChat}>
+            <IconoConversacionesVacias />
+            <h2>Selecciona una conversación</h2>
+            <p>Elige un chat de la lista para leer sus mensajes y responder.</p>
+          </div>
+        )}
+        <Button variant="fantasma" size="chico" className={styles.volverLista} aria-label="Volver a la lista" onClick={onVolver}>
+          <ArrowLeft className={styles.iconoAccion} aria-hidden="true" /> Ver la lista
         </Button>
       </div>
     );
@@ -355,6 +407,16 @@ export function Chat({
   const aceptados = limitesDeAdjunto?.limites.flatMap((l) => l.tipos).join(',') ?? null;
   const aprobadas = (plantillas ?? []).filter((p) => p.status === 'approved');
   const cronologicos = mensajes ? [...mensajes].reverse() : [];
+  const contacto = nombreVisible({ name: detalle.contactName, phone: detalle.contactPhone, channel: detalle.channel, identity: detalle.contactIdentity });
+  const credencialEnFicha = accionesDetalle && (sinSugerencia?.codigo === 'sin_llave' || sinSugerencia?.codigo === 'llave_invalida');
+  const avisoDeSugerencia = modo === null || modo === 'off' || sugerencia || credencialEnFicha || sinSugerencia?.codigo === 'todavia_trabajando'
+    ? null
+    : sinSugerencia;
+  const sinCredencial = avisoDeSugerencia?.codigo === 'sin_llave' || avisoDeSugerencia?.codigo === 'llave_invalida';
+  const diagnosticoCredencial = sinCredencial
+    ? [avisoDeSugerencia.texto, avisoDeSugerencia.queHacer].filter(Boolean).join(' ')
+    : undefined;
+  const hayAvisosAuxiliares = Boolean(aviso || avisoDeSugerencia || (enVentana && (sugerencia || !admiteAdjuntos)));
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -385,8 +447,84 @@ export function Chat({
     }
   }
 
+  const pilotoActivo = modo === 'autonomous';
+  const controlPiloto = (pilotoActivo || modo === 'assist') && (
+    <Button
+      variant="fantasma"
+      size="chico"
+      className={styles.modoChat}
+      data-control-conversacion="modo"
+      data-testid="piloto-automatico"
+      aria-pressed={pilotoActivo}
+      disabled={cambiandoModo}
+      title={pilotoActivo ? 'Cambiar al modo asistido' : 'Configurar piloto automático para esta conversación'}
+      onClick={() => onModo(pilotoActivo ? 'assist' : 'autonomous')}
+    >
+      {!accionesDetalle && <Bot className={styles.iconoDato} aria-hidden="true" />}
+      {pilotoActivo ? 'Piloto automático' : 'Copiloto'}
+      {accionesDetalle && <span className={styles.indicadorPiloto} aria-hidden="true" />}
+    </Button>
+  );
+
+  const menuDeAcciones = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="fantasma" size="icono" className={styles.controlCabecera} data-control-conversacion="acciones" data-testid="acciones" aria-label="Acciones" title="Acciones de conversación">
+          <Ellipsis className={styles.iconoAccion} aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>Conversación</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => void onAsignar(miId, 'la tomó desde la bandeja')}>
+          Asignármela
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setDialogoAsignar(true)}>
+          Asignar a otra persona…
+        </DropdownMenuItem>
+        <DropdownMenuItem data-testid="cobrar" onSelect={() => setDialogoCobrar(true)}>
+          Cobrar con link de pago…
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {/* Prioridad (#550). Cada opción dice qué significa: sin eso,
+            «alta» y «urgente» terminan queriendo decir lo mismo y la
+            prioridad deja de ordenar nada. */}
+        <DropdownMenuLabel>Prioridad</DropdownMenuLabel>
+        {PRIORIDADES.map((p) => (
+          <DropdownMenuItem
+            key={p.valor}
+            data-testid={`prioridad-${p.valor}`}
+            disabled={detalle.priority === p.valor}
+            onSelect={() => void onPrioridad(p.valor)}
+          >
+            <span className="flex min-w-0 flex-col">
+              <span>
+                {p.label}
+                {detalle.priority === p.valor && ' · ahora'}
+              </span>
+              <span className="text-rotulo text-muted">{p.ayuda}</span>
+            </span>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        {detalle.state === 'resolved' ? (
+          <DropdownMenuItem onSelect={() => void onEstado('open')}>Reabrir</DropdownMenuItem>
+        ) : (
+          <>
+            <DropdownMenuItem onSelect={() => void onEstado('pending')}>
+              Esperando al cliente
+            </DropdownMenuItem>
+            <DropdownMenuItem data-testid="resolver" onSelect={() => void onEstado('resolved')}>
+              Resolver
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     <>
+      {accionesDetalle && createPortal(<>{controlPiloto}{menuDeAcciones}</>, accionesDetalle)}
       {/* El panel entero recibe lo que se suelte (#561): apuntar a un recuadro
           chico obliga a mirar dónde se suelta, que es justo lo que el gesto
           viene a evitar. `relative` es para el aviso de acá abajo. */}
@@ -409,113 +547,81 @@ export function Chat({
             </p>
           </div>
         )}
-      <header className="pulso-chat-header flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-        <Button variant="fantasma" size="icono" className="lg:hidden" aria-label="Volver a la lista" onClick={onVolver}>
-          <IconoVolver className="h-4 w-4" />
+      {accionesDetalle ? <h2 className="sr-only">{contacto}</h2> : <header className={styles.cabeceraChat}>
+        <Button variant="fantasma" size="icono" className={cn(styles.volverLista, styles.controlCabecera)} aria-label="Volver a la lista" onClick={onVolver}>
+          <ArrowLeft className={styles.iconoAccion} aria-hidden="true" />
         </Button>
-        <div className="pulso-chat-contact min-w-0 flex-1">
-          <p className="truncate font-display font-bold text-ink">
-            {detalle.contactName ?? detalle.contactPhone}
-          </p>
-          <p className="dato truncate text-muted">{detalle.contactPhone}</p>
+        <div className={styles.contactoChat}>
+          <Avatar nombre={detalle.contactName} fallback={contacto} className={styles.avatarChat} />
+          <div className="min-w-0 flex-1">
+            <h2 className={styles.nombreChat} title={contacto}>{contacto}</h2>
+            <div className={styles.contextoChat}>
+              <p className={styles.canalCabecera}>
+                <CanalBandeja canal={detalle.channel} />
+                {detalle.contactPhone && detalle.contactPhone !== contacto && <span className="truncate font-mono text-rotulo">{detalle.contactPhone}</span>}
+              </p>
+              {controlPiloto}
+            </div>
+          </div>
         </div>
-        {modo !== null && modo !== 'off' && (
-          <Button
-            variant={modo === 'autonomous' ? 'primario' : 'secundario'}
-            size="chico"
-            data-testid="piloto-automatico"
-            aria-pressed={modo === 'autonomous'}
-            title={
-              modo === 'autonomous'
-                ? 'La IA responde sola en esta conversación. Toca para retomar el control.'
-                : 'La IA solo sugiere. Toca para dejarla responder sola AQUÍ.'
-            }
-            onClick={() => onModo(modo === 'autonomous' ? 'assist' : 'autonomous')}
-          >
-            <Bot className="size-3.5" aria-hidden />{' '}
-            {modo === 'autonomous' ? 'Piloto automático' : 'Copiloto'}
+        <div className={styles.estadosChat}>
+          <Badge className={styles.estadoChat} role={ESTADOS[detalle.state].role} data-estado={detalle.state}>
+            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+            {ESTADOS[detalle.state].label}
+          </Badge>
+          {/* La ventana de 24 h (#1085), como la pide `ui-pulso.md`: `warn` a
+              menos de 2 h con lo que queda, `bad` cerrada. Sale de `cierraA`,
+              que la API calculaba para esto y nadie leía. Mismo criterio que la
+              prioridad: lejos del cierre no hay etiqueta. */}
+          {ventana && (
+            <Badge className={styles.estadoChat} role={ventana.rol} title={ventana.titulo}>
+              <Clock3 className={styles.iconoDato} aria-hidden="true" />
+              {ventana.texto}
+            </Badge>
+          )}
+          {/* La prioridad, solo si NO es normal (#550): una lista donde todo
+              tiene etiqueta es una lista sin etiquetas. Y el color no va solo —
+              la insignia lleva la palabra. */}
+          {insigniaDePrioridad(detalle.priority) && (
+            <Badge className={styles.estadoChat} role={insigniaDePrioridad(detalle.priority)!.role}>
+              {insigniaDePrioridad(detalle.priority)!.label}
+            </Badge>
+          )}
+        </div>
+        <div className={styles.accionesCabecera}>
+          <Button ref={botonFichaMovil} variant="fantasma" size="chico" className={cn(styles.controlCabecera, styles.fichaMovil)} aria-label="Ficha" title="Ver ficha del contacto" aria-controls={fichaEscritorio?.id} onClick={onVerFicha}>
+            <UserRound className={styles.iconoAccion} aria-hidden="true" /> <span>Ficha</span>
           </Button>
-        )}
-        <Badge role={ESTADOS[detalle.state].role}>{ESTADOS[detalle.state].label}</Badge>
-        {/* La ventana de 24 h (#1085), como la pide `ui-pulso.md`: `warn` a
-            menos de 2 h con lo que queda, `bad` cerrada. Sale de `cierraA`,
-            que la API calculaba para esto y nadie leía. Mismo criterio que la
-            prioridad: lejos del cierre no hay etiqueta. */}
-        {ventana && (
-          <Badge role={ventana.rol} title={ventana.titulo}>
-            <IconoReloj className="mr-1 inline h-3 w-3" aria-hidden />
-            {ventana.texto}
-          </Badge>
-        )}
-        {/* La prioridad, solo si NO es normal (#550): una lista donde todo
-            tiene etiqueta es una lista sin etiquetas. Y el color no va solo —
-            la insignia lleva la palabra. */}
-        {insigniaDePrioridad(detalle.priority) && (
-          <Badge role={insigniaDePrioridad(detalle.priority)!.role}>
-            {insigniaDePrioridad(detalle.priority)!.label}
-          </Badge>
-        )}
-        <Button variant="secundario" size="chico" className="lg:hidden" onClick={onVerFicha}>
-          <IconoPersona className="h-4 w-4" /> Ficha
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="secundario" size="chico" data-testid="acciones">
-              Acciones <IconoChevronAbajo className="h-4 w-4" />
+          {fichaEscritorio && (
+            <Button
+              variant="fantasma"
+              size="icono"
+              className={cn(styles.controlCabecera, styles.fichaEscritorio)}
+              id={`${fichaEscritorio.id}-disparador`}
+              aria-label={fichaEscritorio.abierta ? 'Ocultar ficha del contacto' : 'Mostrar ficha del contacto'}
+              title={fichaEscritorio.abierta ? 'Ocultar ficha del contacto' : 'Mostrar ficha del contacto'}
+              aria-expanded={fichaEscritorio.abierta}
+              aria-controls={fichaEscritorio.id}
+              onClick={(evento) => {
+                const disparador = evento.currentTarget;
+                fichaEscritorio.alternar();
+                if (!fichaEscritorio.abierta) window.requestAnimationFrame(() => {
+                  if (!disparador.isConnected) document.getElementById(`${fichaEscritorio.id}-cerrar`)?.focus({ preventScroll: true });
+                });
+              }}
+            >
+              {fichaEscritorio.abierta
+                ? <PanelRightClose className={styles.iconoAccion} aria-hidden="true" />
+                : <PanelRightOpen className={styles.iconoAccion} aria-hidden="true" />}
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuLabel>Conversación</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={() => void onAsignar(miId, 'la tomó desde la bandeja')}>
-              Asignármela
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setDialogoAsignar(true)}>
-              Asignar a otra persona…
-            </DropdownMenuItem>
-            <DropdownMenuItem data-testid="cobrar" onSelect={() => setDialogoCobrar(true)}>
-              Cobrar con link de pago…
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {/* Prioridad (#550). Cada opción dice qué significa: sin eso,
-                «alta» y «urgente» terminan queriendo decir lo mismo y la
-                prioridad deja de ordenar nada. */}
-            <DropdownMenuLabel>Prioridad</DropdownMenuLabel>
-            {PRIORIDADES.map((p) => (
-              <DropdownMenuItem
-                key={p.valor}
-                data-testid={`prioridad-${p.valor}`}
-                disabled={detalle.priority === p.valor}
-                onSelect={() => void onPrioridad(p.valor)}
-              >
-                <span className="flex min-w-0 flex-col">
-                  <span>
-                    {p.label}
-                    {detalle.priority === p.valor && ' · ahora'}
-                  </span>
-                  <span className="text-rotulo text-muted">{p.ayuda}</span>
-                </span>
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-            {detalle.state === 'resolved' ? (
-              <DropdownMenuItem onSelect={() => void onEstado('open')}>Reabrir</DropdownMenuItem>
-            ) : (
-              <>
-                <DropdownMenuItem onSelect={() => void onEstado('pending')}>
-                  Esperando al cliente
-                </DropdownMenuItem>
-                <DropdownMenuItem data-testid="resolver" onSelect={() => void onEstado('resolved')}>
-                  Resolver
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </header>
+          )}
+          {menuDeAcciones}
+        </div>
+      </header>}
 
       <div
         ref={historialRef}
-        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6"
+        className={styles.historial}
         // Se anota si estás abajo en CADA scroll, no al llegar el mensaje: para
         // cuando llega ya es tarde —el contenido creció y la cuenta da que no
         // estabas—. 120 px de margen porque «abajo» no es el píxel exacto.
@@ -547,57 +653,61 @@ export function Chat({
             </Button>
           </div>
         )}
-        <ol className="mx-auto flex max-w-2xl flex-col gap-3">
-          {cronologicos.map((m) => (
-            <li
-              key={m.id}
-              className={cn('pulso-entrada flex', m.direction === 'out' ? 'justify-end' : 'justify-start')}
-            >
-              <div
-                className={cn(
-                  'max-w-[85%] rounded-tarjeta px-4 py-2.5',
-                  m.direction === 'out'
-                    ? 'rounded-br-campo border border-action-soft-br bg-action-soft'
-                    : 'rounded-bl-campo border border-line bg-raised',
-                )}
-              >
-                {m.authorKind === 'agent' && (
-                  <p className="rotulo mb-1">Respondió el asistente</p>
-                )}
-                <p className="whitespace-pre-wrap text-cuerpo text-ink">{m.body}</p>
-                {/* Abrir lo que mandó el cliente (#460). Se guardan en R2
-                    desde #42 —Meta los expira, por eso se bajan al llegar—
-                    y la bandeja no los mostraba: un mensaje con foto se
-                    veía vacío, y la foto era todo el mensaje. */}
-                {(m.lostAttachments ?? 0) > 0 && (
-                  <p className="mt-2 text-rotulo text-muted">
-                    {m.lostAttachments === 1
-                      ? 'Llegó un archivo que no alcanzamos a guardar; pídeselo de nuevo.'
-                      : `Llegaron ${m.lostAttachments} archivos que no alcanzamos a guardar; pídeselos de nuevo.`}
-                  </p>
-                )}
-                {/* `?? []` y no `.length` a secas: la bandeja también se
-                    dibuja con mensajes que no vienen de esta API —las
-                    pruebas de navegador los sirven a mano—, y un campo que
-                    falte no puede dejar en blanco la conversación entera. */}
-                {(m.attachments ?? []).length > 0 && (
-                  <ul className="mt-2 flex flex-col gap-1">
-                    {(m.attachments ?? []).map((a) => (
-                      <li key={a.key}>
-                        <button
-                          type="button"
-                          className="flex w-full items-center gap-2 rounded-campo border border-line bg-rest px-3 py-2 text-left text-sm text-body hover:bg-raised"
-                          onClick={() => onAbrirAdjunto(a.key)}
-                        >
-                          <Paperclip aria-hidden className="size-4 shrink-0" />
-                          <span className="truncate">{a.name}</span>
-                          <span className="ml-auto shrink-0 text-rotulo text-muted">Abrir</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="mt-1 flex items-center justify-end gap-1">
+        {mensajes === null ? (
+          <div className={styles.historialVacio}>
+            <p role="status">No pudimos cargar el historial.</p>
+            {onReintentarApertura && <Button variant="secundario" size="chico" className="mt-2" onClick={onReintentarApertura}>Reintentar historial</Button>}
+          </div>
+        ) : mensajes.length === 0 && <p className={styles.historialVacio}>Todavía no hay mensajes en esta conversación.</p>}
+        <ol className={styles.mensajes}>
+          {cronologicos.map((m, indice) => {
+            const fecha = new Date(m.createdAt);
+            const anterior = cronologicos[indice - 1];
+            const mostrarFecha = !anterior || fecha.toDateString() !== new Date(anterior.createdAt).toDateString();
+            return (
+              <li key={m.id} className={styles.entrada} data-sentido={m.direction}>
+                {mostrarFecha && <div className={styles.fechaChat}>
+                  <time dateTime={m.createdAt}>{fecha.toLocaleDateString('es-CL', { dateStyle: 'long' })}</time>
+                </div>}
+                <div className={styles.mensaje}>
+                  {m.authorKind === 'agent' && (
+                    <p className={styles.autorMensaje}>Respondió el asistente</p>
+                  )}
+                  {m.body && <p className={styles.cuerpoMensaje}>{m.body}</p>}
+                  {/* Abrir lo que mandó el cliente (#460). Se guardan en R2
+                      desde #42 —Meta los expira, por eso se bajan al llegar—
+                      y la bandeja no los mostraba: un mensaje con foto se
+                      veía vacío, y la foto era todo el mensaje. */}
+                  {(m.lostAttachments ?? 0) > 0 && (
+                    <p className="mt-2 text-rotulo text-muted">
+                      {m.lostAttachments === 1
+                        ? 'Llegó un archivo que no alcanzamos a guardar; pídeselo de nuevo.'
+                        : `Llegaron ${m.lostAttachments} archivos que no alcanzamos a guardar; pídeselos de nuevo.`}
+                    </p>
+                  )}
+                  {/* `?? []` y no `.length` a secas: la bandeja también se
+                      dibuja con mensajes que no vienen de esta API —las
+                      pruebas de navegador los sirven a mano—, y un campo que
+                      falte no puede dejar en blanco la conversación entera. */}
+                  {(m.attachments ?? []).length > 0 && (
+                    <ul className={styles.adjuntosMensaje}>
+                      {(m.attachments ?? []).map((a) => (
+                        <li key={a.key}>
+                          <button
+                            type="button"
+                            className={styles.adjuntoMensaje}
+                            onClick={() => onAbrirAdjunto(a.key)}
+                          >
+                            <Paperclip className={styles.iconoAccion} aria-hidden="true" />
+                            <span className="truncate">{a.name}</span>
+                            <span className="ml-auto shrink-0 text-rotulo text-muted">Abrir</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <p className={styles.horaMensaje}>
                   <HoraDato iso={m.createdAt} />
                   {m.direction === 'out' && <Entrega estado={m.deliveryStatus} />}
                 </p>
@@ -607,7 +717,7 @@ export function Chat({
                     si en realidad sí había salido— y no la llamaba nadie:
                     la bandeja mostraba el ícono rojo y ninguna acción. */}
                 {m.direction === 'out' && m.deliveryStatus === 'failed' && (
-                  <div className="mt-1 flex flex-col items-end gap-1">
+                  <div className={styles.errorMensaje}>
                     {/* El motivo, que estaba escrito en la base desde siempre y
                         no se mostraba (#645): la bandeja decía «No llegó» y
                         ofrecía reintentar, once veces, mientras la frase que lo
@@ -636,65 +746,179 @@ export function Chat({
                     )}
                   </div>
                 )}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
       </div>
 
-      {aviso && (
-        <AvisoResultado>
-          {aviso.texto}
-          {aviso.rastro && (
-            /* El identificador, para pedir ayuda (#659). La API lo manda en
-               toda respuesta de error y se descartaba, así que la pantalla
-               decía «ya quedó registrado» sin dar con qué. Va en mono porque
-               es un identificador (ui-pulso.md), discreto porque quien atiende
-               lee la frase, y CON su botón: desde un teléfono seleccionar texto
-               chico es imposible, y la bandeja se usa desde el teléfono. */
-            <span className="mt-1 flex flex-wrap items-center gap-2">
-              <span className="dato text-rotulo text-muted">{aviso.rastro}</span>
-              <button
-                type="button"
-                className="text-rotulo text-action-text underline"
-                onClick={() => {
-                  void navigator.clipboard
-                    ?.writeText(aviso.rastro ?? '')
-                    .then(() => toast.success('Copiado. Pásalo para que puedan buscarlo.'))
-                    .catch(() => toast.error('Tu navegador no dejó copiar. Selecciónalo a mano.'));
-                }}
-              >
-                Copiar
-              </button>
-            </span>
+      {hayAvisosAuxiliares && (
+        <section className={styles.auxiliarChat} aria-label="Avisos y ayudas de conversación" tabIndex={0}>
+          {aviso && (
+            <AvisoResultado>
+              {aviso.texto}
+              {aviso.rastro && (
+                /* El identificador, para pedir ayuda (#659). La API lo manda en
+                   toda respuesta de error y se descartaba, así que la pantalla
+                   decía «ya quedó registrado» sin dar con qué. Va en mono porque
+                   es un identificador (ui-pulso.md), discreto porque quien atiende
+                   lee la frase, y CON su botón: desde un teléfono seleccionar texto
+                   chico es imposible, y la bandeja se usa desde el teléfono. */
+                <span className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="dato text-rotulo text-muted">{aviso.rastro}</span>
+                  <button
+                    type="button"
+                    className="text-rotulo text-action-text underline"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(aviso.rastro ?? '')
+                        .then(() => toast.success('Copiado. Pásalo para que puedan buscarlo.'))
+                        .catch(() => toast.error('Tu navegador no dejó copiar. Selecciónalo a mano.'));
+                    }}
+                  >
+                    Copiar
+                  </button>
+                </span>
+              )}
+            </AvisoResultado>
           )}
-        </AvisoResultado>
-      )}
 
 
-      {/* Por qué no hay sugerencia (#436). Solo cuando el copiloto está
-          encendido: con el módulo apagado no falta nada, y explicar la
-          ausencia de algo que nadie contrató sería ruido.
-          `todavia_trabajando` tampoco se muestra: el copiloto corre después
-          del camino de entrada a propósito, y avisar de eso en cada mensaje
-          convertiría lo normal en una alarma. */}
-      {!sugerencia && sinSugerencia && modo !== null && modo !== 'off' &&
-        sinSugerencia.codigo !== 'todavia_trabajando' && (
-        <div className="mx-4 mb-2 rounded-campo border border-line bg-rest p-3">
-          <p className="rotulo">Sin sugerencia del asistente</p>
-          <p className="mt-1 text-sm text-body">{sinSugerencia.texto}</p>
-          {sinSugerencia.queHacer && (
-            <p className="mt-1 text-sm text-muted">{sinSugerencia.queHacer}</p>
+          {/* Por qué no hay sugerencia (#436). Solo cuando el copiloto está
+              encendido: con el módulo apagado no falta nada, y explicar la
+              ausencia de algo que nadie contrató sería ruido.
+              `todavia_trabajando` tampoco se muestra: el copiloto corre después
+              del camino de entrada a propósito, y avisar de eso en cada mensaje
+              convertiría lo normal en una alarma. */}
+          {avisoDeSugerencia && (
+            <div className={cn(styles.avisoChat, sinCredencial && styles.avisoCredencial)}>
+              <Info className={cn(styles.iconoDato, 'mt-0.5 text-muted')} aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-dato leading-snug text-body">
+                  {sinCredencial ? (
+                    <span title={diagnosticoCredencial} aria-description={diagnosticoCredencial}>
+                      {avisoDeSugerencia.codigo === 'sin_llave' ? 'IA no disponible · Falta la llave del proveedor' : 'IA no disponible · Llave del proveedor rechazada'}
+                    </span>
+                  ) : avisoDeSugerencia.texto}
+                </p>
+                {avisoDeSugerencia.queHacer && (
+                  <p className="mt-0.5 text-xs leading-snug text-muted">{avisoDeSugerencia.queHacer}</p>
+                )}
+              </div>
+            </div>
           )}
-        </div>
-      )}
 
-      {/* El copiloto (#48): aviso action-soft sobre el campo — UN toque. */}
+          {/* El copiloto (#48): la sugerencia queda junto al campo de respuesta. */}
+          {sugerencia && enVentana && (
+            <div className={styles.sugerenciaChat}>
+              {/* Sin texto no hay nada que enviar (#1030): el asistente ya
+                  respondió solo y lo único pendiente es la acción. Ofrecer
+                  «Enviar sugerencia» acá mandaría un mensaje vacío — o peor,
+                  repetiría lo que el cliente ya recibió. */}
+              <p className="rotulo">
+                {sugerencia.text.trim() === ''
+                  ? 'El asistente respondió solo — esto quedó esperando tu visto bueno'
+                  : `Sugerencia del asistente${sugerencia.confidence !== null ? ` · ${Math.round(sugerencia.confidence * 100)} %` : ''}`}
+              </p>
+              {sugerencia.text.trim() !== '' && (
+                <p className="mt-1 whitespace-pre-wrap text-sm text-ink">{sugerencia.text}</p>
+              )}
+              <EnQueSeApoyo herramientas={sugerencia.herramientas} fuentes={sugerencia.fuentes} />
+              {/* La acción que el asistente dejó propuesta (#1000).
+                  Va ARRIBA de «Enviar sugerencia» porque es la decisión más
+                  pesada de las dos: el texto sale hacia el cliente, y esto toca
+                  la agenda, el cobro o el estado. Y dice «propone», nunca «hizo»:
+                  hasta que alguien aprieta, no pasó nada. */}
+              {sugerencia.accionEnPalabras && (
+                <div className={styles.accionSugerida}>
+                  <p className="rotulo">El asistente propone</p>
+                  <p className="mt-1 text-sm text-ink">{sugerencia.accionEnPalabras}</p>
+                  <Button
+                    className="mt-2"
+                    variant="soft"
+                    size="chico"
+                    data-testid="confirmar-accion"
+                    onClick={() => void onSugerencia('accion')}
+                  >
+                    Confirmar
+                  </Button>
+                </div>
+              )}
+              {sugerencia.suggestDeal && detalle && (
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-action-text">
+                  Parece que quiere cotizar —
+                  <Button
+                    variant="soft"
+                    size="chico"
+                    onClick={() =>
+                      void onCrearOportunidad(
+                        `${sugerencia.intent === 'agendar' ? 'Agendamiento' : 'Cotización'} · ${detalle.contactName ?? detalle.contactPhone}`,
+                      )
+                    }
+                  >
+                    Crear la oportunidad
+                  </Button>
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {sugerencia.text.trim() !== '' && (
+                  <Button size="chico" data-testid="enviar-sugerencia" onClick={() => void onSugerencia('send')}>
+                    Enviar sugerencia
+                  </Button>
+                )}
+                <Button variant="fantasma" size="chico" onClick={() => void onSugerencia('dismiss')}>
+                  Descartar
+                </Button>
+                <span className="ml-auto flex items-center gap-1">
+                  <Button
+                    variant="fantasma"
+                    size="icono"
+                    aria-label="La sugerencia sirvió"
+                    onClick={() => void onSugerencia('feedback', { feedback: 'up' })}
+                  >
+                    <ThumbsUp className={styles.iconoAccion} aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="fantasma"
+                    size="icono"
+                    aria-label="La sugerencia no sirvió"
+                    onClick={() => setMotivoAbajo((v) => !v)}
+                  >
+                    <ThumbsDown className={styles.iconoAccion} aria-hidden="true" />
+                  </Button>
+                </span>
+              </div>
+              {motivoAbajo && (
+                <form
+                  className="mt-2 flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void onSugerencia('feedback', { feedback: 'down', reason: motivoFeedback.trim() || undefined }).then(() => {
+                      setMotivoAbajo(false);
+                      setMotivoFeedback('');
+                    });
+                  }}
+                >
+                  <Input
+                    aria-label="Qué estuvo mal"
+                    placeholder="¿Qué estuvo mal? (opcional)"
+                    className="h-9 text-sm"
+                    value={motivoFeedback}
+                    onChange={(e) => setMotivoFeedback(e.target.value)}
+                  />
+                  <Button type="submit" variant="secundario" size="chico">Enviar</Button>
+                </form>
+              )}
+            </div>
+          )}
+          {!admiteAdjuntos && enVentana && <p className="mx-4 mb-2 text-sm text-muted">Esta conexión solo permite enviar texto por este canal.</p>}
+        </section>
+      )}
       {/* Lo que se va a mandar, visible y quitable: un archivo elegido por
           error y no visto sale igual. */}
       {archivo && enVentana && (
-        <p className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-campo border border-line bg-rest px-3 py-2 text-sm text-body">
-          <Paperclip aria-hidden className="size-3.5 text-muted" />
+        <p className="mx-4 mb-2 flex shrink-0 flex-wrap items-center gap-2 rounded-campo border border-line bg-rest px-3 py-2 text-sm text-body">
+          <Paperclip className={cn(styles.iconoDato, 'text-muted')} aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">{archivo.name}</span>
           <span className="text-rotulo text-muted">{Math.ceil(archivo.size / 1024)} KB</span>
           {/* El tope de SU clase, no uno genérico (#560): «máx. 100 MB» junto a
@@ -715,164 +939,14 @@ export function Chat({
         </p>
       )}
 
-      {sugerencia && enVentana && (
-        <div className="mx-4 mb-2 rounded-campo border border-action-soft-br bg-action-soft p-3">
-          {/* Sin texto no hay nada que enviar (#1030): el asistente ya
-              respondió solo y lo único pendiente es la acción. Ofrecer
-              «Enviar sugerencia» acá mandaría un mensaje vacío — o peor,
-              repetiría lo que el cliente ya recibió. */}
-          <p className="rotulo">
-            {sugerencia.text.trim() === ''
-              ? 'El asistente respondió solo — esto quedó esperando tu visto bueno'
-              : `Sugerencia del asistente${sugerencia.confidence !== null ? ` · ${Math.round(sugerencia.confidence * 100)} %` : ''}`}
-          </p>
-          {sugerencia.text.trim() !== '' && (
-            <p className="mt-1 whitespace-pre-wrap text-sm text-ink">{sugerencia.text}</p>
-          )}
-          <EnQueSeApoyo herramientas={sugerencia.herramientas} fuentes={sugerencia.fuentes} />
-          {/* La acción que el asistente dejó propuesta (#1000).
-              Va ARRIBA de «Enviar sugerencia» porque es la decisión más
-              pesada de las dos: el texto sale hacia el cliente, y esto toca
-              la agenda, el cobro o el estado. Y dice «propone», nunca «hizo»:
-              hasta que alguien aprieta, no pasó nada. */}
-          {sugerencia.accionEnPalabras && (
-            <div className="mt-2 rounded-campo border border-line bg-raised p-2">
-              <p className="rotulo">El asistente propone</p>
-              <p className="mt-1 text-sm text-ink">{sugerencia.accionEnPalabras}</p>
-              <Button
-                className="mt-2"
-                variant="soft"
-                size="chico"
-                data-testid="confirmar-accion"
-                onClick={() => void onSugerencia('accion')}
-              >
-                Confirmar
-              </Button>
-            </div>
-          )}
-          {sugerencia.suggestDeal && detalle && (
-            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-action-text">
-              Parece que quiere cotizar —
-              <Button
-                variant="soft"
-                size="chico"
-                onClick={() =>
-                  void onCrearOportunidad(
-                    `${sugerencia.intent === 'agendar' ? 'Agendamiento' : 'Cotización'} · ${detalle.contactName ?? detalle.contactPhone}`,
-                  )
-                }
-              >
-                Crear la oportunidad
-              </Button>
-            </p>
-          )}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {sugerencia.text.trim() !== '' && (
-              <Button size="chico" data-testid="enviar-sugerencia" onClick={() => void onSugerencia('send')}>
-                Enviar sugerencia
-              </Button>
-            )}
-            <Button variant="fantasma" size="chico" onClick={() => void onSugerencia('dismiss')}>
-              Descartar
-            </Button>
-            <span className="ml-auto flex items-center gap-1">
-              <Button
-                variant="fantasma"
-                size="icono"
-                aria-label="La sugerencia sirvió"
-                onClick={() => void onSugerencia('feedback', { feedback: 'up' })}
-              >
-                <ThumbsUp className="size-4" aria-hidden />
-              </Button>
-              <Button
-                variant="fantasma"
-                size="icono"
-                aria-label="La sugerencia no sirvió"
-                onClick={() => setMotivoAbajo((v) => !v)}
-              >
-                <ThumbsDown className="size-4" aria-hidden />
-              </Button>
-            </span>
-          </div>
-          {motivoAbajo && (
-            <form
-              className="mt-2 flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void onSugerencia('feedback', { feedback: 'down', reason: motivoFeedback.trim() || undefined }).then(() => {
-                  setMotivoAbajo(false);
-                  setMotivoFeedback('');
-                });
-              }}
-            >
-              <Input
-                aria-label="Qué estuvo mal"
-                placeholder="¿Qué estuvo mal? (opcional)"
-                className="h-9 text-sm"
-                value={motivoFeedback}
-                onChange={(e) => setMotivoFeedback(e.target.value)}
-              />
-              <Button type="submit" variant="secundario" size="chico">Enviar</Button>
-            </form>
-          )}
-        </div>
-      )}
       {/* Fuera de la ventana de 24 h el campo se reemplaza por el selector de
           plantillas (SPEC §11); llega con los canales reales en Fase 3. */}
-      {!admiteAdjuntos && enVentana && <p className="mx-4 mb-2 text-sm text-muted">Esta conexión solo permite enviar texto por este canal.</p>}
       {enVentana ? (
-        <form onSubmit={enviar} className="flex items-end gap-2 border-t border-line p-4">
-          {atajos.length > 0 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="secundario" size="icono" aria-label="Atajos de respuesta" className="h-control w-11">
-                  /
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="top">
-                <DropdownMenuLabel>Atajos</DropdownMenuLabel>
-                {atajos.map((a) => (
-                  <DropdownMenuItem
-                    key={a.id}
-                    onSelect={() =>
-                      setTexto((previo) =>
-                        (previo ? `${previo} ` : '') +
-                        renderQuickReply(a.body, {
-                          nombre: detalle.contactName,
-                          telefono: detalle.contactPhone,
-                        }),
-                      )
-                    }
-                  >
-                    <span className="dato mr-2 text-muted">/{a.shortcut}</span>
-                    <span className="max-w-56 truncate">{a.body}</span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {/* Adjuntar (#458). Antes el camino entero existía sin puerta:
-              la URL prefirmada, el campo en el mensaje y el tipo del
-              adaptador. Lo que faltaba era esto y que el adaptador lo
-              tradujera. */}
-          {admiteAdjuntos && <label className="flex h-control w-11 shrink-0 cursor-pointer items-center justify-center rounded-boton border border-line-strong text-body hover:bg-rest">
-            <Paperclip aria-hidden className="size-4" />
-            <span className="sr-only">Adjuntar un archivo</span>
-            <input
-              type="file"
-              className="hidden"
-              // Los tipos salen de la tabla del canal (#560): que el selector
-              // ni ofrezca un .exe es mejor que rechazarlo después. Es una
-              // pista y no la cerradura — la cerradura está en la ruta que
-              // firma la subida, y es la que manda.
-              {...(aceptados ? { accept: aceptados } : {})}
-              onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
-            />
-          </label>}
+        <form onSubmit={enviar} className={styles.compositor}>
           <Textarea
             aria-label="Mensaje"
-            placeholder="Escribe tu respuesta…"
-            rows={1}
+            placeholder={detalle.channel === 'whatsapp' ? 'Envía un WhatsApp…' : 'Escribe tu respuesta…'}
+            rows={2}
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
             // Pegar una captura la adjunta (#561); pegar texto sigue pegando
@@ -884,32 +958,87 @@ export function Chat({
                 void enviar(e);
               }
             }}
-            className="max-h-40"
+            className={styles.respuesta}
           />
-          <Button type="submit" size="icono" aria-label="Enviar" disabled={(!texto.trim() && !archivo) || enviando} className="h-control w-11">
-            <IconoEnviar className="h-4 w-4" />
-          </Button>
+          <div className={styles.barraCompositor}>
+            <div className={styles.canalCompositor}>
+              <CanalBandeja canal={detalle.channel} />
+            </div>
+            {atajos.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="fantasma" size="icono" aria-label="Atajos de respuesta" title="Atajos de respuesta" className={styles.herramienta}>
+                    <Keyboard className={styles.iconoAccion} aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top">
+                  <DropdownMenuLabel>Atajos</DropdownMenuLabel>
+                  {atajos.map((a) => (
+                    <DropdownMenuItem
+                      key={a.id}
+                      onSelect={() =>
+                        setTexto((previo) =>
+                          (previo ? `${previo} ` : '') +
+                          renderQuickReply(a.body, {
+                            nombre: detalle.contactName,
+                            telefono: detalle.contactPhone,
+                          }),
+                        )
+                      }
+                    >
+                      <span className="dato mr-2 text-muted">/{a.shortcut}</span>
+                      <span className="max-w-56 truncate">{a.body}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {/* Adjuntar (#458). Antes el camino entero existía sin puerta:
+                la URL prefirmada, el campo en el mensaje y el tipo del
+                adaptador. Lo que faltaba era esto y que el adaptador lo
+                tradujera. */}
+            {admiteAdjuntos && <label className={styles.herramienta} title="Adjuntar un archivo">
+              <Paperclip className={styles.iconoAccion} aria-hidden="true" />
+              <span className="sr-only">Adjuntar un archivo</span>
+              <input
+                type="file"
+                className="sr-only"
+                // Los tipos salen de la tabla del canal (#560): que el selector
+                // ni ofrezca un .exe es mejor que rechazarlo después. Es una
+                // pista y no la cerradura — la cerradura está en la ruta que
+                // firma la subida, y es la que manda.
+                {...(aceptados ? { accept: aceptados } : {})}
+                onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
+              />
+            </label>}
+            <Button type="submit" variant="fantasma" size="chico" aria-label="Enviar" disabled={(!texto.trim() && !archivo) || enviando} className={styles.enviar}>
+              <Send className={styles.iconoAccion} aria-hidden="true" />
+              <span aria-hidden="true">Enviar</span>
+            </Button>
+          </div>
         </form>
       ) : esMetaSocial ? (
         <p className="border-t border-line p-4 text-sm text-muted">
           Pasaron más de 24 horas desde su último mensaje. Podrás responder cuando vuelva a escribirte por este canal.
         </p>
       ) : (
-        <div className="border-t border-line p-4">
+        <div className={styles.ventanaCerrada}>
+          <div className={styles.canalVentanaCerrada}>
+            <CanalBandeja canal={detalle.channel} />
+            <p>Pasaron más de 24 horas desde el último mensaje. Elige una plantilla aprobada por Meta para responder.</p>
+          </div>
           <Button
-            variant="soft"
-            className="w-full"
+            ref={botonPlantilla}
+            variant="fantasma"
+            size="chico"
+            className={styles.elegirPlantilla}
             onClick={() => {
               setDialogoPlantilla(true);
               if (plantillas === null) void onCargarPlantillas();
             }}
           >
-            Elegir plantilla — pasaron más de 24 h desde su último mensaje
+            Elegir plantilla
           </Button>
-          <p className="mt-2 text-center text-xs text-muted">
-            Pasadas 24 horas desde su último mensaje, WhatsApp solo deja escribir con una
-            plantilla que Meta aprobó.
-          </p>
         </div>
       )}
 
@@ -922,7 +1051,11 @@ export function Chat({
         setDialogoPlantilla(abierto);
         if (!abierto) { setElegida(null); setValores([]); }
       }}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={(evento) => {
+          if (!botonPlantilla.current) return;
+          evento.preventDefault();
+          botonPlantilla.current.focus();
+        }}>
           <DialogHeader>
             <DialogTitle>{elegida ? elegida.name : 'Elegir una plantilla'}</DialogTitle>
             <DialogDescription>

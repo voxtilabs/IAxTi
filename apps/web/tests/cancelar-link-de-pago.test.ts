@@ -23,7 +23,9 @@ describe('cancelar un link', () => {
 
   it('la lista se vuelve a pedir después', () => {
     const i = PAGOS.indexOf('/cancel`');
-    expect(PAGOS.slice(i, i + 300)).toContain('await cargar()');
+    expect(PAGOS.slice(i, PAGOS.indexOf('} catch', i))).toMatch(
+      /await apiFetch[^\n]+['"]\/payments\/links['"]/,
+    );
   });
 
   it('un link pagado lo rechaza el servidor, y se muestra su motivo', () => {

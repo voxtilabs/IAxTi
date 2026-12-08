@@ -11,7 +11,7 @@ import { join } from 'node:path';
  * tiene consumidor — el aviso de la ficha.
  */
 const RET = readFileSync(join(__dirname, '..', 'components', 'retencion-del-negocio.tsx'), 'utf8');
-const PAGINA = readFileSync(join(__dirname, '..', 'app', 'ajustes', 'bandeja', 'page.tsx'), 'utf8');
+const CONTENIDO = readFileSync(join(__dirname, '..', 'components', 'contenido-ajustes-bandeja.tsx'), 'utf8');
 
 describe('retención del negocio', () => {
   it('guarda contra la ruta que ya existía', () => {
@@ -40,8 +40,8 @@ describe('retención del negocio', () => {
   it('va al final de la pantalla, no al principio', () => {
     // Es la decisión que BORRA: no conviene que sea la primera que se
     // encuentra.
-    expect(PAGINA.indexOf('<RetencionDelNegocio />')).toBeGreaterThan(
-      PAGINA.indexOf('<AtajosDeRespuesta />'),
-    );
+    const iAtajos = CONTENIDO.indexOf('<AtajosDeRespuesta />');
+    expect(iAtajos).toBeGreaterThan(-1);
+    expect(CONTENIDO.indexOf('<RetencionDelNegocio />')).toBeGreaterThan(iAtajos);
   });
 });

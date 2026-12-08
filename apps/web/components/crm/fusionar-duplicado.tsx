@@ -5,6 +5,7 @@ import { Merge } from 'lucide-react';
 import { AvisoResultado, Button, Input, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from '../tenant-switcher';
 import { apiFetch, type FichaContacto } from '../../lib/api';
+import estilos from './ficha-y-cartera.module.css';
 
 /**
  * Fusionar el duplicado de una persona (#447).
@@ -108,8 +109,9 @@ export function FusionarDuplicado({
   if (!abierto) {
     return (
       <div className="mt-3">
-        <Button variant="secundario" size="chico" onClick={() => setAbierto(true)}>
-          ¿Es la misma persona que otro contacto?
+        <Button variant="secundario" size="chico" className={estilos.abrirDuplicado} onClick={() => setAbierto(true)}>
+          <Merge size={15} aria-hidden="true" />
+          <span>¿Es la misma persona que otro contacto?</span>
         </Button>
       </div>
     );

@@ -30,7 +30,7 @@ for (const mode of ['dia', 'noche']) {
       return route.fulfill({ json: current });
     });
     await page.route('**/v1/agenda/google/revocar', route => { revoke++; current = disconnected; return route.fulfill({ json: { revoked: true } }); });
-    await page.goto('/agenda');
+    await page.goto('/agenda?vista=disponibilidad');
     const panel = page.getByRole('region', { name: 'Google Calendar', exact: true });
     const connect = panel.getByRole('button', { name: 'Conectar Google Calendar' }); await expect(connect).toBeVisible();
     // Llegar con teclado desde el documento, sin focus() al objetivo.
@@ -58,6 +58,7 @@ for (const mode of ['dia', 'noche']) {
     })).toBeGreaterThanOrEqual(4.5);
     await page.getByRole('region', { name: 'Conexión de Google Calendar' }).screenshot({ path: join(dest, `google-${mode}-360-callback.png`) });
     await callbackLink.click();
+    await expect(page).toHaveURL(/\/agenda\?vista=disponibilidad$/);
     await expect(panel.getByText(/notificaciones de cambios están pendientes/)).toBeVisible();
     await panel.getByRole('button', { name: 'Revocar permisos' }).click();
     const dialog = page.getByRole('dialog'); await expect(dialog.getByText(/también los usados en otros negocios/)).toBeVisible();

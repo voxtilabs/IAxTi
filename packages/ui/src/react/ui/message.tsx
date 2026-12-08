@@ -36,7 +36,7 @@ export const MessageContent = ({ children, className, ...props }: MessageContent
   <div
     className={cn(
       'flex w-fit min-w-0 max-w-full flex-col gap-2 overflow-hidden whitespace-pre-wrap text-cuerpo',
-      'group-[.is-user]:ml-auto group-[.is-user]:rounded-tarjeta group-[.is-user]:rounded-br-campo',
+      'group-[.is-user]:ml-auto group-[.is-user]:rounded-lg',
       'group-[.is-user]:border group-[.is-user]:border-action-soft-br group-[.is-user]:bg-action-soft',
       'group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-ink',
       'group-[.is-assistant]:text-body',

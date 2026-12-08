@@ -19,9 +19,11 @@ async function documentoAjustado(page: Page) {
   })).toEqual({ y: 0, extraY: 0, extraX: 0 });
 }
 
-for (const viewport of [{ width: 1366, height: 768 }, { width: 768, height: 768 }, { width: 360, height: 640 }]) {
+for (const viewport of [{ width: 1366, height: 768 }, { width: 1064, height: 726 }, { width: 768, height: 768 }, { width: 360, height: 640 }]) {
   test(`Bandeja mantiene el scroll en sus paneles a ${viewport.width} px (#429)`, async ({ page }) => {
     await page.setViewportSize(viewport);
+    const listaPrimero = viewport.width === 1064;
+    if (listaPrimero) await page.emulateMedia({ colorScheme: 'dark' });
     await page.addInitScript((auth) => {
       localStorage.setItem('iaxti-tenant', auth.tenantId);
       localStorage.setItem('sb-127-auth-token', JSON.stringify({
@@ -39,6 +41,7 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 768, height: 768 
       await route.fulfill({ json: { items: Array.from({ length: 50 }, (_, i) => ({
         ...base, id: i === 0 ? base.id : `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
         contactName: `Contacto de prueba ${String(i + 1).padStart(2, '0')}`,
+        ...(i === 0 ? { ownerId: auth.userId, state: 'open', unansweredSeconds: 900 } : {}),
       })) } });
     });
     // `messages*` y no `messages`: desde #581 la bandeja pide `?limit=` y, al
@@ -80,7 +83,15 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 768, height: 768 
 
     await page.goto('/bandeja');
     const lista = page.getByRole('region', { name: 'Conversaciones', exact: true });
+    const chat = page.getByRole('region', { name: 'Conversación', exact: true });
     await expect(lista.getByRole('button', { name: /Contacto de prueba 50/ })).toBeAttached();
+    if (listaPrimero) {
+      await expect(chat).toBeHidden();
+      await expect(page.getByRole('region', { name: 'Ficha del contacto' })).toBeHidden();
+      await expect(lista.getByRole('button', { name: /^Filtros/ })).toBeVisible();
+      await expect(lista.getByRole('button', { name: /^Ordenar/ })).toBeVisible();
+      await expect.poll(() => lista.evaluate((n) => Math.round(n.getBoundingClientRect().width))).toBeGreaterThan(980);
+    }
     await documentoAjustado(page);
     await lista.hover();
     await page.mouse.wheel(0, 900);
@@ -97,8 +108,12 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 768, height: 768 
     await expect(page.getByRole('status').filter({ hasText: 'El soporte de IAxTi' })).toBeVisible();
     await expect(lista.getByRole('button', { name: /Contacto de prueba 01/ })).toBeVisible();
     await documentoAjustado(page);
-    await lista.getByRole('button', { name: /Contacto de prueba 01/ }).click();
-    const chat = page.getByRole('region', { name: 'Conversación', exact: true });
+    const primeraConversacion = lista.getByRole('button', { name: /Contacto de prueba 01/ });
+    await expect(primeraConversacion).toContainText('En curso');
+    await expect(primeraConversacion).toContainText('Asignada a ti');
+    await expect(primeraConversacion).toContainText('15 min sin respuesta');
+    await primeraConversacion.click();
+    if (listaPrimero) await expect(lista).toBeHidden();
     const respuesta = page.getByLabel('Mensaje', { exact: true });
     await expect(respuesta).toBeInViewport();
     await documentoAjustado(page);
@@ -120,6 +135,37 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 768, height: 768 
       await expect.poll(() => ficha.evaluate((n) => n.scrollTop)).toBeGreaterThan(0);
       await documentoAjustado(page);
       await ficha.getByRole('button', { name: 'Volver al chat' }).click();
+      await expect(respuesta).toBeInViewport();
+    } else {
+      const ficha = page.getByRole('region', { name: 'Ficha del contacto' });
+      await expect(ficha).toBeVisible();
+      const anchoConFicha = await chat.evaluate((n) => n.getBoundingClientRect().width);
+      const tresPaneles = viewport.width >= 1190;
+      const cerrarFicha = tresPaneles
+        ? ficha.getByRole('button', { name: 'Cerrar Detalles', exact: true })
+        : chat.getByRole('button', { name: 'Ocultar ficha del contacto', exact: true });
+      if (tresPaneles) {
+        await expect(chat.locator('header')).toBeHidden();
+        await expect(ficha.getByRole('button', { name: 'Acciones', exact: true })).toBeVisible();
+      }
+      await cerrarFicha.press('Enter');
+      await expect(ficha).toBeHidden();
+      const abrirFicha = chat.getByRole('button', { name: 'Mostrar ficha del contacto' });
+      await expect(abrirFicha).toHaveAttribute('aria-expanded', 'false');
+      await expect(abrirFicha).toBeFocused();
+      await expect.poll(() => chat.evaluate((n) => n.getBoundingClientRect().width)).toBeGreaterThan(anchoConFicha);
+      await expect(respuesta).toBeInViewport();
+      await documentoAjustado(page);
+      await abrirFicha.press('Enter');
+      await expect(ficha).toBeVisible();
+      await expect(cerrarFicha).toHaveAttribute('aria-expanded', 'true');
+      await expect(cerrarFicha).toBeFocused();
+    }
+    if (listaPrimero) {
+      await chat.getByRole('button', { name: 'Volver a la lista', exact: true }).click();
+      await expect(lista).toBeVisible();
+      await expect(chat).toBeHidden();
+      await primeraConversacion.click();
       await expect(respuesta).toBeInViewport();
     }
     await page.setViewportSize({ width: viewport.width, height: viewport.height - 140 });

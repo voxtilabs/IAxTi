@@ -88,19 +88,8 @@ const Ctx = createContext<Estado>({ arranque: null, error: null, recargar: () =>
 /**
  * Lo último que contestó el arranque, por negocio y por sesión.
  *
- * ## Por qué hace falta un caché fuera de React
- *
- * Cada pantalla compone su propio `<AppShell>`, así que navegar entre secciones
- * DESMONTA y vuelve a montar el proveedor. Sin esto, el arranque se pedía de
- * nuevo en cada navegación: medido en CI, **cuatro veces** en tres navegaciones y
- * un «atrás».
- *
- * Y eso convertía el agrupado en lo contrario de lo que vino a hacer: antes eran
- * dos llamadas del menú repetidas por navegación; ahora habrían sido nueve
- * piezas. Lo cazó la guarda de #424 el mismo día que la endurecí para contar el
- * arranque — y vale decir que ese defecto ya existía para las dos llamadas del
- * menú: la versión anterior de esa prueba contaba ANTES de navegar, así que
- * nunca lo miró.
+ * El layout de negocio comparte el proveedor entre secciones. El caché permite
+ * reutilizar la lectura al volver a montar ese layout en el mismo documento.
  *
  * La llave lleva el token además del negocio: un `access_token` nuevo es una
  * sesión nueva y puede traer otros permisos, así que servir lo de antes sería
@@ -140,11 +129,7 @@ export function ProveedorDeArranque({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session || !tenant) return;
     const llave = `${tenant}|${session.access_token}`;
-    // Volver de otra sección no vuelve a pedirlo: es el mismo negocio y la misma
-    // sesión, y el proveedor se remonta porque cada pantalla arma su AppShell.
-    // Sin `&& vuelta === 0`: `recargar()` ya borra el caché, y con esa condición
-    // de más el caché quedaba inservible después de la primera recarga —`vuelta`
-    // se queda en 1 para siempre— así que volver de otra sección pedía de nuevo.
+    // `recargar()` invalida el caché antes de disparar el efecto.
     if (enCache?.llave === llave) {
       setRespuesta({ llave, arranque: enCache.arranque, error: null });
       return;

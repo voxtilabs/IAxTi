@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, ChevronRight, Clock } from 'lucide-react';
-import { Badge, Button, Skeleton, useSession } from '@iaxti/ui/react';
+import { ChartNoAxesColumn, ChevronRight, CircleCheck, Clock, Inbox, MessagesSquare } from 'lucide-react';
+import { Badge, Skeleton, useSession } from '@iaxti/ui/react';
 import { apiFetch, fmtClp, type DealCardDto } from '../../lib/api';
 import { useSelectedTenant } from '../tenant-switcher';
 import type { WidgetItem } from '../../lib/nav';
+import estilos from '../puesta-en-marcha.module.css';
 
 /**
  * Los widgets del inicio (#517).
@@ -42,8 +43,8 @@ function useDatos<T>(ruta: string) {
     if (!session || !tenant) return;
     const controller = new AbortController();
     void apiFetch<T>(config, session, tenant, ruta, { signal: controller.signal })
-      .then((d) => setDatos(d))
-      .catch(() => setDatos(null))
+      .then((d) => { if (!controller.signal.aborted) setDatos(d); })
+      .catch(() => { if (!controller.signal.aborted) setDatos(null); })
       .finally(() => {
         if (!controller.signal.aborted) setCargando(false);
       });
@@ -58,7 +59,8 @@ function haceCuanto(desde: string): string {
   const ms = Date.now() - new Date(desde).getTime();
   if (ms < HORA) return `${Math.max(1, Math.round(ms / 60_000))} min`;
   if (ms < 24 * HORA) return `${Math.round(ms / HORA)} h`;
-  return `${Math.round(ms / (24 * HORA))} días`;
+  const dias = Math.round(ms / (24 * HORA));
+  return `${dias} ${dias === 1 ? 'día' : 'días'}`;
 }
 
 interface ConversacionEsperando {
@@ -67,29 +69,11 @@ interface ConversacionEsperando {
   lastMessageAt: string | null;
 }
 
-const COLORES_AVATAR = [
-  { bg: 'rgb(58 33 37)', text: 'rgb(255 200 200)' },
-  { bg: 'rgb(76 47 29)', text: 'rgb(255 210 180)' },
-  { bg: 'rgb(33 68 106)', text: 'rgb(190 225 255)' },
-  { bg: 'rgb(54 104 69)', text: 'rgb(190 245 210)' },
-];
-
-function extraerIniciales(nombre: string | null, indice: number): string {
-  if (!nombre) {
-    const defaultInitials = ['SN', 'TV', 'VS', 'IM'];
-    return defaultInitials[indice % defaultInitials.length];
-  }
-  const partes = nombre.trim().split(/\s+/);
+function extraerIniciales(nombre: string): string {
+  const partes = nombre.split(/\s+/);
   if (partes.length >= 2) return `${partes[0][0]}${partes[1][0]}`.toUpperCase();
   return nombre.slice(0, 2).toUpperCase();
 }
-
-const DEMO_ITEMS: ConversacionEsperando[] = [
-  { id: 'demo-1', contactName: 'Sebastián Núñez', lastMessageAt: new Date(Date.now() - 4 * 24 * HORA).toISOString() },
-  { id: 'demo-2', contactName: 'Tomás Vergara', lastMessageAt: new Date(Date.now() - 2 * 24 * HORA).toISOString() },
-  { id: 'demo-3', contactName: 'Valentina Soto', lastMessageAt: new Date(Date.now() - 23 * HORA).toISOString() },
-  { id: 'demo-4', contactName: 'Ignacio Muñoz', lastMessageAt: new Date(Date.now() - 15 * HORA).toISOString() },
-];
 
 /**
  * Quién está esperando respuesta, empezando por el que más lleva.
@@ -103,79 +87,53 @@ function SinResponder() {
   const { datos, cargando } = useDatos<{ items: ConversacionEsperando[] }>(
     '/conversations?view=sin_responder&limit=4',
   );
-  if (cargando) return <Skeleton className="h-64 rounded-[24px]" />;
+  if (cargando) return <Skeleton className={estilos.cargandoWidget} />;
   if (!datos) return null;
-  const items = (datos.items && datos.items.length > 0) ? datos.items : DEMO_ITEMS;
+  const items = datos.items ?? [];
 
   return (
-    <section aria-label="Esperando respuesta" className="pulso-dash-card">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
-            Esperando respuesta
-          </h2>
-          <p className="mt-1 text-sm text-body">
-            Aquí van a llegar las conversaciones de tu negocio.
-          </p>
-        </div>
-        <Link href="/bandeja" className="shrink-0">
-          <Button
-            variant="primario"
-            className="flex items-center gap-2 rounded-full px-7 py-3 text-base font-semibold shadow-sm transition-transform active:scale-95"
-          >
-            <span>Ir a la bandeja</span>
-            <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
-          </Button>
-        </Link>
-      </div>
-
-      <div className="mt-4 flex flex-col divide-y divide-line">
-        {items.map((c, i) => {
-          const avatar = COLORES_AVATAR[i % COLORES_AVATAR.length];
-          const iniciales = extraerIniciales(c.contactName, i);
-          const tiempo = c.lastMessageAt ? haceCuanto(c.lastMessageAt) : '4 días';
-          const esDias = tiempo.includes('día');
-          const href = c.id.startsWith('demo-') ? '/bandeja' : `/bandeja?conversacion=${c.id}`;
+    <section aria-label="Esperando respuesta" className={estilos.widget}>
+      <h3 className={estilos.widgetTitulo}><MessagesSquare aria-hidden="true" /> Esperando respuesta</h3>
+      {items.length === 0 && (
+        <div className={estilos.widgetEstado}><p><CircleCheck aria-hidden="true" /> Nadie espera respuesta</p></div>
+      )}
+      <div className={estilos.widgetFilas}>
+        {items.map((c) => {
+          const nombre = c.contactName?.trim() || 'Sin nombre';
+          const tiempo = c.lastMessageAt ? haceCuanto(c.lastMessageAt) : null;
+          const esDias = tiempo?.includes('día');
           return (
             <Link
               key={c.id}
-              href={href}
-              className="flex items-center justify-between gap-4 py-3 min-h-[62px] transition-colors hover:bg-rest"
+              href={`/bandeja?conversationId=${c.id}`}
+              className={estilos.widgetFila}
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <span
-                  className="flex size-11 sm:size-12 shrink-0 items-center justify-center rounded-full text-xs sm:text-sm font-bold shadow-sm"
-                  style={{ backgroundColor: avatar.bg, color: avatar.text }}
+                  className={estilos.avatarWidget}
                   aria-hidden="true"
                 >
-                  {iniciales}
+                  {extraerIniciales(nombre)}
                 </span>
-                <span className="truncate text-sm font-semibold text-ink sm:text-base">
-                  {c.contactName ?? 'Sin nombre'}
-                </span>
+                <span className="truncate">{nombre}</span>
               </div>
-              <div className="flex items-center gap-6 shrink-0">
-                <span className="flex items-center gap-2 text-xs sm:text-sm">
-                  <Clock
-                    className={esDias ? 'size-4 text-[rgb(240,120,100)]' : 'size-4 text-muted'}
-                    aria-hidden="true"
-                  />
-                  <span
-                    className={
-                      esDias
-                        ? 'font-mono text-sm text-[rgb(240,120,100)]'
-                        : 'font-mono text-sm text-muted'
-                    }
-                  >
+              <div className="flex shrink-0 items-center gap-2">
+                {tiempo && (
+                  <span className={`flex items-center gap-1.5 text-xs tabular-nums ${esDias ? 'text-warn-text' : 'text-muted'}`}>
+                    <Clock className="size-3.5" aria-hidden="true" />
                     {tiempo}
                   </span>
-                </span>
-                <ChevronRight className="size-4 text-muted" aria-hidden="true" />
+                )}
+                <ChevronRight className="size-3.5 text-muted" aria-hidden="true" />
               </div>
             </Link>
           );
         })}
       </div>
+      <Link href="/bandeja" className={estilos.widgetEnlace}>
+        <span><Inbox className="size-4" aria-hidden="true" /> Ir a la bandeja</span>
+        <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+      </Link>
     </section>
   );
 }
@@ -194,71 +152,36 @@ function SinResponder() {
  */
 function ResumenDelEmbudo() {
   const { datos, cargando } = useDatos<{ items: DealCardDto[] }>('/deals?status=open&limit=100');
-  if (cargando) return <Skeleton className="h-36 rounded-[24px]" />;
+  if (cargando) return <Skeleton className={estilos.cargandoWidget} />;
   if (!datos) return null;
   const abiertas = datos.items ?? [];
   const detenidas = abiertas.filter((d) => d.stalled);
   const monto = abiertas.reduce((a, d) => a + (d.valueClp ?? 0), 0);
-  const totalAbiertas = abiertas.length > 0 ? abiertas.length : 5;
-  const totalMonto = monto > 0 ? fmtClp(monto) : '$316.000';
 
   return (
-    <section aria-label="Tu embudo" className="pulso-embudo-card">
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-6 w-full">
-        <div className="flex flex-col gap-1.5 min-w-0">
-          <div className="flex items-center gap-2">
-            <svg
-              className="size-5 text-[rgb(36,208,231)] shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M6 18v-4" />
-              <path d="M12 18V8" />
-              <path d="M18 18V4" />
-            </svg>
-            <h2 className="text-base font-bold text-ink sm:text-lg">Tu embudo</h2>
-          </div>
-          <p className="text-sm text-body sm:text-base">
-            <span className="font-display text-2xl font-extrabold text-ink sm:text-3xl mr-1">
-              {totalAbiertas}
-            </span>{' '}
-            {totalAbiertas === 1 ? 'oportunidad abierta' : 'oportunidades abiertas'}{' '}
-            por <span className="font-mono font-semibold text-ink">{totalMonto}</span>.
-          </p>
-          {detenidas.length > 0 ? (
-            <p className="flex items-center gap-2 text-xs text-body sm:text-sm">
-              <Badge role="warn">{detenidas.length} detenidas</Badge>
-              <span>llevan tiempo sin moverse.</span>
-            </p>
-          ) : (
-            <p className="text-xs text-muted sm:text-sm">Ninguna detenida.</p>
-          )}
+    <section aria-label="Tu embudo" className={estilos.widget}>
+      <h3 className={estilos.widgetTitulo}><ChartNoAxesColumn aria-hidden="true" /> Tu embudo</h3>
+      <dl className={estilos.widgetMetricas}>
+        <div>
+          <dt>Oportunidades abiertas</dt>
+          <dd>{abiertas.length}</dd>
         </div>
-
-        <div className="flex items-center gap-6">
-          <div className="hidden h-10 w-px bg-line md:block" aria-hidden="true" />
-          <Link
-            href="/oportunidades"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[rgb(147,162,255)] transition-colors hover:text-white hover:underline shrink-0 sm:text-base"
-          >
-            <span>Ver el embudo</span>
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </Link>
+        <div>
+          <dt>Monto total</dt>
+          <dd>{fmtClp(monto)}</dd>
         </div>
+      </dl>
+      <div className={estilos.widgetEstado}>
+        {detenidas.length > 0 ? (
+          <Badge role="warn">{detenidas.length} detenidas</Badge>
+        ) : (
+          <p><CircleCheck aria-hidden="true" /> Ninguna detenida</p>
+        )}
       </div>
-
-      <div className="pulso-embudo-wave" aria-hidden="true">
-        <img
-          src="/media/embudo-wave.webp"
-          alt=""
-          className="size-full object-cover object-right"
-        />
-      </div>
+      <Link href="/oportunidades" className={estilos.widgetEnlace}>
+        <span><ChartNoAxesColumn className="size-4" aria-hidden="true" /> Ver el embudo</span>
+        <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+      </Link>
     </section>
   );
 }
@@ -290,7 +213,7 @@ export function WidgetsDelInicio({ widgets }: { widgets: WidgetItem[] }) {
     });
   if (conocidos.length === 0) return null;
   return (
-    <div className="flex flex-col gap-6 w-full">
+    <div>
       {conocidos.map((w) => {
         const Componente = WIDGETS[w.id];
         return <Componente key={w.id} />;

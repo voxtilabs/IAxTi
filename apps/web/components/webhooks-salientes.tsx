@@ -1,6 +1,9 @@
 'use client';
 
 import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
+import { Activity, Plus, Webhook } from 'lucide-react';
+import estilos from './accesos-integracion.module.css';
+import diseno from './encabezado-de-trabajo.module.css';
 
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Input, Skeleton, Switch, useSession } from '@iaxti/ui/react';
@@ -78,29 +81,23 @@ export function WebhooksSalientes() {
   };
 
   return (
-    <div className="max-w-2xl">
+    <div className={estilos.pagina}>
       <EncabezadoDePagina
-        rotulo="WEBHOOKS"
         titulo="Avísale a tus sistemas"
+        apoyo={<>Cada evento lleva la firma <code className="dato">X-Iaxti-Signature</code>. Verifícala con HMAC-SHA256 y el secreto del webhook. Si hay un fallo, reintentamos con espera creciente. Tras un día de fallos se desactiva el webhook y recibes un aviso.</>}
+        className={diseno.cabecera}
       />
-      <p className="mt-2 text-sm text-muted">
-        Cada evento que elijas llega firmado a tu URL (header{' '}
-        <span className="dato">X-Iaxti-Signature</span>, HMAC-SHA256 con el secreto del webhook).
-        Si tu servidor falla, reintentamos con espera creciente; si falla un día entero, lo
-        apagamos y te avisamos.
-      </p>
 
-      <div className="mt-6 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Nuevo webhook</span>
-        <Input
-          aria-label="URL del webhook"
-          className="dato mt-3"
-          placeholder="https://tu-sistema.cl/hooks/iaxti"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
-        <p className="rotulo mt-4">Eventos</p>
-        <div className="mt-2 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+      <div className={estilos.composicion}>
+      <section className={estilos.panel} aria-label="Nuevo webhook">
+        <h2 className={estilos.titulo}><Plus aria-hidden="true" /> Nuevo webhook</h2>
+        <label className={`my-3 ${estilos.campo}`}>
+          URL del webhook
+          <Input className="dato" placeholder="https://tu-sistema.cl/hooks/iaxti" value={url} onChange={(e) => setUrl(e.target.value)} />
+        </label>
+        <fieldset>
+          <legend className="text-sm font-medium text-ink">Eventos <span className="dato text-muted">({elegidos.size})</span></legend>
+          <div className={estilos.opciones}>
           {eventos.map((ev) => {
             const activo = elegidos.has(ev);
             return (
@@ -108,9 +105,7 @@ export function WebhooksSalientes() {
                 key={ev}
                 type="button"
                 aria-pressed={activo}
-                className={`dato rounded-boton border px-2 py-1 text-xs ${
-                  activo ? 'border-action bg-action-soft text-action-text' : 'border-line bg-bg text-muted'
-                }`}
+                className={`dato ${estilos.opcion}`}
                 onClick={() => {
                   const set = new Set(elegidos);
                   if (activo) set.delete(ev);
@@ -122,9 +117,11 @@ export function WebhooksSalientes() {
               </button>
             );
           })}
-        </div>
+          </div>
+        </fieldset>
         <Button
-          className="mt-4"
+          variant="fantasma"
+          className={`${diseno.accion} ${diseno.accionPrincipal}`}
           disabled={!url.trim() || elegidos.size === 0}
           data-testid="crear-webhook"
           onClick={() =>
@@ -137,12 +134,12 @@ export function WebhooksSalientes() {
             })
           }
         >
-          Crear webhook
+          <Plus aria-hidden="true" /> Crear webhook
         </Button>
-      </div>
+      </section>
 
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Webhooks</span>
+      <section className={estilos.panel} aria-label="Webhooks de este negocio">
+        <h2 className={estilos.titulo}><Webhook aria-hidden="true" /> Webhooks</h2>
         {webhooks === null ? (
           <Skeleton className="mt-3 h-16" />
         ) : webhooks.length === 0 ? (
@@ -150,16 +147,16 @@ export function WebhooksSalientes() {
         ) : (
           <ul className="mt-2 flex flex-col">
             {webhooks.map((w) => (
-              <li key={w.id} className="border-t border-line py-3 first:border-t-0">
-                <div className="flex items-center gap-3">
+              <li key={w.id} className={`${estilos.fila} ${estilos.registro}`}>
                   <div className="min-w-0 flex-1">
-                    <p className="dato truncate text-sm font-bold text-ink">{w.url}</p>
+                    <p className="dato text-sm font-semibold text-ink">{w.url}</p>
                     <p className="dato text-muted">{w.events.join(' · ')}</p>
                     <p className="dato mt-1 break-all text-xs text-faint">firma: {w.secret}</p>
                     {w.disabledReason && (
                       <p className="mt-1 text-sm text-warn-text">Apagado: {w.disabledReason}</p>
                     )}
                   </div>
+                  <div className={estilos.acciones}>
                   <Button
                     variant="fantasma"
                     size="chico"
@@ -188,19 +185,20 @@ export function WebhooksSalientes() {
                       })
                     }
                   />
+                  <span className="text-xs text-muted">{w.active ? 'Activo' : 'Apagado'}</span>
                 </div>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </section>
 
       {entregas.length > 0 && (
-        <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-          <span className="rotulo">Últimas entregas</span>
+        <section className={`${estilos.panel} ${estilos.actividad}`} aria-label="Últimas entregas">
+          <h2 className={estilos.titulo}><Activity aria-hidden="true" /> Últimas entregas</h2>
           <ul className="mt-2 flex flex-col gap-1.5">
             {entregas.slice(0, 12).map((e) => (
-              <li key={e.id} className="flex items-center gap-2 text-sm">
+              <li key={e.id} className={`${estilos.fila} text-sm`}>
                 <Badge role={ESTADO_ENTREGA[e.status].role}>{ESTADO_ENTREGA[e.status].label}</Badge>
                 <span className="dato truncate text-body">{e.eventName}</span>
                 {e.responseStatus !== null && (
@@ -220,8 +218,9 @@ export function WebhooksSalientes() {
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       )}
+      </div>
 
       {aviso && (
         <AvisoResultado>

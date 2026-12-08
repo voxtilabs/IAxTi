@@ -77,7 +77,7 @@ describe('cambiar de conversación no deja datos de la anterior (#588)', () => {
      */
     const manejador = codigo.slice(
       codigo.indexOf('/arranque/ficha'),
-      codigo.indexOf('.catch(() => {});', codigo.indexOf('/arranque/ficha')),
+      codigo.indexOf('.catch(', codigo.indexOf('/arranque/ficha')),
     );
     expect(manejador, 'no se encontró el manejador de la ficha').not.toBe('');
     const escritos = [...manejador.matchAll(/\bset([A-Z]\w+)\(/g)].map((m) => `set${m[1]}`);

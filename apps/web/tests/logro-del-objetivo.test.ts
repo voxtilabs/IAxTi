@@ -11,7 +11,7 @@ import { join } from 'node:path';
  * pudiera verlo.
  */
 const LOGRO = readFileSync(join(__dirname, '..', 'components', 'logro-del-objetivo.tsx'), 'utf8');
-const PAGINA = readFileSync(join(__dirname, '..', 'app', 'ajustes', 'ia', 'page.tsx'), 'utf8');
+const CONTENIDO = readFileSync(join(__dirname, '..', 'components', 'contenido-ajustes-ia.tsx'), 'utf8');
 
 describe('logro del objetivo', () => {
   it('llama a la ruta que ya medía, del asistente ELEGIDO', () => {
@@ -31,8 +31,8 @@ describe('logro del objetivo', () => {
     // otras cuatro pruebas de este archivo leen el COMPONENTE, que seguiría
     // existiendo huérfano — y éste es el archivo que vino a cerrar justo eso:
     // «`GET /agents/:id/objetivo` existe desde #319 y no la llamaba nadie».
-    const iLogro = PAGINA.indexOf('<LogroDelObjetivo />');
-    const iEvaluaciones = PAGINA.indexOf('<Evaluaciones />');
+    const iLogro = CONTENIDO.indexOf('<LogroDelObjetivo />');
+    const iEvaluaciones = CONTENIDO.indexOf('<Evaluaciones />');
     expect(iLogro, '`<LogroDelObjetivo />` no está en los ajustes de IA').toBeGreaterThan(-1);
     expect(iEvaluaciones, '`<Evaluaciones />` no está en los ajustes de IA').toBeGreaterThan(-1);
     expect(iLogro).toBeLessThan(iEvaluaciones);

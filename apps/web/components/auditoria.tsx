@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { AuditExplorer, EncabezadoDePagina, type AuditFetcher, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch } from '../lib/api';
+import styles from './ajustes-cuenta.module.css';
 
 // El libro del PROPIO negocio (#72): el mismo explorador del SuperAdmin,
 // acotado por RLS y por el permiso audit.read. Que el dueño pueda auditarse
@@ -32,16 +33,13 @@ export function Auditoria() {
   if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
   if (!fetcher) return null;
   return (
-    <div>
+    <div className={`${styles.vista} ${styles.audit}`}>
       <EncabezadoDePagina
-        rotulo="AUDITORÍA"
+        className={styles.cabecera}
         titulo="El libro de tu cuenta"
+        apoyo="La verificación comprueba la integridad de la cadena de registros. Puedes filtrar la actividad y exportar el libro firmado."
       />
-      <p className="mb-4 mt-2 max-w-2xl text-sm text-muted">
-        Cada acción queda encadenada por hash con la anterior: si alguien tocara una entrada, la
-        verificación lo diría. Puedes revisarlo cuando quieras y llevarte el libro firmado.
-      </p>
-      <AuditExplorer fetcher={fetcher} />
+      <AuditExplorer key={tenant} fetcher={fetcher} adaptable />
     </div>
   );
 }

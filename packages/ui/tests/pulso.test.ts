@@ -6,6 +6,7 @@ import { MODE_INIT_SCRIPT } from '../src/mode';
 const UI = resolve(__dirname, '..');
 const REPO = resolve(UI, '../..');
 const tokensCss = readFileSync(join(UI, 'pulso-tokens.css'), 'utf8');
+const [base, meson] = tokensCss.split('html[data-mode="dia"]:has(.iaxti-espacio)');
 
 function varsOf(block: string): Set<string> {
   return new Set([...block.matchAll(/--[\w-]+(?=\s*:)/g)].map((m) => m[0]));
@@ -102,8 +103,27 @@ describe('lo que la guarda ignora sale de .gitignore (#1087)', () => {
   });
 });
 
+describe('Mesón de día en el espacio autenticado', () => {
+  it('usa superficies cálidas, con el texto y los estados de la paleta Mesón', () => {
+    expect(meson).toContain('--canvas:#F7F1E9');
+    expect(meson).toContain('--panel:#FBF7F1');
+    expect(meson).toContain('--field-bg:#FBF7F1');
+    expect(meson).toContain('--chrome:#F3EBE1');
+    expect(meson).toContain('--bg-rest:#EFE5D8');
+    expect(meson).toContain('--border-strong:#8E877D');
+    expect(meson).toContain('--text:#1C1A17');
+    expect(meson).toContain('--action:#3D5AFE');
+    expect(meson).toContain('--focus:#3349E8');
+    expect(meson).toContain('--warn-soft:#FBF0DC');
+    expect(meson).toContain('--good-soft:#E6F5EC');
+    expect(meson).toContain('--bad-soft:#FCEBEA');
+    expect(meson).toContain('--paper:#FBF5EA');
+    expect(meson).toContain('--ambient-cool:transparent');
+  });
+});
+
 describe('sistema Pulso (branding v1.1 y evolución de IAxTi, ADR-0021/0022)', () => {
-  const [dia, noche] = tokensCss.split('[data-mode="noche"]');
+  const [dia, noche] = base.split('[data-mode="noche"]');
 
   it('día y noche definen exactamente el mismo set de tokens', () => {
     const vDia = varsOf(dia);
@@ -112,28 +132,17 @@ describe('sistema Pulso (branding v1.1 y evolución de IAxTi, ADR-0021/0022)', (
     expect(vDia.size).toBeGreaterThanOrEqual(25);
   });
 
-  /**
-   * La paleta es la canónica de Pulso 1.1 (#706).
-   *
-   * Esta prueba fijaba la paleta cian/hielo de IAxTi. No era una decisión de
-   * marca: era una desviación, y lo que la delata no es el gusto sino los
-   * archivos de marca — `iaxti-tokens.svg` pide `var(--text, #12141C)` y
-   * `var(--text-muted, #6E7488)` como respaldo, que son los canónicos. El
-   * lockup va inline y toma los tokens de la página, así que con la paleta
-   * anterior se dibujaba con colores que su propio archivo no esperaba.
-   *
-   * La referencia vive en `voxtilabs/IAxTi-Branding/pulso/tokens.css`, y es la
-   * misma que corre en VOXIA 2.
-   */
-  it('aplica la paleta canónica de Pulso 1.1', () => {
+  it('conserva Pulso 1.1 de día y usa grafito mate de noche', () => {
     // El azul de acción es idéntico en los dos modos (§1).
-    expect([...tokensCss.matchAll(/--action:#3D5AFE/g)]).toHaveLength(2);
-    // Las superficies del sistema, literales.
+    expect([...base.matchAll(/--action:#3D5AFE/g)]).toHaveLength(2);
     expect(dia).toContain('--bg:#FFFFFF');
     expect(dia).toContain('--bg-raised:#F7F8FD');
     expect(dia).toContain('--text:#12141C');
-    expect(noche).toContain('--bg:#0B0D14');
-    expect(noche).toContain('--bg-raised:#141826');
+    expect(noche).toContain('--bg:#111214');
+    expect(noche).toContain('--bg-raised:#191A1E');
+    expect(noche).toContain('--bg-rest:#242529');
+    expect(noche).toContain('--ambient-cool:transparent');
+    expect(noche).toContain('--ambient-warm:transparent');
     // action-text se recalibra por modo (§1): un azul oscuro sobre fondo negro
     // no se lee, y uno saturado como texto vibra.
     expect(dia).toContain('--action-text:#2739D6');
@@ -155,7 +164,7 @@ describe('sistema Pulso (branding v1.1 y evolución de IAxTi, ADR-0021/0022)', (
   it('las superficies de más no inventan un color nuevo', () => {
     for (const [bloque, nombre, base, elevada] of [
       [dia, 'día', '#FFFFFF', '#F7F8FD'],
-      [noche, 'noche', '#0B0D14', '#141826'],
+      [noche, 'noche', '#111214', '#191A1E'],
     ] as const) {
       expect(bloque, `${nombre}: --canvas`).toContain(`--canvas:${base}`);
       expect(bloque, `${nombre}: --chrome`).toContain(`--chrome:${base}`);

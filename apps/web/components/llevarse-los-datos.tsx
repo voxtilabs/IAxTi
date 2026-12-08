@@ -5,6 +5,7 @@ import { Download } from 'lucide-react';
 import { AvisoResultado, Button, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiDescargarBinario, apiFetch } from '../lib/api';
+import styles from './ajustes-cuenta.module.css';
 
 /**
  * Llevarse los datos del negocio (#447, #222).
@@ -91,22 +92,21 @@ export function LlevarseLosDatos() {
   const filas = ultima ? Object.entries(ultima.resumen).filter(([, n]) => n > 0) : [];
 
   return (
-    <section className="mt-8 rounded-campo border border-line bg-rest p-4">
-      <p className="flex items-center gap-2">
-        <Download aria-hidden className="size-4 text-muted" />
-        <span className="rotulo">Llevarte tus datos</span>
-      </p>
-      <p className="mt-1 max-w-prose text-sm text-body">
-        Todo lo tuyo en un archivo: contactos, conversaciones, oportunidades, citas y facturas. Es
-        tuyo y te lo puedes llevar cuando quieras, no solo si te vas.
-      </p>
+    <section className={styles.accionCuenta} aria-labelledby="facturacion-exportar">
+      <Download aria-hidden />
+      <div>
+        <h3 id="facturacion-exportar" className="text-sm font-semibold text-ink">Llevarte tus datos</h3>
+        <p className={styles.ayuda}>
+          Descarga tus contactos, conversaciones, oportunidades, citas y facturas cuando quieras, no solo si te vas.
+        </p>
+      </div>
 
-      <Button className="mt-3" variant="secundario" disabled={ocupado} onClick={() => void exportar()}>
+      <Button className={styles.accionDiscreta} variant="secundario" disabled={ocupado} onClick={() => void exportar()}>
         {ocupado ? 'Armando el archivo…' : 'Descargar todo'}
       </Button>
 
       {ultima && (
-        <div className="mt-3 text-sm text-body">
+        <div className={`${styles.detalleAccion} mt-1 text-sm text-body`} role="status">
           <p className="font-medium text-ink">Se descargó esto:</p>
           <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted">
             {filas.map(([tabla, n]) => (
@@ -141,9 +141,11 @@ export function LlevarseLosDatos() {
       )}
 
       {aviso && (
-        <AvisoResultado tono="error" persistente>
-          {aviso}
-        </AvisoResultado>
+        <div className={styles.detalleAccion}>
+          <AvisoResultado tono="error" persistente>
+            {aviso}
+          </AvisoResultado>
+        </div>
       )}
     </section>
   );

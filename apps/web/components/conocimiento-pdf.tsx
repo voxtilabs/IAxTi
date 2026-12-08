@@ -171,7 +171,7 @@ export function SubirPdf({ alTerminar }: { alTerminar: () => void }) {
           <Upload aria-hidden className="size-8 text-muted" />
           <p className="text-dato text-body">
             Arrastra tu PDF aquí, o{' '}
-            <Label className="cursor-pointer text-action-text hover:underline">
+            <Label className="cursor-pointer rounded-sm text-action-text hover:underline focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus">
               elige un archivo
               <input
                 ref={campo}

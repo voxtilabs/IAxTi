@@ -9,6 +9,7 @@ import { useSelectedTenant } from './tenant-switcher';
 import { AvisoDeCarga } from './aviso-de-carga';
 import { PanelCargando } from './panel-cargando';
 import { useCarga } from './use-carga';
+import estilos from './ajustes-de-operacion.module.css';
 
 /**
  * Si el asistente mejoró o empeoró (#53, #447).
@@ -109,8 +110,7 @@ function EvaluacionesDelAsistente({ tenant, asistentes, agente, elegir }: {
 
   const corridas = carga.estado === 'ok' ? carga.dato : null;
 
-  // Dos corridas: 427 px medidos a 360, frente a 410 a 412 (#588).
-  const marco = 'pulso-panel rounded-tarjeta border border-line bg-raised p-5 max-[399px]:min-h-[427px]';
+  const marco = `${estilos.panel} ${estilos.grupo}`;
   const titulo = 'Evaluaciones del asistente';
 
   // Dos llamadas en cascada —los asistentes y después SUS corridas—, así que
@@ -121,9 +121,7 @@ function EvaluacionesDelAsistente({ tenant, asistentes, agente, elegir }: {
   // primera de las dos llamadas, y sin esto el panel desaparecería durante
   // ella para volver a aparecer un instante después.
   if (asistentes === null || carga.estado === 'cargando') {
-    // 336 px MEDIDOS (el panel con dos corridas mide 410). A ojo: 168, la
-    // mitad.
-    return <PanelCargando etiqueta={titulo} className={marco} alto={336} filas={3} />;
+    return <PanelCargando etiqueta={titulo} className={`${marco} ${estilos.evaluacion}`} alto={224} filas={3} />;
   }
   // Sin asistente no hay evaluaciones de nadie, y eso no es un error.
   if (carga.estado === 'nada-que-pedir' || !agente) return null;
@@ -154,30 +152,29 @@ function EvaluacionesDelAsistente({ tenant, asistentes, agente, elegir }: {
   const configuracionActual = ultima && ultima.provider === agente.provider && ultima.model === agente.model;
 
   return (
-    <section aria-label={titulo} aria-busy={recargando} className={marco}>
-      <div className="flex flex-wrap items-center gap-2">
-        <FlaskConical aria-hidden className="size-4 text-action-text" />
-        <h2 className="font-display text-seccion font-bold text-ink">¿Mejoró o empeoró?</h2>
-        <span className="ml-auto">
+    <section aria-label={titulo} aria-busy={recargando} className={corridas.length ? `${marco} ${estilos.evaluacion}` : marco}>
+      <div className={estilos.cabeceraPanel}>
+        <h3 className={estilos.titulo}><FlaskConical aria-hidden="true" /> ¿Mejoró o empeoró?</h3>
+        <span>
           <SelectorDeAsistente asistentes={asistentes ?? []} elegidoId={agente.id} onElegir={elegir} />
         </span>
       </div>
-      <p className="mt-1 max-w-prose text-dato text-body">
+      <p className={estilos.ayuda}>
         Cada pulgar arriba o abajo de la bandeja se guarda como un caso. Correr la evaluación mide
         la configuración de hoy contra esos casos, y así un cambio de modelo o de prompt deja de
         ser a ciegas.
       </p>
 
       {corridas.length === 0 ? (
-        <EstadoVacio compacto className="mt-3" titulo="Todavía no se ha medido nada"
+        <EstadoVacio compacto className={estilos.vacioOperacion} titulo="Todavía no se ha medido nada"
           descripcion="Los casos salen del pulgar arriba/abajo de la bandeja: con unos pocos ya sirve para comparar."
           accion={{ etiqueta: corriendo ? 'Midiendo…' : 'Medir ahora', onClick: () => void evaluar() }} />
       ) : (
         <>
           {/* La última corrida, grande: es la que responde la pregunta. */}
-          <div className="mt-3 flex flex-wrap items-end gap-3 rounded-campo border border-line bg-bg p-4">
-            <strong className="font-mono text-titulo text-ink">{pct(ultima.score)}</strong>
-            <div className="flex flex-col">
+          <div className={estilos.medicion}>
+            <strong className="font-mono">{pct(ultima.score)}</strong>
+            <div className={`${estilos.contenido} flex flex-col`}>
               <Diferencia corrida={ultima} previa={corridas[1]} />
               <span className="text-rotulo text-muted">
                 {ultima.casesMedidos} de {ultima.caseCount} casos medidos · {ultima.provider}/
@@ -191,11 +188,11 @@ function EvaluacionesDelAsistente({ tenant, asistentes, agente, elegir }: {
             )}
           </div>
 
-          <ul className="mt-3 flex flex-col gap-1">
+          <ul className="flex flex-col gap-1">
             {corridas.slice(1, 6).map((c, i) => (
               <li
                 key={c.id}
-                className="flex flex-wrap items-center gap-x-3 border-t border-line pt-1 text-dato text-body"
+                className={`${estilos.contenido} flex flex-wrap items-center gap-x-3 border-t border-line pt-1 text-dato text-body`}
               >
                 <span className="font-mono text-ink">{pct(c.score)}</span>
                 <span className="text-muted">
@@ -209,7 +206,7 @@ function EvaluacionesDelAsistente({ tenant, asistentes, agente, elegir }: {
         </>
       )}
 
-      {corridas.length > 0 && <div className="mt-4">
+      {corridas.length > 0 && <div>
         <Button variant="secundario" onClick={() => void evaluar()} disabled={corriendo}>
           {corriendo ? 'Midiendo…' : 'Medir ahora'}
         </Button>

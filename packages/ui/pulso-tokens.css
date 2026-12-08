@@ -5,12 +5,11 @@
  * Ningún componente sabe en qué modo está: pide tokens, el modo decide.
  *
  * ---------------------------------------------------------------------------
- * La paleta es Pulso 1.1 LITERAL (#706)
+ * El modo día conserva Pulso 1.1 (#706)
  * ---------------------------------------------------------------------------
- * Los valores del sistema —superficies, texto, acción, estados— son los del
- * README canónico de `voxtilabs/branding`, y los mismos que corren en VOXIA 2.
- * Antes eran una paleta cian/hielo propia, y no era una decisión de marca: era
- * una desviación.
+ * El modo día conserva las superficies, el texto y la acción de la paleta
+ * canónica de `voxtilabs/branding`. El modo noche usa grafito mate y conserva
+ * el azul de acción y los colores del isotipo de IAxTi.
  *
  * Lo que la delata no es el gusto. Los archivos de marca de IAxTi —en
  * `voxtilabs/IAxTi-Branding`— YA estaban dibujados contra los valores
@@ -39,16 +38,8 @@
  *    acción y el anillo de foco tienen trabajos distintos. Lo que cambió es su
  *    valor, ahora derivado de la paleta canónica.
  *
- * Los tintes de sombra y de ambiente estaban derivados de la tinta azul
- * anterior (`rgb(25 49 98)`) y del cian de marca. Ahora salen de la tinta del
- * sistema (`#12141C`) y del azul de acción, como en VOXIA 2.
- *
- * El ambiente queda en UN SOLO TONO. Antes eran dos —cian y ámbar— y era la
- * diferencia más visible contra VOXIA 2, que usa el azul de acción muy abierto
- * y nada más. Los tokens `--ambient-warm*` siguen existiendo porque las
- * pantallas los piden, pero ya no traen un segundo tono: una sola luz se lee
- * como profundidad, dos se leen como un degradado decorativo, que es
- * justamente lo que la sección 10 no quiere.
+ * Los tokens de ambiente permanecen para las superficies de día que los usan.
+ * En noche, la profundidad sale del valor de cada superficie y de sus filetes.
  *
  * ---------------------------------------------------------------------------
  * Dos valores que NO son los canónicos, y por qué
@@ -76,11 +67,6 @@
  *   --border-strong #CBD0DE → #838FB0   sobre el campo 1,54 → 3,22
  *   --text-faint    #A3A9BC → #6B7593   placeholder 2,34 → 4,57
  *
- *   NOCHE
- *   --border-strong #333A52 → #58648E   sobre el campo 1,66 → 3,22
- *   --text-faint    #5A6178 → #777F99   placeholder 3,03 → 4,68
- *   --action-hover  #5570FF → #4663FF   blanco encima 4,08 → 4,68
- *
  * El borde de campo y el placeholder son el caso más claro de por qué existe
  * ADR-0022. Un borde a 1,54 sobre su fondo no es un borde tenue: es un campo que
  * no se ve, y WCAG 1.4.11 pide 3:1 para el límite de un control. No es una
@@ -90,12 +76,27 @@
  * modo noche, con el comentario «bajado para que el blanco encima pase AA». La
  * corrección es usarlo también de día.
  *
- * Todo lo demás es idéntico al canónico. Si mañana Pulso 1.1 corrige estos dos,
- * este bloque se borra y los valores vuelven solos.
  */
 
 /* Modo día */
 :root, [data-mode="dia"] {
+  --workspace-canvas:#FAF9F7;
+  --workspace-night-surface:var(--panel);
+  --workspace-night-raised:var(--bg-raised);
+  --workspace-night-rest:var(--bg-rest);
+  --workspace-night-field:var(--field-bg);
+  --workspace-night-border:var(--border);
+  --workspace-night-border-strong:var(--border-strong);
+  --workspace-night-highlight:var(--highlight);
+  --workspace-night-text:var(--text);
+  --workspace-night-text-body:var(--text-body);
+  --workspace-night-text-muted:var(--text-muted);
+  --workspace-night-text-faint:var(--text-faint);
+  --workspace-night-focus:var(--focus);
+  --workspace-night-action-text:var(--action-text);
+  --workspace-night-action-soft:var(--action-soft);
+  --workspace-night-action-soft-br:var(--action-soft-br);
+
   --bg:#FFFFFF;            /* fondo de página */
   --bg-raised:#F7F8FD;     /* tarjetas, tablas, superficies elevadas */
   --bg-rest:#E6E9F2;       /* zona de descanso, cifras, estado "antes" */
@@ -161,64 +162,144 @@
 
 /* Modo noche */
 [data-mode="noche"] {
-  --bg:#0B0D14;
-  --bg-raised:#141826;
-  --bg-rest:#1D2233;
-  --border:#262C40;
-  --border-strong:#58648E;
+  /* La aplicación autenticada aplica esta paleta al espacio de trabajo. */
+  --workspace-canvas:#0A0A0A;
+  --workspace-night-surface:#131416;
+  --workspace-night-raised:#1E1F21;
+  --workspace-night-rest:#242527;
+  --workspace-night-field:#1B1C1E;
+  --workspace-night-border:#28292B;
+  --workspace-night-border-strong:#65666A;
+  --workspace-night-highlight:#303133;
+  --workspace-night-text:#F0F0F0;
+  --workspace-night-text-body:#D2D2D4;
+  --workspace-night-text-muted:#AAAAB0;
+  --workspace-night-text-faint:#95959B;
+  --workspace-night-focus:#EEF0F2;
+  --workspace-night-action-text:#E8E8EC;
+  --workspace-night-action-soft:#262729;
+  --workspace-night-action-soft-br:#494A4D;
 
-  --text:#EDEFF7;          /* nunca blanco puro: produce halo */
-  --text-body:#B9C0D4;
-  --text-muted:#8189A0;
-  --text-faint:#777F99;
+  --bg:#111214;
+  --bg-raised:#191A1E;
+  --bg-rest:#242529;
+  --border:#303238;
+  --border-strong:#6D707A;
+
+  --text:#ECEDF0;
+  --text-body:#C6C8CE;
+  --text-muted:#A2A5AD;
+  --text-faint:#92959E;
 
   --focus:#93A2FF;        /* foco: contraste independiente del relleno */
   --action:#3D5AFE;        /* idéntico al día */
   --action-hover:#4663FF;
   --action-text:#93A2FF;   /* recalibrado para leerse sobre oscuro */
-  --action-soft:#171E3D;
-  --action-soft-br:#2A3566;
+  --action-soft:#252837;
+  --action-soft-br:#464E70;
 
-  --warn:#FFB84D;          /* subido para contraste */
-  --warn-text:#FFB84D;
-  --warn-soft:#2A2012;
-  --warn-soft-br:#4A3A1C;
+  --warn:#E6B46E;
+  --warn-text:#E6B46E;
+  --warn-soft:#2C241A;
+  --warn-soft-br:#4C3C29;
 
-  --good-text:#4FD9A0;
-  --good-soft:#10281F;
-  --good-soft-br:#1E4536;
+  --good-text:#75C8A6;
+  --good-soft:#1C2B24;
+  --good-soft-br:#34483D;
 
   --bad:#D9304F;           /* bajado para que el blanco encima pase AA */
-  --bad-text:#FF8098;
-  --bad-soft:#2A141B;
-  --bad-soft-br:#4D2130;
+  --bad-text:#F692A0;
+  --bad-soft:#2B1E22;
+  --bad-soft-br:#50333B;
 
-  --field-bg:#0F1220;      /* más oscuro que la tarjeta, no igual */
+  --field-bg:#151619;
 
-  --canvas:#0B0D14;
-  --panel:#141826;
-  --chrome:#0B0D14;
-  --hero-surface:#141826;
+  --canvas:#111214;
+  --panel:#191A1E;
+  --chrome:#111214;
+  --hero-surface:#191A1E;
   --on-action:#FFFFFF;
-  --overlay:rgb(11 13 20 / .45);
-  --shade:#090B12;
-  --highlight:#20263A;
+  --overlay:rgb(12 13 14 / .60);
+  --shade:#0E0F11;
+  --highlight:#27292D;
   --brand-warm:#FFB66F;
   --jelly-ice:#C4FAFF;
   --jelly-sky:#24D0E7;
   --jelly-deep:#1C60E8;
   --jelly-shadow:#1549A3;
   --jelly-glint:#F2FEFF;
-  --surface-glint:rgb(237 239 247 / .10);
-  --ambient-cool:rgb(61 90 254 / .10);
-  --ambient-warm:rgb(61 90 254 / .04);
-  --ambient-cool-strong:rgb(61 90 254 / .16);
-  --ambient-warm-strong:rgb(61 90 254 / .06);
-  --elevacion-panel:0 3px 5px -3px rgb(0 12 28 / .12), 0 16px 40px -24px rgb(0 12 28 / .34);
-  --elevacion-acceso:0 2px 2px rgb(0 12 28 / .10), 0 24px 70px -30px rgb(0 12 28 / .48), inset 0 1px 0 var(--surface-glint);
-  --relieve-suave:0 2px 4px rgb(0 12 28 / .15), inset 0 1px 0 var(--surface-glint);
-  --relieve-marca:5px 5px 14px rgb(0 12 28 / .32), -5px -5px 14px rgb(237 239 247 / .05);
-  --campo-interior:inset 0 2px 3px rgb(0 12 28 / .10);
-  --elevacion-accion:0 5px 14px -5px rgb(40 83 235 / .36), inset 0 1px 0 rgb(255 255 255 / .18);
-  --elevacion-accion-hover:0 7px 20px -5px rgb(40 83 235 / .46), inset 0 1px 0 rgb(255 255 255 / .18);
+  --surface-glint:rgb(236 237 240 / .04);
+  --ambient-cool:transparent;
+  --ambient-warm:transparent;
+  --ambient-cool-strong:transparent;
+  --ambient-warm-strong:transparent;
+  --elevacion-panel:none;
+  --elevacion-acceso:0 12px 40px -24px rgb(12 13 14 / .50);
+  --relieve-suave:none;
+  --relieve-marca:0 2px 12px rgb(12 13 14 / .32);
+  --campo-interior:none;
+  --elevacion-accion:none;
+  --elevacion-accion-hover:none;
+}
+
+/* Mesón de IAxTi con superficies cálidas de Día en el espacio autenticado. */
+html[data-mode="dia"]:has(.iaxti-espacio) {
+  --bg:#F7F1E9;
+  --bg-raised:#FBF7F1;
+  --bg-rest:#EFE5D8;
+  --border:#E4D9CC;
+  --border-strong:#8E877D;
+  --text:#1C1A17;
+  --text-body:#4F4A43;
+  --text-muted:#6B655D;
+  --text-faint:#6E685F;
+  --focus:#3349E8;
+  --action:#3D5AFE;
+  --action-hover:#3349E8;
+  --action-text:#3349E8;
+  --action-soft:#ECEFFF;
+  --action-soft-br:#D9DFFF;
+  --warn:#E89B2C;
+  --warn-text:#93530A;
+  --warn-soft:#FBF0DC;
+  --warn-soft-br:#F2DDB4;
+  --good-text:#1D7342;
+  --good-soft:#E6F5EC;
+  --good-soft-br:#C5E6D2;
+  --bad:#C42B2B;
+  --bad-text:#B42323;
+  --bad-soft:#FCEBEA;
+  --bad-soft-br:#F4CFCC;
+  --field-bg:#FBF7F1;
+  --paper:#FBF5EA;
+  --paper-ink:#2A241C;
+  --paper-muted:#6E6455;
+  --canvas:#F7F1E9;
+  --panel:#FBF7F1;
+  --chrome:#F3EBE1;
+  --hero-surface:#FBF7F1;
+  --on-action:#FFFFFF;
+  --overlay:rgb(28 26 23 / .40);
+  --shade:#E4D9CC;
+  --highlight:#FBF7F1;
+  --brand-warm:#FFAB5E;
+  --jelly-ice:#C4FAFF;
+  --jelly-sky:#24D0E7;
+  --jelly-deep:#1C60E8;
+  --jelly-shadow:#1549A3;
+  --jelly-glint:#F2FEFF;
+  --elevacion-panel:0 1px 2px rgb(28 26 23 / .06);
+  --elevacion-acceso:0 8px 24px rgb(28 26 23 / .08);
+  --relieve-suave:0 1px 2px rgb(28 26 23 / .06);
+  --relieve-marca:none;
+  --campo-interior:none;
+  --elevacion-accion:none;
+  --elevacion-accion-hover:none;
+
+  /* Mesón usa superficies planas y no define luces ambientales. */
+  --surface-glint:transparent;
+  --ambient-cool:transparent;
+  --ambient-warm:transparent;
+  --ambient-cool-strong:transparent;
+  --ambient-warm-strong:transparent;
 }

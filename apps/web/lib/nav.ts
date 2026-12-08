@@ -18,6 +18,10 @@ export interface NavItem {
   seccion?: string;
 }
 
+export function etiquetaDeConfiguracion({ path, label }: Pick<NavItem, 'path' | 'label'>) {
+  return path === '/ajustes/bandeja' ? 'Bandeja y operación' : label;
+}
+
 /**
  * Un widget del inicio, tal como lo declara el `module.yaml` de su módulo
  * (#517).
@@ -157,16 +161,15 @@ async function modulosDesdeLaApi(urlInterna: string): Promise<ModuloConNav[] | n
 export function queBarraMostrar(entrada: {
   /** Lo que trajo el servidor, o `null` si no pudo preguntar. */
   delServidor: NavItem[] | null;
-  /** Lo que alcanzó a traer el navegador, o `null` si todavía no. */
+  /** La última lectura completa del navegador, o `null` si todavía no. */
   delNavegador: NavItem[] | null;
   /** Si el navegador ya intentó y tampoco pudo. */
   falloElNavegador: boolean;
 }): { items: NavItem[]; avisar: boolean } {
-  // Una lista vacía del servidor es una respuesta: este plan no trae módulos.
-  // No lleva aviso, y pedirla de nuevo desde el navegador tampoco la va a
-  // cambiar.
-  if (entrada.delServidor !== null) return { items: entrada.delServidor, avisar: false };
+  // El navegador consulta después de montar el layout. Su lectura reemplaza
+  // la inicial cuando llega, incluso si el catálogo actualizado está vacío.
   if (entrada.delNavegador !== null) return { items: entrada.delNavegador, avisar: false };
+  if (entrada.delServidor !== null) return { items: entrada.delServidor, avisar: false };
   // Mientras el navegador todavía está preguntando, no se avisa nada: un aviso
   // que aparece y se va solo enseña a ignorar los avisos.
   return { items: [], avisar: entrada.falloElNavegador };

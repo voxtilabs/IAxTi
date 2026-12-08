@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
+  MarcaJelly,
   ModeToggle,
   RequireSession,
   Sidebar,
@@ -21,32 +22,35 @@ import {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
+  useSidebar,
   SessionProvider,
   useSession,
-  useMarcaSvg,
   type PublicConfig,
 } from '@iaxti/ui/react';
 import {
   Home,
   Bot,
+  BookOpen,
+  Braces,
   Building2,
   CalendarDays,
-  ChartNoAxesColumn,
+  ChartColumnIncreasing,
+  Columns3,
+  ContactRound,
   CreditCard,
   FileText,
   Inbox,
   KeyRound,
+  ListChecks,
   Lock,
-  LogOut,
   Megaphone,
   MessageSquare,
   Plug,
+  Puzzle,
   ScrollText,
   Settings,
   SlidersHorizontal,
-  Sparkles,
   Tag,
-  Target,
   Users,
   Webhook,
   Workflow,
@@ -57,13 +61,17 @@ import { AvisoResultado } from '@iaxti/ui/react';
 import { ProveedorDeArranque, useArranque, usePieza } from './arranque';
 import { SoporteAviso } from './soporte-aviso';
 import { PaletaComandos } from './paleta-comandos';
-import { AgenteGeneral } from './agente-general';
-import { TenantSwitcher } from './tenant-switcher';
+import { AgenteGeneral, ProveedorAgenteGeneral } from './agente-general';
+import { useNegocios, useSelectedTenant, type EstadoNegocios } from './tenant-switcher';
+import { MenuPerfil } from './menu-perfil';
 import { Campana } from './campana';
 import { PestanasAjustes } from './pestanas-ajustes';
 import { destinosQuePuedeAbrir, puedeAbrirLaRuta, queBarraMostrar, type NavItem } from '../lib/nav';
 import { rutasConCandado } from '../lib/candados';
 import { SinPermiso } from './sin-permiso';
+import { ConfiguracionNegocio } from './configuracion-negocio';
+import { ContenidoConfiguracion, esRutaDeConfiguracion } from './contenido-configuracion';
+import { ContextoConfiguracion, useConfiguracion } from './configuracion-contexto';
 
 // El tipo vive en `lib/nav` para no cerrar un ciclo con las pestañas de
 // ajustes, que el propio shell renderiza. Se re-exporta porque las páginas
@@ -72,7 +80,6 @@ export type { NavItem } from '../lib/nav';
 
 interface ShellProps {
   config: PublicConfig;
-  marcaSvg: string;
   /**
    * El menú que trajo el servidor, o `null` si no pudo preguntarle a la API
    * (#679).
@@ -82,8 +89,6 @@ interface ShellProps {
    * por su cuenta —ahí hay sesión— y si tampoco se puede, se dice.
    */
   nav: NavItem[] | null;
-  /** Pantallas a ancho completo (la bandeja): sin contenedor ni padding. */
-  sinMargen?: boolean;
   children: ReactNode;
 }
 
@@ -130,12 +135,16 @@ const PLEGABLES = new Set(['Configuración']);
  * sección que llegue sin estar en esta lista se dibuja igual, al final.
  */
 const ORDEN_SECCIONES = ['Inteligencia', 'Canales', 'Tu negocio', 'Integraciones', 'Cuenta'];
+const RUTA_INTEGRACIONES = '/ajustes/integraciones';
+type DestinoPaleta = Pick<NavItem, 'path' | 'label'>;
+const RUTAS_DE_TRABAJO = new Set(['/pendientes', '/oportunidades', '/empresas', '/campanas']);
+const RUTAS_DE_ATAJOS = new Set(['/bandeja', '/agenda']);
 
 const ICONO_SECCION: Record<string, LucideIcon> = {
   Inteligencia: Bot,
   Canales: Plug,
   'Tu negocio': SlidersHorizontal,
-  Integraciones: Webhook,
+  Integraciones: Puzzle,
   Cuenta: CreditCard,
 };
 
@@ -161,21 +170,23 @@ function porSeccion(items: NavItem[]): Array<[string, NavItem[]]> {
 const ICONOS: Record<string, LucideIcon> = {
   '/': Home,
   '/bandeja': Inbox,
+  '/pendientes': ListChecks,
   '/agenda': CalendarDays,
   '/campanas': Megaphone,
-  '/reportes': ChartNoAxesColumn,
-  '/contactos': Users,
+  '/reportes': ChartColumnIncreasing,
+  '/contactos': ContactRound,
   '/empresas': Building2,
-  '/oportunidades': Target,
+  '/oportunidades': Columns3,
   '/ajustes/bandeja': SlidersHorizontal,
   '/ajustes/canales': Plug,
+  [RUTA_INTEGRACIONES]: Puzzle,
   '/ajustes/plantillas': FileText,
   '/ajustes/automatizaciones': Workflow,
   '/ajustes/ia': Bot,
-  '/ajustes/conocimiento': Sparkles,
+  '/ajustes/conocimiento': BookOpen,
   '/ajustes/equipo': Users,
   '/ajustes/roles': KeyRound,
-  '/ajustes/api': KeyRound,
+  '/ajustes/api': Braces,
   '/ajustes/webhooks': Webhook,
   '/ajustes/campos': SlidersHorizontal,
   '/ajustes/etiquetas': Tag,
@@ -228,11 +239,13 @@ function Grupo({
   items,
   candados,
   activa,
+  alNavegar,
 }: {
   titulo: string;
   items: NavItem[];
   candados: Set<string>;
   activa: string | null;
+  alNavegar: () => void;
 }) {
   // Un grupo plegado que contiene la página actual se abre solo: si no, el
   // menú no sabría decir dónde estás.
@@ -271,10 +284,6 @@ function Grupo({
     <SidebarGroup>
       {plegable ? (
         <SidebarGroupLabel asChild>
-          {/* Con flecha, y que gira con el estado: sin eso se ve IGUAL que
-              «TRABAJO» y «CLIENTES», que son rótulos y no hacen nada. El `(5)`
-              solo no alcanza — se lee como «hay cinco cosas en algún lado», no
-              como «apriétame». */}
           <button
             type="button"
             aria-expanded={abierto}
@@ -285,7 +294,7 @@ function Grupo({
               className={`size-3.5 shrink-0 transition-transform ${abierto ? '' : '-rotate-90'}`}
               aria-hidden
             />
-            {titulo} ({titulo === 'Configuración' ? porSeccion(items).length : items.length})
+            {titulo}
           </button>
         </SidebarGroupLabel>
       ) : (
@@ -302,13 +311,14 @@ function Grupo({
               ? porSeccion(items).map(([seccion, dentro]) => {
                   const Icono = ICONO_SECCION[seccion] ?? Settings;
                   const aqui = dentro.some((i) => i.path === activa);
+                  const entrada = dentro.find((i) => i.path === RUTA_INTEGRACIONES) ?? dentro[0];
                   // Con candado solo si TODAS las de la sección lo tienen:
                   // una sección con algo usable no se marca como cerrada.
                   const cerrada = dentro.every((i) => candados.has(i.path));
                   return (
                     <SidebarMenuItem key={seccion}>
                       <SidebarMenuButton asChild isActive={aqui} tooltip={seccion}>
-                        <Link href={dentro[0].path} prefetch={false}>
+                        <Link href={entrada.path} prefetch={false} onClick={alNavegar} aria-current={aqui ? 'location' : undefined}>
                           <Icono />
                           <span>{seccion}</span>
                           {cerrada && (
@@ -336,8 +346,8 @@ function Grupo({
                         : item.label
                     }
                   >
-                    <Link href={item.path} prefetch={false}>
-                      <Icono />
+                    <Link href={item.path} prefetch={false} onClick={alNavegar}>
+                      <Icono aria-hidden="true" />
                       <span>{item.label}</span>
                       {conCandado && (
                         // El candado NO esconde: bajar de plan nunca borra
@@ -360,22 +370,83 @@ function Grupo({
   );
 }
 
-function CerrarSesion() {
-  const { supabase } = useSession();
+function MarcaDeNavegacion({ alNavegar }: { alNavegar?: () => void }) {
   return (
-    <SidebarMenuButton
-      onClick={() => void supabase.auth.signOut().then(() => (window.location.href = '/login'))}
-    >
-      <LogOut />
-      <span>Cerrar sesión</span>
-    </SidebarMenuButton>
+    <Link href="/" prefetch={false} className="pulso-brand iaxti-marca-menu iaxti-marca-contrastada" aria-label="IAxTi, inicio" onClick={alNavegar}>
+      <MarcaJelly />
+      <span className="pulso-brand-name group-data-[collapsible=icon]:hidden">IAxTi</span>
+    </Link>
   );
 }
 
-function Barra({ nav, marcaSvg = '', candados }: { nav: NavItem[]; marcaSvg?: string; candados: Set<string> }) {
-  const firma = useMarcaSvg(marcaSvg);
+function AccionesDeMarca() {
+  return (
+    <div className="iaxti-acciones-marca" role="group" aria-label="Avisos y tema">
+      <Campana />
+      <ModeToggle />
+    </div>
+  );
+}
+
+function CabeceraMovil({ titulo, nav, disparador }: {
+  titulo?: string;
+  nav: DestinoPaleta[];
+  disparador: Ref<HTMLButtonElement>;
+}) {
+  const { isMobile, openMobile } = useSidebar();
+  const configuracion = useConfiguracion();
+  return (
+    <header className="pulso-topbar iaxti-cabecera-movil flex shrink-0 items-center gap-2 px-3">
+      <SidebarTrigger ref={disparador} aria-expanded={openMobile} />
+      {isMobile && !openMobile && (
+        <div className="iaxti-marca-movil">
+          <MarcaDeNavegacion />
+          <AccionesDeMarca />
+        </div>
+      )}
+      <span className="iaxti-titulo-movil min-w-0 flex-1 truncate text-sm font-medium text-ink">{titulo}</span>
+      {isMobile && !openMobile && (
+        <div className="iaxti-acciones-moviles flex items-center gap-1">
+          <AgenteGeneral />
+          <PaletaComandos nav={nav} />
+          {configuracion && (
+            <button
+              type="button"
+              className="pulso-topbar-pill flex size-9 shrink-0 items-center justify-center rounded-md text-muted hover:bg-rest hover:text-ink"
+              aria-label="Abrir configuración"
+              title="Configuración"
+              aria-haspopup="dialog"
+              aria-expanded={configuracion.destino !== null}
+              data-acceso-configuracion="movil"
+              onClick={(e) => configuracion.abrir('perfil', e.currentTarget)}
+            >
+              <Settings className="size-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+    </header>
+  );
+}
+
+function Barra({ nav, navPaleta, candados, negocios, tenant, puedeVerEquipo, alCerrarMenuMovil }: {
+  nav: NavItem[];
+  navPaleta: DestinoPaleta[];
+  candados: Set<string>;
+  negocios: EstadoNegocios;
+  tenant: string | null;
+  puedeVerEquipo: boolean;
+  alCerrarMenuMovil: (evento: Event) => void;
+}) {
   const activa = usePathname();
+  const { isMobile, open, openMobile, setOpenMobile } = useSidebar();
+  const [contenido, setContenido] = useState<HTMLDivElement | null>(null);
+  const plegada = !isMobile && !open;
+  const mostrarAcciones = !isMobile || openMobile;
+  const cerrarMenuMovil = () => { if (isMobile) setOpenMobile(false); };
   void ORDEN;
+
+  useEffect(() => setOpenMobile(false), [activa, setOpenMobile]);
 
   const { principales, configuracion } = useMemo(() => {
     const ordenRutas: Record<string, number> = {
@@ -402,34 +473,69 @@ function Barra({ nav, marcaSvg = '', candados }: { nav: NavItem[]; marcaSvg?: st
   }, [nav]);
 
   const enAjustes = activa?.startsWith('/ajustes');
+  const mostrarIntegraciones = !enAjustes && configuracion.some((item) => item.path === RUTA_INTEGRACIONES);
+  const accesosDeTrabajo = principales.filter(({ path }) => RUTAS_DE_TRABAJO.has(path));
+  const destinosPrincipales = principales.filter(({ path }) => !RUTAS_DE_TRABAJO.has(path));
+  const atajos = destinosPrincipales.filter(({ path }) => RUTAS_DE_ATAJOS.has(path));
+  const mostrarAtajos = !plegada && atajos.length > 0;
+  const destinosEnLista = destinosPrincipales.filter(({ path }) => !RUTAS_DE_ATAJOS.has(path));
+
+  useEffect(() => {
+    const lista = contenido;
+    if (!lista || (isMobile && !openMobile)) return;
+    const mostrarActivo = () => {
+      const enlace = lista.querySelector<HTMLElement>('a[data-active="true"]');
+      if (!enlace) return;
+      const rango = lista.getBoundingClientRect();
+      const destino = enlace.getBoundingClientRect();
+      if (destino.top < rango.top) lista.scrollTop += destino.top - rango.top;
+      if (destino.bottom > rango.bottom) lista.scrollTop += destino.bottom - rango.bottom;
+    };
+    mostrarActivo();
+    const cambiosDeAlto = new ResizeObserver(mostrarActivo);
+    cambiosDeAlto.observe(lista);
+    return () => cambiosDeAlto.disconnect();
+  }, [activa, configuracion, contenido, isMobile, open, openMobile]);
+
+  const enlaceDeDestino = ({ path, label }: NavItem) => {
+    const Icono = ICONOS[path] ?? Settings;
+    const tooltip = candados.has(path) ? `${label} · tu plan no lo incluye: puedes mirar, no cambiar` : label;
+    return (
+      <SidebarMenuItem key={path}>
+        <SidebarMenuButton asChild isActive={path === activa} tooltip={tooltip}>
+          <Link href={path} prefetch={false} aria-current={path === activa ? 'page' : undefined} onClick={cerrarMenuMovil}>
+            <Icono className="size-4 shrink-0" aria-hidden="true" />
+            <span>{label}</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  };
 
   return (
-    <Sidebar collapsible="icon" variant="floating">
-      <SidebarHeader>
-        {/* Plegada, conserva el isotipo como acceso al inicio y oculta
-            el nombre y el selector para no desbordar los iconos. */}
-        <Link href="/" prefetch={false} className="pulso-brand flex items-center gap-3 px-1 py-1" aria-label="IAxTi, inicio">
-          <img
-            src="/marca/iaxti-sidebar-cross.webp"
-            alt=""
-            className="size-8 object-contain shrink-0 drop-shadow-sm"
-            aria-hidden="true"
-          />
-          <span className="group-data-[collapsible=icon]:hidden">
-            <span className="pulso-brand-name">IAxTi</span>
-            <span className="pulso-brand-caption">Tu negocio, conectado</span>
-          </span>
-        </Link>
-        {/* Para quien maneja varios negocios esto es lo más importante del
-            menú, y en el encabezado viejo estaba perdido entre otros tres
-            controles. Acá es lo primero. */}
-        <div className="group-data-[collapsible=icon]:hidden">
-          <TenantSwitcher />
+    <Sidebar collapsible="icon" variant="sidebar" className="iaxti-rail" onMobileCloseAutoFocus={alCerrarMenuMovil}>
+      <SidebarHeader className="iaxti-nav-cabecera">
+        <div className="iaxti-nav-marca">
+          {!plegada && <MarcaDeNavegacion alNavegar={cerrarMenuMovil} />}
+          {!plegada && mostrarAcciones && <AccionesDeMarca />}
+          <SidebarTrigger aria-expanded={isMobile ? openMobile : open} />
         </div>
+        {mostrarAcciones && (
+          <div className="iaxti-nav-acciones">
+            <PaletaComandos nav={navPaleta} alNavegar={cerrarMenuMovil} />
+            {plegada && (
+              <>
+                <Campana />
+                <SidebarSeparator className="iaxti-nav-separador" />
+              </>
+            )}
+            <AgenteGeneral />
+          </div>
+        )}
       </SidebarHeader>
 
-      <SidebarContent>
-        <SidebarGroup>
+      <SidebarContent ref={setContenido} className="iaxti-nav-contenido">
+        <SidebarGroup className="iaxti-nav-accesos" aria-label="Accesos de trabajo">
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton
@@ -437,37 +543,50 @@ function Barra({ nav, marcaSvg = '', candados }: { nav: NavItem[]; marcaSvg?: st
                 isActive={activa === '/'}
                 tooltip="Inicio"
               >
-                <Link href="/" prefetch={false}>
-                  <Home className="size-4 shrink-0" />
+                <Link href="/" prefetch={false} aria-current={activa === '/' ? 'page' : undefined} onClick={cerrarMenuMovil}>
+                  <Home className="shrink-0" aria-hidden="true" />
                   <span>Inicio</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
 
-            {principales.map((item) => {
-              const conCandado = candados.has(item.path);
-              const Icono = ICONOS[item.path] ?? Settings;
-              return (
-                <SidebarMenuItem key={item.path}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={item.path === activa}
-                    tooltip={
-                      conCandado
-                        ? `${item.label} · tu plan no lo incluye: puedes mirar, no cambiar`
-                        : item.label
-                    }
-                  >
-                    <Link href={item.path} prefetch={false}>
-                      <Icono className="size-4 shrink-0" />
-                      <span>{item.label}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
+            {accesosDeTrabajo.map(enlaceDeDestino)}
           </SidebarMenu>
         </SidebarGroup>
+        {(destinosPrincipales.length > 0 || mostrarIntegraciones) && (
+          <SidebarGroup className="iaxti-nav-destinos" data-atajos={mostrarAtajos || undefined}>
+            {atajos.length > 0 && (
+              <>
+                {mostrarAtajos && (
+                  <SidebarGroupLabel className="iaxti-nav-atajos-titulo">Trabajo diario</SidebarGroupLabel>
+                )}
+                <SidebarMenu className={mostrarAtajos ? 'iaxti-nav-atajos' : undefined} aria-label="Trabajo diario">
+                  {atajos.map(enlaceDeDestino)}
+                </SidebarMenu>
+              </>
+            )}
+            {(destinosEnLista.length > 0 || mostrarIntegraciones) && (
+              <>
+                {!plegada && (
+                  <SidebarGroupLabel className="iaxti-nav-gestion-titulo">Gestión</SidebarGroupLabel>
+                )}
+                <SidebarMenu aria-label="Gestión">
+                  {destinosEnLista.map(enlaceDeDestino)}
+                  {mostrarIntegraciones && (
+                    <SidebarMenuItem>
+                      <SidebarMenuButton asChild tooltip="Integraciones">
+                        <Link href={RUTA_INTEGRACIONES} prefetch={false} onClick={cerrarMenuMovil}>
+                          <Puzzle className="shrink-0" aria-hidden="true" />
+                          <span>Integraciones</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  )}
+                </SidebarMenu>
+              </>
+            )}
+          </SidebarGroup>
+        )}
 
         {enAjustes && configuracion.length > 0 && (
           <Grupo
@@ -475,31 +594,27 @@ function Barra({ nav, marcaSvg = '', candados }: { nav: NavItem[]; marcaSvg?: st
             items={configuracion}
             candados={candados}
             activa={activa}
+            alNavegar={cerrarMenuMovil}
           />
         )}
       </SidebarContent>
 
-      <SidebarFooter>
+      <SidebarFooter className="iaxti-nav-pie">
         <SidebarSeparator />
         <SidebarMenu>
           <SidebarMenuItem>
-            <CerrarSesion />
+            <MenuPerfil
+              negocios={negocios}
+              tenant={tenant}
+              plegada={plegada}
+              movil={isMobile}
+              puedeVerEquipo={puedeVerEquipo}
+              alAbrirAjuste={cerrarMenuMovil}
+            />
           </SidebarMenuItem>
         </SidebarMenu>
-        {/* El lockup de VoxTi Labs, discreto: IAxTi es lo que el cliente
-            usa; VoxTi Labs es quien lo hace. Antes vivía en un pie que la
-            bandeja no llevaba —o sea que en la pantalla donde más se está,
-            no aparecía. Acá está siempre. */}
-        <a
-          href="https://voxtilabs.cl"
-          target="_blank"
-          rel="noreferrer"
-          aria-label="VoxTi Labs"
-          className="marca-pie block px-2 py-1 text-muted group-data-[collapsible=icon]:hidden"
-          dangerouslySetInnerHTML={{ __html: firma }}
-        />
       </SidebarFooter>
-      <SidebarRail />
+      <SidebarRail aria-label="Plegar o desplegar el menú lateral" title="Plegar o desplegar el menú lateral" />
     </Sidebar>
   );
 }
@@ -509,8 +624,8 @@ function Barra({ nav, marcaSvg = '', candados }: { nav: NavItem[]; marcaSvg?: st
  *
  * Antes era una fila de enlaces de texto que a 1280 px ya se doblaba en dos
  * líneas: la marca, siete destinos, el selector de negocio, la campana, el
- * modo y "Cerrar sesión", todo al mismo peso. Ahora es una barra lateral
- * con grupos, estado activo e iconos, y los controles de sesión abajo.
+ * modo y "Cerrar sesión", todo al mismo peso. La barra lateral agrupa los
+ * destinos y sitúa Avisos y el modo junto a la marca.
  *
  * Lo que NO cambió, porque es la regla: la navegación sale del catálogo de
  * módulos y uno apagado en el despliegue desaparece sin desplegar (SPEC §26).
@@ -533,17 +648,11 @@ export function AppShell(props: ShellProps) {
   </RequireSession></SessionProvider>;
 }
 
-/**
- * El menú, pedido desde el navegador cuando el servidor no pudo (#679).
- *
- * El servidor del web pregunta por la red interna y a veces no le contestan
- * —justo después de un despliegue, mientras la API arranca—. El navegador llega
- * por la URL pública, que es otro camino: si uno falla, el otro suele andar.
- *
- * Solo corre cuando hace falta (`hace`), así que el camino feliz queda exacto
- * como estaba: ni una petición más.
- */
-function useNavDeRespaldo(hace: boolean): {
+const VIGENCIA_CATALOGO_MS = 60_000;
+
+/** El catálogo del servidor inicia el menú. El navegador permite recuperarlo
+ * tras un fallo y actualizar módulos al navegar con el layout ya montado. */
+function useNavActualizada(faltaCatalogo: boolean, ruta: string | null): {
   nav: NavItem[] | null;
   fallo: boolean;
   reintentar: () => void;
@@ -552,8 +661,19 @@ function useNavDeRespaldo(hace: boolean): {
   const [nav, setNav] = useState<NavItem[] | null>(null);
   const [fallo, setFallo] = useState(false);
   const [intento, setIntento] = useState(0);
+  const ultimaLectura = useRef(Date.now());
+  const rutaAnterior = useRef(ruta);
+  const reintentar = useCallback(() => setIntento((n) => n + 1), []);
+
   useEffect(() => {
-    if (!hace) return;
+    if (rutaAnterior.current === ruta) return;
+    rutaAnterior.current = ruta;
+    if (fallo || Date.now() - ultimaLectura.current >= VIGENCIA_CATALOGO_MS) reintentar();
+  }, [ruta, fallo, reintentar]);
+
+  useEffect(() => {
+    if (!faltaCatalogo && intento === 0) return;
+    ultimaLectura.current = Date.now();
     const controller = new AbortController();
     setFallo(false);
     fetch(`${config.apiUrl}/v1/modules/catalogo`, { cache: 'no-store', signal: controller.signal })
@@ -570,21 +690,55 @@ function useNavDeRespaldo(hace: boolean): {
         if (!controller.signal.aborted) setFallo(true);
       });
     return () => controller.abort();
-  }, [hace, config.apiUrl, intento]);
-  return { nav, fallo, reintentar: () => setIntento((n) => n + 1) };
+  }, [faltaCatalogo, config.apiUrl, intento]);
+  return { nav, fallo, reintentar };
 }
 
-function ContenidoShell({ marcaSvg, nav: navDelServidor, sinMargen, children }: ShellProps) {
+function ContenidoShell({ nav: navDelServidor, children }: ShellProps) {
+  const disparadorMenuMovil = useRef<HTMLButtonElement>(null);
+  const espacio = useRef<HTMLDivElement>(null);
+  const retornoDeConfiguracion = useRef<HTMLElement | null>(null);
+  const configuracionAbierta = useRef(false);
+  const focoDelegadoAlAsistente = useRef(false);
+  const tenant = useSelectedTenant();
+  const negocios = useNegocios();
+  const router = useRouter();
+  const ruta = usePathname();
+  const sinMargen = ruta === '/bandeja';
+  const modoBarra = sinMargen ? 'bandeja' : 'general';
+  const [preferenciasBarra, setPreferenciasBarra] = useState<Partial<Record<typeof modoBarra, boolean>>>({});
+  const [eleccionConfiguracion, setEleccionConfiguracion] = useState<{
+    destino: string;
+    origen: string | null;
+    tenant: string | null;
+  } | null>(null);
+  const [configuracionDirectaCerrada, setConfiguracionDirectaCerrada] = useState<string | null>(null);
+  const estaAbiertaConfiguracion = useCallback(() => configuracionAbierta.current, []);
+  useEffect(() => {
+    setEleccionConfiguracion((eleccion) => eleccion?.origen === ruta && eleccion.tenant === tenant ? eleccion : null);
+    setConfiguracionDirectaCerrada((cerrada) => cerrada === ruta ? cerrada : null);
+  }, [ruta, tenant]);
+  function devolverFocoAlMenuMovil(evento: Event) {
+    if (configuracionAbierta.current || document.querySelector('[data-ventana-flotante="asistente"][data-state="open"]')) {
+      evento.preventDefault();
+      return;
+    }
+    const boton = disparadorMenuMovil.current;
+    if (!boton?.getClientRects().length) return;
+    evento.preventDefault();
+    boton.focus();
+  }
+
   // Menú y pestañas comparten la misma lectura; no duplicar módulos/acceso.
   const candados = useModulosConCandado();
-  const respaldo = useNavDeRespaldo(navDelServidor === null);
+  const catalogo = useNavActualizada(navDelServidor === null, ruta);
   // La decisión de qué mostrar y cuándo avisar vive en `lib/nav.ts` y está
   // probada ahí (#679): las pruebas del web corren sin DOM, y una regla de tres
   // ramas escondida en este archivo no se probaría nunca.
   const { items: todosLosDestinos, avisar: sinPoderPreguntar } = queBarraMostrar({
     delServidor: navDelServidor,
-    delNavegador: respaldo.nav,
-    falloElNavegador: respaldo.fallo,
+    delNavegador: catalogo.nav,
+    falloElNavegador: catalogo.fallo,
   });
   /**
    * Y de esos, los que esta persona puede abrir (#814).
@@ -598,13 +752,35 @@ function ContenidoShell({ marcaSvg, nav: navDelServidor, sinMargen, children }: 
    * exactamente lo de antes. La regla de las tres ramas vive en `lib/nav.ts`
    * y está probada ahí.
    */
-  const { arranque: arranqueDelShell } = useArranque();
+  const { arranque: arranqueDelShell, error: errorDeArranque, recargar: recargarArranque } = useArranque();
+  const rutaDelArranque = useRef(ruta);
+  useEffect(() => {
+    if (rutaDelArranque.current === ruta) return;
+    rutaDelArranque.current = ruta;
+    if (errorDeArranque) recargarArranque();
+  }, [ruta, errorDeArranque, recargarArranque]);
+
   const nav = useMemo(
     () => destinosQuePuedeAbrir(todosLosDestinos, arranqueDelShell?.permisos ?? null),
     [todosLosDestinos, arranqueDelShell],
   );
-  const ruta = usePathname();
+  const navPaleta = useMemo(() => {
+    if (!arranqueDelShell?.permisos) return [];
+    const permisos = new Set(arranqueDelShell.permisos);
+    const destinos = catalogo.nav ?? arranqueDelShell.modulos.flatMap((modulo) => modulo.nav);
+    return destinos.filter(({ permission }) => permission && permisos.has(permission));
+  }, [arranqueDelShell, catalogo.nav]);
+  const ajusteDeRuta = ruta && esRutaDeConfiguracion(ruta) ? ruta : null;
+  const directamenteAbierto = ajusteDeRuta !== null && ajusteDeRuta !== configuracionDirectaCerrada;
+  const destinoConfiguracion = (eleccionConfiguracion?.origen === ruta && eleccionConfiguracion.tenant === tenant
+    ? eleccionConfiguracion.destino : null)
+    ?? (directamenteAbierto ? ajusteDeRuta : null);
+  configuracionAbierta.current = destinoConfiguracion !== null;
+  const permisosPendientes = Boolean(tenant && !arranqueDelShell && !errorDeArranque);
+  const ajustesDisponibles = nav.filter(({ path }) => esRutaDeConfiguracion(path));
   const pagina = nav.find((item) => item.path === ruta || ruta?.startsWith(`${item.path}/`));
+  const tituloMovil = sinMargen ? undefined
+    : ruta === '/' ? 'Inicio' : (pagina?.label ?? 'IAxTi');
   /**
    * Y esta ruta, ¿se puede abrir? (#815)
    *
@@ -629,35 +805,104 @@ function ContenidoShell({ marcaSvg, nav: navDelServidor, sinMargen, children }: 
     ruta,
     permisos: arranqueDelShell?.permisos ?? null,
   });
+  const puertaDeAjustes = puedeAbrirLaRuta({
+    destinos: todosLosDestinos,
+    ruta: destinoConfiguracion,
+    permisos: arranqueDelShell?.permisos ?? null,
+  });
+
+  function abrirConfiguracion(destino = 'perfil', desde?: HTMLElement | null) {
+    if (destino !== 'perfil' && (!esRutaDeConfiguracion(destino) || !ajustesDisponibles.some(({ path }) => path === destino))) return false;
+    if (!configuracionAbierta.current) retornoDeConfiguracion.current = desde ?? null;
+    configuracionAbierta.current = true;
+    setEleccionConfiguracion({ destino, origen: ruta, tenant });
+    return true;
+  }
+
+  function cerrarConfiguracion(volverAInicio = true) {
+    configuracionAbierta.current = false;
+    setEleccionConfiguracion(null);
+    if (!ajusteDeRuta) return;
+    setConfiguracionDirectaCerrada(ajusteDeRuta);
+    if (volverAInicio) router.replace('/');
+  }
+
+  function devolverFocoDeConfiguracion(evento: Event) {
+    evento.preventDefault();
+    if (focoDelegadoAlAsistente.current) {
+      focoDelegadoAlAsistente.current = false;
+      return;
+    }
+    const accesoVisible = Array.from(espacio.current?.querySelectorAll<HTMLElement>('[data-acceso-configuracion]') ?? [])
+      .find((elemento) => elemento.getClientRects().length);
+    const origen = retornoDeConfiguracion.current;
+    retornoDeConfiguracion.current = null;
+    const origenVisible = origen?.getClientRects().length && !origen.closest('[data-mobile="true"][data-state="closed"]');
+    const expansorDesdePerfil = !origenVisible && origen?.dataset.accesoConfiguracion === 'perfil'
+      && disparadorMenuMovil.current?.getClientRects().length ? disparadorMenuMovil.current : null;
+    const foco = origenVisible ? origen : expansorDesdePerfil ?? accesoVisible ?? disparadorMenuMovil.current;
+    foco?.focus({ preventScroll: true });
+  }
+
+  function abrirEnlacesDeAjustes(evento: MouseEvent<HTMLDivElement>) {
+    if (evento.defaultPrevented || evento.button !== 0 || evento.altKey || evento.ctrlKey || evento.metaKey || evento.shiftKey) return;
+    const boton = evento.target instanceof Element ? evento.target.closest<HTMLAnchorElement>('a[href]') : null;
+    if (!boton || boton.hasAttribute('download') || (boton.target && boton.target !== '_self') || boton.dataset.noLeido === 'true') return;
+    const href = boton.getAttribute('href');
+    if (href?.startsWith('#') && destinoConfiguracion && boton.closest('[data-configuracion-negocio]')) {
+      const seccion = document.getElementById(href.slice(1));
+      if (seccion?.closest('[data-configuracion-negocio]')) {
+        evento.preventDefault();
+        seccion.scrollIntoView({ block: 'start' });
+        seccion.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const destino = new URL(boton.href);
+    if (destino.origin !== window.location.origin || destino.search || destino.hash) return;
+    if (abrirConfiguracion(destino.pathname, boton)) evento.preventDefault();
+  }
+
+  const contenidoActual = puerta.puede ? children : <SinPermiso que={puerta.destino.label} />;
+  const contenidoConfiguracion = !destinoConfiguracion || destinoConfiguracion === 'perfil' ? null
+    : permisosPendientes ? <p role="status" className="text-sm text-muted">Cargando la configuración…</p>
+    : !puertaDeAjustes.puede ? <SinPermiso que={puertaDeAjustes.destino.label} />
+    : destinoConfiguracion === ajusteDeRuta ? <Fragment key={tenant}>{contenidoActual}</Fragment>
+    : <ContenidoConfiguracion key={tenant} ruta={destinoConfiguracion} />;
+
   return (
-    <>
-        {/* La bandeja es a ancho completo y la barra arranca plegada: es la
-            pantalla de tres paneles, y ahí cada píxel de ancho es una
-            columna que se ve. */}
-        <SidebarProvider defaultOpen={!sinMargen} className={sinMargen ? 'pulso-workspace pulso-workspace-inbox' : 'pulso-workspace'}>
-          <Barra nav={nav} marcaSvg={marcaSvg} candados={candados} />
-          <SidebarInset>
+    <ContextoConfiguracion.Provider value={{
+      destino: destinoConfiguracion,
+      abrir: abrirConfiguracion,
+      estaAbierta: estaAbiertaConfiguracion,
+      cederAlAsistente: () => {
+        focoDelegadoAlAsistente.current = true;
+        cerrarConfiguracion(false);
+      },
+    }}>
+      {/* La bandeja parte con la barra plegada para dar espacio a sus paneles.
+          Cada modo conserva la elección de la persona durante la navegación. */}
+      <SidebarProvider
+        ref={espacio}
+        open={preferenciasBarra[modoBarra] ?? !sinMargen}
+        onOpenChange={(abierta) => setPreferenciasBarra((antes) => ({ ...antes, [modoBarra]: abierta }))}
+        className={sinMargen ? 'pulso-workspace iaxti-espacio pulso-workspace-inbox' : 'pulso-workspace iaxti-espacio'}
+        onClickCapture={abrirEnlacesDeAjustes}
+        style={{ '--sidebar-width': '15rem', '--sidebar-width-icon': '3.25rem' } as CSSProperties}
+      >
+        <ProveedorAgenteGeneral>
+          <Barra
+            nav={nav}
+            navPaleta={navPaleta}
+            candados={candados}
+            negocios={negocios}
+            tenant={tenant}
+            puedeVerEquipo={Boolean(arranqueDelShell?.permisos?.includes('users.read') && ajustesDisponibles.some(({ path }) => path === '/ajustes/equipo'))}
+            alCerrarMenuMovil={devolverFocoAlMenuMovil}
+          />
+          <SidebarInset className="iaxti-cuerpo min-w-0">
             <SoporteAviso />
-            <header className="pulso-topbar flex items-center gap-3 border-b border-line px-6 py-3">
-              <SidebarTrigger />
-              <div className="pulso-context">
-                <span>Tu espacio de trabajo</span>
-                <strong className="flex items-center gap-1.5">
-                  {ruta === '/' ? 'Demo IAxTi' : (pagina?.label ?? 'IAxTi')}
-                  <ChevronDown className="size-3.5 opacity-60" aria-hidden="true" />
-                </strong>
-              </div>
-              <div className="ml-auto flex items-center gap-2.5 sm:gap-3">
-                {/* IAxTi va en la barra de TODA la app y no en una pantalla
-                    suya: configurar conversando solo sirve si está donde
-                    estás (#493). Primero él, después buscar: pedir es lo
-                    que se hace más seguido. */}
-                <AgenteGeneral />
-                <PaletaComandos nav={nav} />
-                <Campana />
-                <ModeToggle />
-              </div>
-            </header>
+            <CabeceraMovil titulo={tituloMovil} nav={navPaleta} disparador={disparadorMenuMovil} />
             {/* Un menú vacío no puede ser el mensaje de error (#679). Antes
                 la barra desaparecía y la pantalla no decía nada: quien la miraba
                 concluía que el producto se rompió, que es lo que pasó el 27/09.
@@ -670,22 +915,20 @@ function ContenidoShell({ marcaSvg, nav: navDelServidor, sinMargen, children }: 
                   No pudimos cargar el menú: ni desde el servidor ni desde este navegador. Lo que
                   estás viendo funciona igual, pero la barra va a estar vacía hasta que la API
                   vuelva a contestar.{' '}
-                  <button type="button" className="underline" onClick={respaldo.reintentar}>
+                  <button type="button" className="underline" onClick={catalogo.reintentar}>
                     Reintentar
                   </button>
                 </AvisoResultado>
               </div>
             ) : null}
-            <div className={sinMargen ? 'min-h-0 min-w-0 flex-1' : 'pulso-content mx-auto w-full max-w-[1400px]'}>
-              {/* Las pestañas de la sección van DENTRO del contenido y las pone
-                  el shell, no cada página (#387). Como layout de
-                  `app/ajustes/` quedarían por fuera: el layout envuelve a
-                  la página, y la página es la que renderiza este shell.
-                  Puestas acá, una pantalla de ajustes nueva las tiene sin
-                  que nadie se acuerde. */}
-              {puerta.puede ? (
+            <div className={sinMargen
+              ? 'iaxti-contenido-bandeja min-h-0 min-w-0 flex-1'
+              : `pulso-content iaxti-contenido-web mx-auto w-full max-w-[1400px] ${ruta === '/' ? 'iaxti-contenido-inicio' : 'iaxti-contenido-vista'}`}>
+              {/* El shell conserva las pestañas antes del contenido que
+                  corresponda a la ruta activa (#387). */}
+              {(directamenteAbierto || (ajusteDeRuta && destinoConfiguracion)) ? null : puerta.puede ? (
                 <>
-                  <PestanasAjustes items={nav} candados={candados} />
+                  <PestanasAjustes items={nav} candados={candados} iconos={ICONOS} />
                   {children}
                 </>
               ) : (
@@ -700,7 +943,20 @@ function ContenidoShell({ marcaSvg, nav: navDelServidor, sinMargen, children }: 
               )}
             </div>
           </SidebarInset>
-        </SidebarProvider>
-    </>
+          <ConfiguracionNegocio
+            destino={destinoConfiguracion}
+            cambiar={abrirConfiguracion}
+            cerrar={cerrarConfiguracion}
+            negocios={negocios}
+            items={permisosPendientes ? [] : ajustesDisponibles}
+            candados={candados}
+            iconos={ICONOS}
+            onCloseAutoFocus={devolverFocoDeConfiguracion}
+          >
+            {contenidoConfiguracion}
+          </ConfiguracionNegocio>
+        </ProveedorAgenteGeneral>
+      </SidebarProvider>
+    </ContextoConfiguracion.Provider>
   );
 }

@@ -10,6 +10,7 @@ const opciones = [
   { senderId: 'sender-ficticio-74', kind: 'instagram', name: 'Tienda de prueba' },
   { senderId: 'sender-ficticio-74', kind: 'messenger', name: 'Página de prueba' },
 ];
+const cuentaConectada = { id: 'cuenta-ficticia-74', kind: 'instagram', name: 'Tienda de prueba', state: 'active', numbers: [] };
 async function focoConTab(page: Page, control: Locator) {
   for (let i = 0; i < 60; i++) {
     await page.keyboard.press('Tab');
@@ -34,6 +35,8 @@ for (const modo of ['dia', 'noche']) {
     let liberar!: () => void;
     const espera = new Promise<void>((r) => { liberar = r; });
     let estado = 'carga';
+    let conectada = false;
+    await page.route('**/v1/channels', (route) => route.fulfill({ json: conectada ? [cuentaConectada] : [] }));
     await page.route('**/v1/channels/conexiones-disponibles', async (route) => {
       if (estado === 'carga') { await espera; }
       if (estado === 'falla') return route.fulfill({ status: 503, json: { code: 'PROVIDER_UNAVAILABLE', message: 'No pudimos comprobar el emisor. Intenta de nuevo.', requestId: 'req_visual_74' } });
@@ -42,27 +45,34 @@ for (const modo of ['dia', 'noche']) {
     });
     await page.route('**/v1/channels/conectar', async (route) => {
       expect(route.request().postDataJSON()).toEqual({ senderId: opciones[0].senderId, kind: 'instagram' });
-      await route.fulfill({ status: 201, json: { id: 'cuenta-ficticia-74', kind: 'instagram', name: 'Tienda de prueba', state: 'active' } });
+      conectada = true;
+      await route.fulfill({ status: 201, json: cuentaConectada });
     });
     await page.route('**/v1/channels/cuenta-ficticia-74/diagnostico', (route) => route.fulfill({ status: 503, json: { code: 'PROVIDER_UNAVAILABLE', message: 'Diagnóstico simulado.', requestId: 'req_diag_74' } }));
     await page.goto('/ajustes/canales');
     await expect(page.locator('html')).toHaveAttribute('data-mode', modo);
-    const panel = page.getByRole('region', { name: 'Conectar Instagram y Messenger' });
+    await expect(page.getByRole('heading', { name: 'Canales de atención', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Webchat', exact: true })).toBeVisible();
+    const panel = page.getByRole('region', { name: 'Conectar Instagram y Messenger', exact: true });
     await expect(panel.getByRole('status', { name: 'Buscando conexiones' })).toBeVisible();
     mkdirSync(evidencias, { recursive: true });
     const carga = (await panel.boundingBox())!;
     await panel.screenshot({ path: join(evidencias, `conexion-${modo}-carga.png`) });
     estado = 'lista'; liberar();
-    const boton = panel.getByRole('button', { name: 'Conectar Instagram' });
+    const opcion = panel.getByRole('group', { name: 'Instagram de Tienda de prueba', exact: true });
+    const boton = opcion.getByRole('button', { name: 'Conectar Instagram' });
     await expect(boton).toBeVisible();
+    const botonMessenger = panel.getByRole('button', { name: 'Conectar Messenger', exact: true });
+    await expect(botonMessenger).toBeVisible();
     const lista = (await panel.boundingBox())!;
     const foco = await focoConTab(page, boton);
     await panel.screenshot({ path: join(evidencias, `conexion-${modo}-lista-foco.png`) });
     await page.keyboard.press('Enter');
-    await expect(panel.getByRole('button', { name: 'Conectar Instagram' })).toHaveCount(0);
+    await expect(boton).toHaveCount(0);
+    await expect(botonMessenger).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Identificador del contacto para la prueba' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Identificador del contacto para la prueba' }).fill('17841400000000000');
-    await page.locator('text=Probar el envío').first().locator('..').screenshot({ path: join(evidencias, `conexion-${modo}-prueba-id.png`) });
+    await page.getByRole('heading', { name: 'Probar el envío', exact: true }).locator('..').screenshot({ path: join(evidencias, `conexion-${modo}-prueba-id.png`) });
     estado = 'vacio'; await page.reload();
     await expect(panel.getByText('No hay conexiones pendientes')).toBeVisible();
     const vacio = (await panel.boundingBox())!;
@@ -77,8 +87,9 @@ for (const modo of ['dia', 'noche']) {
     await expect(panel.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
     await panel.screenshot({ path: join(evidencias, `conexion-${modo}-sin-permiso.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    expect(Math.abs(lista.height - carga.height)).toBeLessThanOrEqual(1);
-    expect(Math.abs(vacio.height - carga.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(lista.width - carga.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(vacio.width - carga.width)).toBeLessThanOrEqual(1);
+    expect(await panel.evaluate((elemento) => getComputedStyle(elemento).minBlockSize)).toBe('auto');
     writeFileSync(join(evidencias, `medidas-${modo}.json`), JSON.stringify({ viewport: 360, carga, lista, vacio, foco }, null, 2));
   });
 }

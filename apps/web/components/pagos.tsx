@@ -1,11 +1,13 @@
 'use client';
 
-import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
-
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { CreditCard, Link2, Plug, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import {
+  AvisoResultado,
   Badge,
   Button,
+  EncabezadoDePagina,
+  Formulario,
   Input,
   Select,
   SelectContent,
@@ -16,9 +18,10 @@ import {
   useSession,
 } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
-import { apiFetch, fmtClp } from '../lib/api';
+import { ApiError, apiFetch, fmtClp } from '../lib/api';
 import type { Quien } from '@iaxti/sdk';
 import { QuienLoHizo } from './quien-lo-hizo';
+import styles from './ajustes-cuenta.module.css';
 
 /**
  * «No mover» como valor del desplegable.
@@ -53,6 +56,34 @@ interface LinkDto {
   creadoPor: Quien | null;
 }
 
+interface AjustesDto {
+  maxLinkClpUser: number | null;
+  paidStageName: string | null;
+  etapasDisponibles: string[];
+}
+
+interface LecturaPagos {
+  proveedores: PromiseSettledResult<ProveedorDto[]>;
+  links: PromiseSettledResult<LinkDto[]>;
+  ajustes: PromiseSettledResult<AjustesDto>;
+}
+
+function sinPermiso(resultado: PromiseSettledResult<unknown> | undefined) {
+  return resultado?.status === 'rejected' &&
+    resultado.reason instanceof ApiError && resultado.reason.status === 403;
+}
+
+function ErrorDeLectura({ error, recargar }: { error: unknown; recargar: () => void }) {
+  return (
+    <div className={`${styles.errorCarga} mt-3`}>
+      <p role="alert">{error instanceof Error ? error.message : 'No pudimos cargar esta sección.'}</p>
+      <Button variant="fantasma" className={styles.accionDiscreta} onClick={recargar}>
+        <RefreshCw aria-hidden className="size-4" /> Reintentar
+      </Button>
+    </div>
+  );
+}
+
 const KINDS = [
   { value: 'flow', label: 'Flow' },
   { value: 'webpay', label: 'Webpay (pronto)' },
@@ -69,53 +100,55 @@ const ESTADO_LINK: Record<LinkDto['status'], { label: string; role: 'good' | 'ne
 };
 
 export function Pagos() {
-  const { session, config } = useSession();
   const tenant = useSelectedTenant();
-  const [proveedores, setProveedores] = useState<ProveedorDto[] | null>(null);
-  const [links, setLinks] = useState<LinkDto[]>([]);
+  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
+  return <PagosDelNegocio key={tenant} tenant={tenant} />;
+}
+
+function PagosDelNegocio({ tenant }: { tenant: string }) {
+  const { session, config } = useSession();
+  const [lectura, setLectura] = useState<LecturaPagos | null>(null);
+  const [revision, setRevision] = useState(0);
   const [kind, setKind] = useState('flow');
   const [nombre, setNombre] = useState('');
   const [credRef, setCredRef] = useState('');
   const [secretRef, setSecretRef] = useState('');
   const [aviso, setAviso] = useState<string | null>(null);
+  const [errorProveedor, setErrorProveedor] = useState<string | null>(null);
+  const [errorAjustes, setErrorAjustes] = useState<string | null>(null);
+  const [guardandoProveedor, setGuardandoProveedor] = useState(false);
   const [cancelando, setCancelando] = useState<string | null>(null);
-  // El tope del vendedor (#535): `null` es «sin tope», y es distinto de 0.
-  const [tope, setTope] = useState<number | null>(null);
-  const [topeEscrito, setTopeEscrito] = useState('');
   const [guardandoTope, setGuardandoTope] = useState(false);
-  // La etapa a la que se mueve la oportunidad al pagar (#536). `''` es «no
-  // mover»: hay negocios que prefieren hacerlo a mano.
-  const [etapaPagado, setEtapaPagado] = useState(SIN_MOVER);
-  const [etapasDisponibles, setEtapasDisponibles] = useState<string[]>([]);
+  const [borrador, setBorrador] = useState<{ monto: string; etapa: string } | null>(null);
 
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      const [nuevosProveedores, nuevosLinks, ajustes] = await Promise.all([
-        apiFetch<ProveedorDto[]>(config, session, tenant, '/payments/providers'),
-        apiFetch<LinkDto[]>(config, session, tenant, '/payments/links'),
-        // Sin `tenant.settings` esto responde 403, y no es un error que mostrar:
-        // quien atiende ve la pantalla sin el campo del tope, que no es suyo.
-        apiFetch<{
-          maxLinkClpUser: number | null;
-          paidStageName: string | null;
-          etapasDisponibles: string[];
-        }>(config, session, tenant, '/payments/ajustes').catch(() => null),
-      ]);
-      setProveedores(nuevosProveedores);
-      setLinks(nuevosLinks);
-      if (ajustes) {
-        setTope(ajustes.maxLinkClpUser);
-        setTopeEscrito(ajustes.maxLinkClpUser === null ? '' : String(ajustes.maxLinkClpUser));
-        setEtapaPagado(ajustes.paidStageName ?? SIN_MOVER);
-        setEtapasDisponibles(ajustes.etapasDisponibles ?? []);
-      }
-    } catch (err) {
-      setAviso((err as Error).message);
-      setProveedores([]);
-    }
-  }, [config, session, tenant]);
-  useEffect(() => void cargar(), [cargar]);
+  useEffect(() => {
+    if (!session) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void Promise.allSettled([
+      apiFetch<ProveedorDto[]>(config, session, tenant, '/payments/providers', { signal }),
+      apiFetch<LinkDto[]>(config, session, tenant, '/payments/links', { signal }),
+      apiFetch<AjustesDto>(config, session, tenant, '/payments/ajustes', { signal }),
+    ]).then(([proveedores, links, ajustes]) => {
+      if (signal.aborted) return;
+      setLectura({ proveedores, links, ajustes });
+    });
+    return () => controller.abort();
+  }, [config, session, tenant, revision]);
+
+  const proveedores = lectura?.proveedores;
+  const links = lectura?.links;
+  const ajustes = lectura?.ajustes;
+  const ajustesVigentes = ajustes?.status === 'fulfilled' ? ajustes.value : null;
+  const etapasDisponibles = ajustesVigentes?.etapasDisponibles ?? [];
+  const montoVigente = ajustesVigentes?.maxLinkClpUser ?? null;
+  const montoEditado = borrador?.monto ?? (montoVigente === null ? '' : String(montoVigente));
+  const etapaEditada = borrador?.etapa ?? ajustesVigentes?.paidStageName ?? SIN_MOVER;
+
+  const recargar = () => {
+    setLectura(null);
+    setRevision((actual) => actual + 1);
+  };
 
   /**
    * Guarda el tope del vendedor (#535).
@@ -125,10 +158,13 @@ export function Pagos() {
    * tope», porque los dos son cero. El servidor rechaza el 0 y acá se manda
    * null.
    */
-  const guardarTope = async () => {
-    if (!session || !tenant || guardandoTope) return;
-    const limpio = topeEscrito.replace(/\D/g, '');
+  const guardarTope = async (evento: FormEvent) => {
+    evento.preventDefault();
+    if (!session || !ajustesVigentes || guardandoTope) return;
+    const limpio = montoEditado.replace(/\D/g, '');
     setGuardandoTope(true);
+    setErrorAjustes(null);
+    setAviso(null);
     try {
       const r = await apiFetch<{
         maxLinkClpUser: number | null;
@@ -144,12 +180,19 @@ export function Pagos() {
           method: 'PUT',
           body: JSON.stringify({
             maxLinkClpUser: limpio ? Number(limpio) : null,
-            paidStageName: etapaPagado === SIN_MOVER ? null : etapaPagado,
+            paidStageName: etapaEditada === SIN_MOVER ? null : etapaEditada,
           }),
         },
       );
-      setTope(r.maxLinkClpUser);
-      setTopeEscrito(r.maxLinkClpUser === null ? '' : String(r.maxLinkClpUser));
+      setLectura((actual) => actual && {
+        ...actual,
+        ajustes: { status: 'fulfilled', value: {
+          ...ajustesVigentes,
+          maxLinkClpUser: r.maxLinkClpUser,
+          paidStageName: r.paidStageName,
+        } },
+      });
+      setBorrador(null);
       // Cuando el negocio tiene dos embudos y la etapa está en uno solo, el
       // servidor lo dice al guardar: descubrirlo cuando el otro no se movió es
       // descubrirlo tarde.
@@ -159,7 +202,7 @@ export function Pagos() {
           : null,
       );
     } catch (err) {
-      setAviso((err as Error).message);
+      setErrorAjustes((err as Error).message);
     } finally {
       setGuardandoTope(false);
     }
@@ -171,7 +214,8 @@ export function Pagos() {
     try {
       await apiFetch(config, session, tenant, `/payments/links/${l.id}/cancel`, { method: 'POST' });
       setAviso(null);
-      await cargar();
+      const nuevosLinks = await apiFetch<LinkDto[]>(config, session, tenant, '/payments/links');
+      setLectura((actual) => actual && { ...actual, links: { status: 'fulfilled', value: nuevosLinks } });
     } catch (err) {
       // Un link ya pagado no se cancela: eso es una devolución, y la hace
       // el proveedor. El servidor lo dice con su propio mensaje.
@@ -181,11 +225,11 @@ export function Pagos() {
     }
   };
 
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
-
-  const conectar = async () => {
-    if (!session) return;
-    setAviso(null);
+  const conectar = async (evento: FormEvent) => {
+    evento.preventDefault();
+    if (!session || proveedores?.status !== 'fulfilled' || guardandoProveedor) return;
+    setErrorProveedor(null);
+    setGuardandoProveedor(true);
     try {
       await apiFetch(config, session, tenant, '/payments/providers', {
         method: 'POST',
@@ -200,162 +244,207 @@ export function Pagos() {
       setNombre('');
       setCredRef('');
       setSecretRef('');
-      await cargar();
+      const nuevosProveedores = await apiFetch<ProveedorDto[]>(config, session, tenant, '/payments/providers');
+      setLectura((actual) => actual && { ...actual, proveedores: { status: 'fulfilled', value: nuevosProveedores } });
     } catch (err) {
-      setAviso((err as Error).message);
+      setErrorProveedor((err as Error).message);
+    } finally {
+      setGuardandoProveedor(false);
     }
   };
 
   return (
-    <div className="max-w-2xl">
+    <div className={styles.vista}>
       <EncabezadoDePagina
-        rotulo="PAGOS"
+        className={styles.cabecera}
         titulo="Cobra con links desde el chat"
+        apoyo="Conecta tu pasarela y configura los cobros que crea el equipo desde la conversación."
       />
-      <p className="mt-2 text-sm text-muted">
-        Conecta tu pasarela y el equipo cobra sin salir de la conversación. Las credenciales viven
-        en el servidor: aquí solo va el <span className="dato">NOMBRE</span> de la variable de
-        entorno que las guarda — nunca la credencial. En este ambiente todo corre en modo test.
-      </p>
 
-      <div className="mt-6 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Tope por cobro</span>
-        <p className="mt-2 text-sm text-body">
-          Hasta cuánto puede cobrar quien atiende. Quien supervisa cobra sin tope. Déjalo vacío
-          para que nadie tenga tope.
-        </p>
-        <div className="mt-3 flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-            Monto máximo
-            <Input
-              aria-label="Tope por cobro en pesos"
-              inputMode="numeric"
-              className="dato w-44"
-              placeholder="Sin tope"
-              value={topeEscrito}
-              onChange={(e) => setTopeEscrito(e.target.value.replace(/\D/g, ''))}
-            />
-          </label>
-          <Button variant="secundario" disabled={guardandoTope} onClick={() => void guardarTope()}>
-            {guardandoTope ? 'Guardando…' : 'Guardar tope'}
-          </Button>
-          <span className="text-sm text-muted">
-            {tope === null ? 'Hoy nadie tiene tope.' : `Hoy el tope es ${fmtClp(tope)}.`}
-          </span>
+      <div className={styles.pila}>
+        <div className={`${styles.pila} ${styles.pagos}`}>
+          {!sinPermiso(proveedores) && (
+            <section className={styles.panel} aria-labelledby="pagos-proveedores">
+              <h2 id="pagos-proveedores" className={styles.titulo}><CreditCard aria-hidden /> Proveedores</h2>
+              {!proveedores ? (
+                <div aria-busy="true" aria-label="Cargando proveedores">
+                  <Skeleton className="mt-3 h-16" />
+                </div>
+              ) : proveedores.status === 'rejected' ? (
+                <ErrorDeLectura error={proveedores.reason} recargar={recargar} />
+              ) : (
+                <>
+                  {proveedores.value.length === 0 ? (
+                    <p className={styles.sinFilas}>
+                      <Plug aria-hidden /> Cuando conectes una pasarela, el equipo podrá cobrar desde el chat.
+                    </p>
+                  ) : (
+                    <ul className={styles.lista}>
+                      {proveedores.value.map((p) => (
+                        <li key={p.id} className={styles.fila}>
+                          <div className={styles.identidad}>
+                            <strong>{p.name}</strong>
+                            <p className={styles.detalle}>{p.kind} · <span className="dato">{p.credentialRef}</span></p>
+                          </div>
+                          <Badge role={p.mode === 'test' ? 'warn' : 'good'}>
+                            {p.mode === 'test' ? 'Modo test' : 'Producción'}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <Formulario onSubmit={conectar} className={`${styles.formulario} ${styles.filaConBorde}`}>
+                    <div>
+                      <h3 className="text-sm font-semibold text-ink">Conectar proveedor</h3>
+                      <p className={styles.ayuda}>Escribe los nombres de las variables de entorno del servidor. Las credenciales se guardan allí.</p>
+                    </div>
+                    <div className={`${styles.campos} ${styles.camposProveedor}`}>
+                      <label className={styles.campo} htmlFor="pagos-pasarela">
+                        Pasarela
+                        <Select value={kind} onValueChange={setKind} disabled={guardandoProveedor}>
+                          <SelectTrigger id="pagos-pasarela"><SelectValue /></SelectTrigger>
+                          <SelectContent className={styles.opciones}>
+                            {KINDS.map((k) => (
+                              <SelectItem key={k.value} value={k.value}>{k.label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </label>
+                      <label className={styles.campo}>
+                        Nombre
+                        <Input placeholder="Ej: Flow sandbox" value={nombre} disabled={guardandoProveedor} onChange={(e) => setNombre(e.target.value)} />
+                      </label>
+                      <label className={styles.campo}>
+                        Variable de credenciales
+                        <Input className="dato" placeholder="FLOW_SANDBOX_CREDENTIALS" value={credRef} disabled={guardandoProveedor} onChange={(e) => setCredRef(e.target.value)} />
+                      </label>
+                      <label className={styles.campo}>
+                        <span>
+                          Variable del secreto de webhook <span className="text-xs font-normal text-muted">(opcional)</span>
+                        </span>
+                        <Input className="dato" placeholder="FLOW_WEBHOOK_SECRET" value={secretRef} disabled={guardandoProveedor} onChange={(e) => setSecretRef(e.target.value)} />
+                      </label>
+                    </div>
+                    {errorProveedor && <p role="alert" className="text-sm text-bad-text">{errorProveedor}</p>}
+                    <div className={styles.botonera}>
+                      <Button disabled={guardandoProveedor || !nombre.trim() || !credRef.trim()} type="submit">
+                        {guardandoProveedor ? 'Conectando…' : 'Conectar en modo test'}
+                      </Button>
+                    </div>
+                  </Formulario>
+                </>
+              )}
+            </section>
+          )}
+
+          {!sinPermiso(ajustes) && (
+            <section className={`${styles.panel} ${styles.reglasCobro}`} aria-labelledby="pagos-ajustes">
+              <h2 id="pagos-ajustes" className={styles.titulo}><SlidersHorizontal aria-hidden /> Ajustes de cobro</h2>
+              {!ajustes ? (
+                <div aria-busy="true" aria-label="Cargando ajustes de cobro">
+                  <Skeleton className="mt-3 h-24" />
+                </div>
+              ) : ajustes.status === 'rejected' ? (
+                <ErrorDeLectura error={ajustes.reason} recargar={recargar} />
+              ) : (
+                <Formulario onSubmit={guardarTope} className={styles.formulario}>
+                  <div className={styles.campos}>
+                    <label className={styles.campo}>
+                      Tope por cobro
+                      <Input
+                        aria-label="Tope por cobro en pesos"
+                        aria-describedby="pagos-tope-ayuda"
+                        inputMode="numeric"
+                        className="dato"
+                        placeholder="Sin tope"
+                        value={montoEditado}
+                        disabled={guardandoTope}
+                        onChange={(e) => setBorrador({ monto: e.target.value.replace(/\D/g, ''), etapa: etapaEditada })}
+                      />
+                    </label>
+                    <p id="pagos-tope-ayuda" className={styles.detalle}>
+                      Aplica a quien atiende. Déjalo vacío para permitir cobros sin tope.
+                      {montoVigente !== null && <> Tope vigente <span className="dato text-body">{fmtClp(montoVigente)}</span>.</>}
+                    </p>
+                  </div>
+                  <div className={`${styles.campos} ${styles.filaConBorde}`}>
+                    <label className={styles.campo} htmlFor="pagos-etapa">
+                      Etapa al pagar
+                      <Select value={etapaEditada} disabled={guardandoTope} onValueChange={(etapa) => setBorrador({ monto: montoEditado, etapa })}>
+                        <SelectTrigger id="pagos-etapa" aria-describedby="pagos-etapa-ayuda"><SelectValue /></SelectTrigger>
+                        <SelectContent className={styles.opciones}>
+                          <SelectItem value={SIN_MOVER}>No mover (lo hago yo)</SelectItem>
+                          {etapasDisponibles.map((e) => (
+                            <SelectItem key={e} value={e}>{e}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </label>
+                    <p id="pagos-etapa-ayuda" className={styles.detalle}>
+                      {etapasDisponibles.length === 0
+                        ? 'Todavía no tienes etapas. Puedes crearlas en tu embudo.'
+                        : 'Al recibir el pago, el sistema mueve la oportunidad a esta etapa. Puedes moverla de vuelta.'}
+                    </p>
+                  </div>
+                  {errorAjustes && <p role="alert" className="text-sm text-bad-text">{errorAjustes}</p>}
+                  <div className={styles.botonera}>
+                    <Button variant="secundario" disabled={guardandoTope} type="submit">
+                      {guardandoTope ? 'Guardando…' : 'Guardar ajustes'}
+                    </Button>
+                  </div>
+                </Formulario>
+              )}
+            </section>
+          )}
         </div>
 
-        {/* La etapa de pagado (#536). Se ELIGE de las que existen, no se
-            escribe: `confirm.ts` la busca por nombre y un typo sería un embudo
-            que nunca se actualiza sin que nada avise. */}
-        <div className="mt-5 border-t border-line pt-4">
-          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-            Cuando pagan, mover la oportunidad a
-            <Select value={etapaPagado} onValueChange={setEtapaPagado}>
-              <SelectTrigger aria-label="Etapa al pagar" className="w-64">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={SIN_MOVER}>No mover (lo hago yo)</SelectItem>
-                {etapasDisponibles.map((e) => (
-                  <SelectItem key={e} value={e}>{e}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
-          <p className="mt-2 text-sm text-muted">
-            {etapasDisponibles.length === 0
-              ? 'Todavía no tienes etapas: arma tu embudo primero.'
-              : 'El cambio queda a nombre del sistema y se puede deshacer moviéndola de vuelta.'}
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Conectar proveedor</span>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Select value={kind} onValueChange={setKind}>
-            <SelectTrigger aria-label="Pasarela"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {KINDS.map((k) => (
-                <SelectItem key={k.value} value={k.value}>{k.label}</SelectItem>
+        <section className={styles.panel} aria-labelledby="pagos-recientes">
+          <h2 id="pagos-recientes" className={styles.titulo}><Link2 aria-hidden /> Links recientes</h2>
+          {!links ? (
+            <div aria-busy="true" aria-label="Cargando links recientes">
+              <Skeleton className="mt-3 h-16" />
+            </div>
+          ) : links.status === 'rejected' ? (
+            sinPermiso(links)
+              ? <p className={styles.sinFilas}>No tienes acceso al historial de pagos.</p>
+              : <ErrorDeLectura error={links.reason} recargar={recargar} />
+          ) : links.value.length === 0 ? (
+            <p className={styles.sinFilas}>Los cobros que cree tu equipo desde el chat aparecerán aquí con su estado.</p>
+          ) : (
+            <ul className={styles.lista}>
+              {links.value.slice(0, 12).map((l) => (
+                <li key={l.id} className={styles.fila}>
+                  <div className={styles.identidad}>
+                    <strong>{l.concept}</strong>
+                    <p className={styles.detalle}>
+                      Creado el <time className="dato" dateTime={l.createdAt}>{new Date(l.createdAt).toLocaleDateString('es-CL')}</time>
+                      {l.paidAt && <> · Pagado el <time className="dato" dateTime={l.paidAt}>{new Date(l.paidAt).toLocaleDateString('es-CL')}</time></>}
+                    </p>
+                    {l.creadoPor && <QuienLoHizo accion="Generado" quien={l.creadoPor} />}
+                  </div>
+                  <div className={styles.accionesFila}>
+                    <span className="dato font-bold text-ink">{fmtClp(l.amountClp)}</span>
+                    <Badge role={ESTADO_LINK[l.status].role}>{ESTADO_LINK[l.status].label}</Badge>
+                    {(l.status === 'created' || l.status === 'sent') && (
+                      <Button
+                        className={styles.accionDiscreta}
+                        variant="fantasma"
+                        size="chico"
+                        disabled={cancelando === l.id}
+                        onClick={() => void cancelar(l)}
+                      >
+                        {cancelando === l.id ? 'Cancelando…' : 'Cancelar'}
+                      </Button>
+                    )}
+                  </div>
+                </li>
               ))}
-            </SelectContent>
-          </Select>
-          <Input aria-label="Nombre" placeholder="Ej: Flow sandbox" value={nombre} onChange={(e) => setNombre(e.target.value)} />
-          <Input aria-label="Variable de credenciales" className="dato" placeholder="FLOW_SANDBOX_CREDENTIALS" value={credRef} onChange={(e) => setCredRef(e.target.value)} />
-          <Input aria-label="Variable del secreto de webhook" className="dato" placeholder="FLOW_WEBHOOK_SECRET" value={secretRef} onChange={(e) => setSecretRef(e.target.value)} />
-        </div>
-        <Button className="mt-3" disabled={!nombre.trim() || !credRef.trim()} onClick={() => void conectar()}>
-          Conectar en modo test
-        </Button>
+            </ul>
+          )}
+        </section>
       </div>
 
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Proveedores</span>
-        {proveedores === null ? (
-          <Skeleton className="mt-3 h-16" />
-        ) : proveedores.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">Sin pasarela todavía: el botón Cobrar del chat avisará.</p>
-        ) : (
-          <ul className="mt-2 flex flex-col">
-            {proveedores.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold text-ink">{p.name}</p>
-                  <p className="dato text-muted">{p.kind} · {p.credentialRef}</p>
-                </div>
-                <Badge role={p.mode === 'test' ? 'warn' : 'good'}>{p.mode === 'test' ? 'Modo test' : 'Producción'}</Badge>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {links.length > 0 && (
-        <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-          <span className="rotulo">Links recientes</span>
-          <ul className="mt-2 flex flex-col">
-            {links.slice(0, 12).map((l) => (
-              <li key={l.id} className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm text-body">{l.concept}</p>
-                  <p className="dato text-faint">
-                    {new Date(l.createdAt).toLocaleDateString('es-CL')}
-                    {l.paidAt && ` · pagado ${new Date(l.paidAt).toLocaleDateString('es-CL')}`}
-                  </p>
-                  {/* Quién lo generó (#697). Es plata: «¿quién le mandó este
-                      cobro al cliente, y por qué ese monto?» no debería
-                      obligar a abrir Auditoría. */}
-                  {l.creadoPor && <QuienLoHizo accion="Generado" quien={l.creadoPor} />}
-                </div>
-                <span className="dato font-bold text-ink">{fmtClp(l.amountClp)}</span>
-                <Badge role={ESTADO_LINK[l.status].role}>{ESTADO_LINK[l.status].label}</Badge>
-                {/* Cancelar un link emitido (#460). `POST /payments/links/:id/cancel`
-                    existe desde #60 y no la llamaba nadie: un link con el
-                    monto equivocado se quedaba vivo hasta que alguien lo
-                    pagaba. Solo se ofrece en los que todavía no se pagan;
-                    el servidor igual rechaza lo demás. */}
-                {(l.status === 'created' || l.status === 'sent') && (
-                  <Button
-                    variant="fantasma"
-                    size="chico"
-                    disabled={cancelando === l.id}
-                    onClick={() => void cancelar(l)}
-                  >
-                    {cancelando === l.id ? 'Cancelando…' : 'Cancelar'}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {aviso && (
-        <AvisoResultado>
-          {aviso}
-        </AvisoResultado>
-      )}
+      {aviso && <AvisoResultado>{aviso}</AvisoResultado>}
     </div>
   );
 }

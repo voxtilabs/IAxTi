@@ -90,13 +90,17 @@ test('el avance usa hechos del servidor, se refresca al volver y deja de mostrar
   let completo = false;
   await page.route('**/v1/onboarding', (r) => r.fulfill({ json: completo ? { ...progreso, completo: true, siguiente: null, pasos: progreso.pasos.map((p) => ({ ...p, hecho: true })) } : progreso }));
   await page.goto('/');
-  await expect(page.getByText('Te falta un paso para empezar a atender.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pon tu negocio en marcha' })).toBeVisible();
   await expect(page.getByRole('progressbar')).toHaveAttribute('value', '1');
   await expect(page.getByRole('progressbar')).toHaveAttribute('max', '2');
   await expect(page.getByRole('link').filter({ has: page.getByRole('button', { name: 'Hacerlo ahora' }) })).toHaveAttribute('href', '/ajustes/ia');
   completo = true;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.getByRole('heading', { name: 'Tu negocio está en marcha' })).toBeVisible();
+  await page.getByRole('button', { name: 'Mostrar resumen del negocio' }).click();
+  const resumen = page.getByRole('dialog', { name: 'Resumen del negocio' });
+  await expect(resumen.getByText('Tu negocio está en marcha')).toBeVisible();
+  await resumen.getByRole('button', { name: 'Ver puesta en marcha' }).click();
+  await expect(page.getByRole('dialog', { name: 'Puesta en marcha de tu negocio' })).toBeVisible();
   await expect(page.getByRole('progressbar')).toHaveCount(0);
 });
 

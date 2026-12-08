@@ -2,25 +2,27 @@
 
 import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { ArrowDownNarrowWide, ArrowDownWideNarrow, Bell, Check, CircleHelp, Clock3, Flag, Inbox, List, Search, SlidersHorizontal, UserRound, type LucideIcon } from 'lucide-react';
 import {
   Button, Dialog, DialogContent, DialogTitle, DialogDescription, toast,
-  Avatar,
   EstadoVacio,
   Badge,
-  IconoReloj,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
   Input,
   Skeleton,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   cn,
+  iniciales,
   useSession,
-  CanalChip,
-  nombreCanal,
   nombreVisible,
 } from '@iaxti/ui/react';
 import { estaEscribiendo } from '../../lib/teclado';
+import { usePublicarContextoVisualDelAsistente } from '../../lib/contexto-visual-del-asistente';
 import { usePieza, type Pieza } from '../arranque';
 import type { SecuenciaDto, InscripcionDto } from './secuencias-ficha';
 import { useSelectedTenant } from '../tenant-switcher';
@@ -41,16 +43,55 @@ import {
   type Aviso,
 } from '../../lib/api';
 import { Chat, type LimitesDeAdjunto } from './chat';
+import { CanalBandeja } from './canal-bandeja';
 import { Ficha } from './ficha';
 import { ESTADOS, fmtEspera, insigniaDePrioridad } from './estado';
+import styles from './bandeja.module.css';
 
-// La bandeja de tres paneles (SPEC §11/§29, #37): lista sobre --bg-raised,
-// chat sobre --bg, ficha sobre --bg-raised. En celular, tres pantallas
-// apiladas navegables. Realtime por broadcast: el socket avisa (solo ids)
-// y el cliente refresca por la API con sus permisos.
+// La bandeja comparte selección entre la vista dividida, la lista de trabajo
+// y los paneles apilados en móvil. Realtime avisa sólo ids; la API aplica
+// los permisos al refrescar el contenido.
 
 type Vista = 'todas' | 'mi_cola' | 'sin_responder';
 type Pane = 'lista' | 'chat' | 'ficha';
+type OrdenHilos = 'original' | 'recientes' | 'antiguos' | 'espera';
+type EstadoBusqueda =
+  | { estado: 'cargando'; consulta: string }
+  | { estado: 'lista'; consulta: string; hits: BusquedaHit[] }
+  | { estado: 'error'; consulta: string; aviso: Aviso };
+
+const COLAS: { id: Vista; nombre: string; icono: LucideIcon }[] = [
+  { id: 'todas', nombre: 'Todas', icono: Inbox },
+  { id: 'mi_cola', nombre: 'Mi cola', icono: UserRound },
+  { id: 'sin_responder', nombre: 'Sin responder', icono: Clock3 },
+];
+
+const ORDENES: { id: OrdenHilos; nombre: string; icono: LucideIcon }[] = [
+  { id: 'original', nombre: 'Orden original', icono: List },
+  { id: 'recientes', nombre: 'Más recientes', icono: ArrowDownWideNarrow },
+  { id: 'antiguos', nombre: 'Más antiguos', icono: ArrowDownNarrowWide },
+  { id: 'espera', nombre: 'Mayor espera', icono: Clock3 },
+];
+
+const FECHA_DE_MENSAJE = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' });
+
+function ordenarHilos(items: ConversacionItem[] | null, orden: OrdenHilos) {
+  if (items === null || orden === 'original') return items;
+
+  const valor = (hilo: ConversacionItem) => {
+    if (orden === 'espera') return hilo.unansweredSeconds;
+    const fecha = Date.parse(hilo.lastMessageAt ?? '');
+    return Number.isFinite(fecha) ? fecha : null;
+  };
+
+  return [...items].sort((primero, segundo) => {
+    const a = valor(primero);
+    const b = valor(segundo);
+    if (a === null) return b === null ? 0 : 1;
+    if (b === null) return -1;
+    return orden === 'antiguos' ? a - b : b - a;
+  });
+}
 
 interface SinSugerenciaDto {
   codigo: string;
@@ -107,23 +148,57 @@ interface ArranqueDeFicha {
   inscripciones: Pieza<InscripcionDto[]>;
 }
 
+function retirarConversacionDeUrl(esperada?: string) {
+  const url = new URL(window.location.href);
+  const actual = url.searchParams.get('conversationId');
+  if (!actual || (esperada && actual !== esperada)) return;
+  url.searchParams.delete('conversationId');
+  window.history.replaceState(null, '', url);
+}
+
 export function Bandeja() {
   const tenant = useSelectedTenant();
-  const negocioDeEntrada = useRef<string | null>(null);
-  if (tenant && !negocioDeEntrada.current) negocioDeEntrada.current = tenant;
-  return tenant ? <BandejaDelNegocio key={tenant} tenant={tenant} abrirDesdeUrl={tenant === negocioDeEntrada.current} />
+  const conversacionEnUrl = useSearchParams().get('conversationId');
+  const [ubicacion, setUbicacion] = useState<{ tenant: string | null; heredada: string | null }>({ tenant, heredada: null });
+  if (ubicacion.tenant !== tenant) {
+    setUbicacion({ tenant, heredada: ubicacion.tenant ? conversacionEnUrl : null });
+  }
+  useEffect(() => {
+    if (ubicacion.heredada) retirarConversacionDeUrl(ubicacion.heredada);
+  }, [ubicacion]);
+  const destino = ubicacion.heredada === conversacionEnUrl ? null : conversacionEnUrl;
+  return tenant ? <BandejaDelNegocio key={tenant} tenant={tenant} destino={destino} />
     : <p className="p-8 text-muted">Elige un negocio en el selector para ver su bandeja.</p>;
 }
 
-function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDesdeUrl: boolean }) {
+function BandejaDelNegocio({ tenant, destino }: { tenant: string; destino: string | null }) {
   const { supabase, session, config } = useSession();
   const ayudaTrigger = useRef<HTMLButtonElement>(null);
+  const panelLista = useRef<HTMLElement>(null);
+  const panelChat = useRef<HTMLElement>(null);
+  const panelFicha = useRef<HTMLElement>(null);
+  const focoAlCambiarVista = useRef<string | null>(null);
+  const botonFichaMovil = useRef<HTMLButtonElement>(null);
+  const campoBusqueda = useRef<HTMLInputElement>(null);
   const [ayuda, setAyuda] = useState(false);
   const atajoEnCurso = useRef(false);
   const [vista, setVista] = useState<Vista>('todas');
-  const [items, setItems] = useState<ConversacionItem[] | null>(null);
+  const [orden, setOrden] = useState<OrdenHilos>('original');
+  const [cargaLista, setCargaLista] = useState<
+    | { vista: Vista; estado: 'lista'; items: ConversacionItem[] }
+    | { vista: Vista; estado: 'error'; aviso: Aviso }
+    | null
+  >(null);
+  const vistaActual = useRef(vista);
+  vistaActual.current = vista;
+  const ultimoIntentoLista = useRef(0);
+  const items = cargaLista?.vista === vista && cargaLista.estado === 'lista' ? cargaLista.items : null;
+  const errorLista = cargaLista?.vista === vista && cargaLista.estado === 'error' ? cargaLista.aviso : null;
+  const itemsOrdenados = useMemo(() => ordenarHilos(items, orden), [items, orden]);
   const [seleccion, setSeleccion] = useState<string | null>(null);
+  const ultimoIntentoHilo = useRef(0);
   const [detalle, setDetalle] = useState<ConversacionDetalle | null>(null);
+  const [errorDeApertura, setErrorDeApertura] = useState<{ id: string; aviso: Aviso } | null>(null);
   const [limites, setLimites] = useState<LimitesDeAdjunto | null>(null);
   const [mensajes, setMensajes] = useState<Mensaje[] | null>(null);
   // Cuántos trae cada página y si puede haber más. Si la página vino COMPLETA
@@ -133,12 +208,17 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const [hayAnteriores, setHayAnteriores] = useState(false);
   const [trayendoAnteriores, setTrayendoAnteriores] = useState(false);
   const [pane, setPane] = useState<Pane>('lista');
+  const [enEscritorio, setEnEscritorio] = useState(false);
+  const [fichaEscritorioAbierta, setFichaEscritorioAbierta] = useState(true);
+  const [accionesDetalle, setAccionesDetalle] = useState<HTMLDivElement | null>(null);
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [atajos, setAtajos] = useState<QuickReplyDto[]>([]);
   /** Plantillas del negocio; null hasta que alguien abra el selector (#460). */
   const [plantillas, setPlantillas] = useState<PlantillaDto[] | null>(null);
-  const [notas, setNotas] = useState<NotaDto[]>([]);
+  const [notas, setNotas] = useState<Pieza<NotaDto[]> | null>(null);
   const [sugerencia, setSugerencia] = useState<SugerenciaDto | null>(null);
+  const solicitudesModo = useRef(new Set<string>());
+  const [modosPendientes, setModosPendientes] = useState<string[]>([]);
   // Por qué NO hay sugerencia (#436). Sin esto, las cinco causas —sin
   // llave, sin asistente, apagado, sin saldo, todavía trabajando— se ven
   // igual desde acá: el panel vacío.
@@ -159,26 +239,113 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const [etiquetasDelContacto, setEtiquetasDelContacto] = useState<EtiquetaDto[]>([]);
   const [inscripciones, setInscripciones] = useState<InscripcionDto[] | null>(null);
   const [busqueda, setBusqueda] = useState('');
-  const [hits, setHits] = useState<BusquedaHit[] | null>(null);
+  const [estadoBusqueda, setEstadoBusqueda] = useState<EstadoBusqueda | null>(null);
+  const solicitudBusqueda = useRef<AbortController | null>(null);
   const seleccionRef = useRef<string | null>(null);
   seleccionRef.current = seleccion;
+  const detalleAbierto = detalle?.id === seleccion ? detalle : null;
+  const errorDelHilo = errorDeApertura?.id === seleccion ? errorDeApertura.aviso : null;
+  usePublicarContextoVisualDelAsistente(detalle && detalle.id === seleccion && (enEscritorio || pane !== 'lista') ? {
+    tipo: 'Conversación',
+    nombre: nombreVisible({ name: detalle.contactName, phone: detalle.contactPhone, channel: detalle.channel, identity: detalle.contactIdentity }),
+  } : null);
 
   useEffect(() => {
-    if (!abrirDesdeUrl) return;
-    const id = new URLSearchParams(window.location.search).get('conversationId');
-    if (id && /^[0-9a-f-]{36}$/i.test(id)) { setSeleccion(id); setPane('chat'); }
-  }, [abrirDesdeUrl]);
+    const media = window.matchMedia('(min-width: 1190px)');
+    const actualizar = () => {
+      const enfocado = document.activeElement;
+      const controles = [panelChat.current, panelFicha.current].flatMap((panel) =>
+        Array.from(panel?.querySelectorAll<HTMLButtonElement>('[data-control-conversacion]') ?? []),
+      );
+      const control = controles.find((boton) => {
+        const menu = boton.getAttribute('aria-controls');
+        return boton === enfocado || Boolean(menu && document.getElementById(menu)?.contains(enfocado));
+      });
+      focoAlCambiarVista.current = control?.dataset.controlConversacion ?? null;
+      setEnEscritorio(media.matches);
+    };
+    actualizar();
+    media.addEventListener('change', actualizar);
+    return () => media.removeEventListener('change', actualizar);
+  }, []);
+
+  useLayoutEffect(() => {
+    const control = focoAlCambiarVista.current;
+    focoAlCambiarVista.current = null;
+    if (!control || document.activeElement !== document.body) return;
+    const selector = `[data-control-conversacion="${control}"]`;
+    const destino = panelChat.current?.querySelector<HTMLButtonElement>(selector)
+      ?? panelFicha.current?.querySelector<HTMLButtonElement>(selector);
+    if (destino?.getClientRects().length) destino.focus({ preventScroll: true });
+  }, [enEscritorio]);
+
+  useEffect(() => {
+    if (destino && /^[0-9a-f-]{36}$/i.test(destino)) {
+      setSeleccion(destino);
+      setPane('chat');
+    }
+  }, [destino]);
+
+  useEffect(() => {
+    const volver = () => {
+      if (!new URL(window.location.href).searchParams.has('conversationId')) {
+        setSeleccion(null);
+        setPane('lista');
+      }
+    };
+    window.addEventListener('popstate', volver);
+    return () => window.removeEventListener('popstate', volver);
+  }, []);
+
+  useEffect(() => () => solicitudBusqueda.current?.abort(), []);
+
+  function abrirConversacion(id: string, desdeResultado = false) {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('conversationId') !== id) {
+      url.searchParams.set('conversationId', id);
+      window.history.replaceState(null, '', url);
+    }
+    setSeleccion(id);
+    setPane('chat');
+    window.requestAnimationFrame(() => {
+      if (desdeResultado || !panelLista.current?.getClientRects().length) {
+        panelChat.current?.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  function volverALista() {
+    retirarConversacionDeUrl();
+    setPane('lista');
+    window.requestAnimationFrame(() => {
+      const control = panelLista.current?.querySelector<HTMLElement>('[aria-current="true"]')
+        ?? panelLista.current?.querySelector<HTMLElement>('input[type="search"]');
+      control?.focus();
+    });
+  }
+
+  function verFicha() {
+    setPane('ficha');
+    window.requestAnimationFrame(() => panelFicha.current?.focus({ preventScroll: true }));
+  }
+
+  function volverAlChat() {
+    setPane('chat');
+    window.requestAnimationFrame(() => botonFichaMovil.current?.focus({ preventScroll: true }));
+  }
 
   const cargarLista = useCallback(async () => {
-    if (!session || !tenant) return;
+    if (!session || !tenant || vistaActual.current !== vista) return;
+    const intento = ++ultimoIntentoLista.current;
+    const sigueVigente = () => intento === ultimoIntentoLista.current && vistaActual.current === vista;
     const query = vista === 'todas' ? '' : `?view=${vista}`;
     try {
       const res = await apiFetch<{ items: ConversacionItem[] }>(
         config, session, tenant, `/conversations${query}`,
       );
-      setItems(res.items);
+      if (sigueVigente()) setCargaLista({ vista, estado: 'lista', items: res.items });
     } catch (err) {
-      setAviso(avisoDe(err));
+      if (sigueVigente()) setCargaLista({ vista, estado: 'error', aviso: avisoDe(err) });
     }
   }, [config, session, tenant, vista]);
 
@@ -218,8 +385,9 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
 
   const cargarConversacion = useCallback(
     async (id: string) => {
-      if (!session || !tenant) return;
-      const sigueAbierta = () => seleccionRef.current === id;
+      if (!session || !tenant || seleccionRef.current !== id) return;
+      const intento = ++ultimoIntentoHilo.current;
+      const sigueAbierta = () => seleccionRef.current === id && ultimoIntentoHilo.current === intento;
       try {
         /**
          * Dos llamadas en vez de seis (#761), SIN deshacer lo de #690.
@@ -244,19 +412,20 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         // Lo urgente: el hilo y poder responder.
         const loUrgente = pedir<ArranqueUrgente>(`/conversations/${id}/arranque`).then((a) => {
           if (!sigueAbierta()) return;
+          setErrorDeApertura(null);
           setDetalle(a.conversacion);
-          const mensajes = a.mensajes.estado === 'ok' ? a.mensajes.dato : [];
+          const mensajes = a.mensajes.estado === 'ok' ? a.mensajes.dato : null;
           setMensajes(mensajes);
-          setHayAnteriores(mensajes.length >= PAGINA_MENSAJES);
+          setHayAnteriores(mensajes !== null && mensajes.length >= PAGINA_MENSAJES);
           setLimites(a.limitesDeAdjunto);
         });
 
-        // Y la ficha entra sola. Las piezas que no se pueden ver quedan en null,
-        // que es lo que ya significaba «no está» para el panel.
+        // Y la ficha entra sola. Las notas conservan su estado para distinguir
+        // una lista vacía de una carga pendiente o denegada.
         void pedir<ArranqueDeFicha>(`/conversations/${id}/arranque/ficha`)
           .then((f) => {
             if (!sigueAbierta()) return;
-            setNotas(f.notas.estado === 'ok' ? f.notas.dato : []);
+            setNotas(f.notas);
             setSugerencia(f.sugerencia.estado === 'ok' ? f.sugerencia.dato.sugerencia : null);
             setSinSugerencia(f.sugerencia.estado === 'ok' ? f.sugerencia.dato.motivo : null);
             setAnalisis(f.analisis.estado === 'ok' ? f.analisis.dato : null);
@@ -269,12 +438,15 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
             );
             setInscripciones(f.inscripciones.estado === 'ok' ? f.inscripciones.dato : null);
           })
-          .catch(() => {});
+          .catch(() => {
+            if (sigueAbierta()) setNotas({ estado: 'falla' });
+          });
 
         // Solo se espera lo urgente: si ESO falla, la pantalla lo dice.
         await loUrgente;
       } catch (err) {
-        setAviso(avisoDe(err));
+        if (!sigueAbierta()) return;
+        setErrorDeApertura({ id, aviso: avisoDe(err) });
       }
     },
     [config, session, tenant],
@@ -315,10 +487,11 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
        * cada dato, y los reinicios se quedaron donde estaban.
        */
       setDetalle(null);
+      setErrorDeApertura(null);
       setMensajes(null);
       setLimites(null);
       setHayAnteriores(false);
-      setNotas([]);
+      setNotas(null);
       setSugerencia(null);
       setSinSugerencia(null);
       setAnalisis(null);
@@ -425,29 +598,62 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
     }
   }
 
-  async function buscar(q: string): Promise<void> {
+  function cambiarBusqueda(valor: string) {
+    solicitudBusqueda.current?.abort();
+    setBusqueda(valor);
+    setEstadoBusqueda(null);
+  }
+
+  async function buscar(valor: string): Promise<void> {
     if (!session || !tenant) return;
-    if (!q.trim()) {
-      setHits(null);
-      return;
-    }
+    const consulta = valor.trim();
+    if (!consulta) return;
+    solicitudBusqueda.current?.abort();
+    const solicitud = new AbortController();
+    solicitudBusqueda.current = solicitud;
+    setEstadoBusqueda({ estado: 'cargando', consulta });
     try {
-      setHits(await apiFetch<BusquedaHit[]>(config, session, tenant, `/search?q=${encodeURIComponent(q)}`));
+      const hits = await apiFetch<BusquedaHit[]>(config, session, tenant, `/search?q=${encodeURIComponent(consulta)}`, {
+        signal: solicitud.signal,
+      });
+      if (!solicitud.signal.aborted) setEstadoBusqueda({ estado: 'lista', consulta, hits });
     } catch (err) {
-      setAviso(avisoDe(err));
+      if (!solicitud.signal.aborted) setEstadoBusqueda({ estado: 'error', consulta, aviso: avisoDe(err) });
+    }
+  }
+
+  async function cambiarModo(modo: 'assist' | 'autonomous'): Promise<void> {
+    const conversacion = seleccion;
+    if (!session || !tenant || !conversacion || solicitudesModo.current.has(conversacion)) return;
+    solicitudesModo.current.add(conversacion);
+    setModosPendientes([...solicitudesModo.current]);
+    setAviso(null);
+    try {
+      await apiFetch(config, session, tenant, `/conversations/${conversacion}/agent-mode`, {
+        method: 'POST',
+        body: JSON.stringify({ mode: modo }),
+      });
+      if (seleccionRef.current === conversacion) setAnalisis((actual) => actual ? { ...actual, mode: modo } : actual);
+    } catch (err) {
+      if (seleccionRef.current === conversacion) setAviso(avisoDe(err));
+    } finally {
+      solicitudesModo.current.delete(conversacion);
+      setModosPendientes([...solicitudesModo.current]);
     }
   }
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || estaEscribiendo(event.target) || document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"]')) return;
+      if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || estaEscribiendo(event.target)) return;
+      if (event.target instanceof Element && event.target.closest('[role="dialog"][aria-modal="false"]')) return;
+      if (document.querySelector('[role="dialog"][data-state="open"]:not([aria-modal="false"]), [role="menu"][data-state="open"]')) return;
       if (event.key === '?') { event.preventDefault(); setAyuda(true); return; }
-      if ((event.key === 'j' || event.key === 'k') && items?.length) {
+      if ((event.key === 'j' || event.key === 'k') && itemsOrdenados?.length) {
         event.preventDefault();
-        const current = items.findIndex((c) => c.id === seleccion);
-        const next = current < 0 ? (event.key === 'j' ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, current + (event.key === 'j' ? 1 : -1)));
-        setSeleccion(items[next].id); setPane('chat');
-      } else if (event.key === 'e' && seleccion && detalle?.id === seleccion && detalle.state !== 'resolved' && !atajoEnCurso.current) {
+        const current = itemsOrdenados.findIndex((c) => c.id === seleccion);
+        const next = current < 0 ? (event.key === 'j' ? 0 : itemsOrdenados.length - 1) : Math.max(0, Math.min(itemsOrdenados.length - 1, current + (event.key === 'j' ? 1 : -1)));
+        abrirConversacion(itemsOrdenados[next].id);
+      } else if (event.key === 'e' && (enEscritorio || pane !== 'lista') && seleccion && detalle?.id === seleccion && detalle.state !== 'resolved' && !atajoEnCurso.current) {
         event.preventDefault(); atajoEnCurso.current = true;
         void accion('/state', { state: 'resolved' }).finally(() => { atajoEnCurso.current = false; });
       }
@@ -461,9 +667,21 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   }
 
   const miId = session?.user?.id ?? '';
+  const ahora = Date.now();
+  const colaActual = COLAS.find(({ id }) => id === vista)?.nombre;
+  const ordenActual = ORDENES.find(({ id }) => id === orden)?.nombre;
+  const cambiandoModo = seleccion !== null && modosPendientes.includes(seleccion);
+  const fichaEscritorio = {
+    id: 'ficha-de-bandeja',
+    abierta: fichaEscritorioAbierta,
+    alternar: () => {
+      if (fichaEscritorioAbierta && pane === 'ficha') setPane('chat');
+      setFichaEscritorioAbierta((abierta) => !abierta);
+    },
+  };
 
   return (
-    <div className="pulso-inbox relative flex h-full min-h-0 overflow-hidden">
+    <div className={cn('pulso-inbox relative flex h-full min-h-0 overflow-hidden', styles.bandeja)} data-panel={pane}>
       <Dialog open={ayuda} onOpenChange={setAyuda}><DialogContent onCloseAutoFocus={(e) => { e.preventDefault(); ayudaTrigger.current?.focus(); }}>
         <DialogTitle>Atajos de la bandeja</DialogTitle>
         <DialogDescription>Funcionan cuando no estás escribiendo en un campo.</DialogDescription>
@@ -474,153 +692,235 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           <dt><kbd>Ctrl+K</kbd> / <kbd>⌘K</kbd></dt><dd>Buscar o ir a una pantalla</dd>
         </dl>
       </DialogContent></Dialog>
-      {/* Panel 1 · Lista (--bg-raised) */}
+      {/* La lista mantiene su propio scroll para conservar la posición al cambiar de panel. */}
       <section
+        ref={panelLista}
         aria-label="Conversaciones"
         data-densidad="densa"
-        className={cn(
-          'pulso-inbox-list relative w-full shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-raised lg:flex lg:w-80',
-          pane === 'lista' ? 'flex' : 'hidden',
-        )}
+        className={cn(styles.panel, styles.listaPanel)}
       >
-        <div className="sticky top-0 z-10 shrink-0 border-b border-line bg-raised p-4">
-          <EncabezadoDePagina titulo="Bandeja" className="mb-0" accion={<Button ref={ayudaTrigger} variant="fantasma" size="chico" onClick={() => setAyuda(true)} aria-label="Ayuda de atajos (?)">?</Button>} />
-          <Tabs value={vista} onValueChange={(v) => setVista(v as Vista)} className="mt-3">
-            <TabsList className="w-full">
-              <TabsTrigger value="todas" className="flex-1">Todas</TabsTrigger>
-              <TabsTrigger value="mi_cola" className="flex-1">Mi cola</TabsTrigger>
-              <TabsTrigger value="sin_responder" className="flex-1">Sin responder</TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <Input
-            type="search"
-            aria-label="Buscar en mensajes y notas"
-            placeholder="Buscar en mensajes y notas…"
-            className="mt-3 h-9 text-sm"
-            value={busqueda}
-            onChange={(e) => {
-              setBusqueda(e.target.value);
-              if (!e.target.value.trim()) setHits(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void buscar(busqueda);
-            }}
-          />
+        <div className={styles.cabeceraLista}>
+          <div className={styles.encabezadoLista}>
+            <EncabezadoDePagina titulo="Bandeja" className={styles.tituloLista} />
+            <form role="search" aria-label="Mensajes y notas" className={styles.busqueda} onSubmit={(e) => {
+              e.preventDefault();
+              void buscar(busqueda);
+            }}>
+              <Input
+                ref={campoBusqueda}
+                type="search"
+                enterKeyHint="search"
+                aria-label="Buscar en mensajes y notas"
+                placeholder="Buscar"
+                value={busqueda}
+                onChange={(e) => cambiarBusqueda(e.target.value)}
+              />
+              <button type="submit" className={styles.enviarBusqueda} aria-label="Buscar" title="Buscar">
+                <Search size={17} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+              </button>
+            </form>
+          </div>
+          <div className={styles.controlesLista}>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="fantasma" size="chico" className={styles.controlLista} data-activo={vista !== 'todas'}>
+                  <SlidersHorizontal size={17} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+                  <span className={vista === 'todas' ? undefined : 'sr-only'}>Filtros</span>
+                  <span className={vista === 'todas' ? 'sr-only' : undefined}>{colaActual}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className={styles.menuLista}>
+                <DropdownMenuLabel>Colas de la bandeja</DropdownMenuLabel>
+                {COLAS.map(({ id, nombre, icono: Icono }) => (
+                  <DropdownMenuItem key={id} role="menuitemradio" aria-checked={vista === id} onSelect={() => setVista(id)} className="flex items-center gap-2">
+                    <Icono size={16} strokeWidth={1.45} absoluteStrokeWidth aria-hidden="true" />
+                    <span>{nombre}</span>{vista === id && <Check size={15} strokeWidth={1.45} absoluteStrokeWidth className="ml-auto" aria-hidden="true" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="fantasma" size="chico" className={styles.controlLista} data-activo={orden !== 'original'}>
+                  <ArrowDownWideNarrow size={17} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+                  <span>Ordenar</span>
+                  <span className="sr-only">{ordenActual}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className={styles.menuLista}>
+                <DropdownMenuLabel>Orden de hilos cargados</DropdownMenuLabel>
+                {ORDENES.map(({ id, nombre, icono: Icono }) => (
+                  <DropdownMenuItem key={id} role="menuitemradio" aria-checked={orden === id} onSelect={() => setOrden(id)} className="flex items-center gap-2">
+                    <Icono size={16} strokeWidth={1.45} absoluteStrokeWidth aria-hidden="true" />
+                    <span>{nombre}</span>{orden === id && <Check size={15} strokeWidth={1.45} absoluteStrokeWidth className="ml-auto" aria-hidden="true" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button ref={ayudaTrigger} variant="fantasma" size="icono" className={styles.ayudaLista} aria-label="Ayuda de atajos (?)" title="Atajos de la bandeja" onClick={() => setAyuda(true)}>
+              <CircleHelp size={17} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+            </Button>
+          </div>
         </div>
-        {hits !== null && (
+        {itemsOrdenados !== null && <span className="sr-only" role="status">
+          {colaActual}. {itemsOrdenados.length} {itemsOrdenados.length === 1 ? 'conversación' : 'conversaciones'}.
+        </span>}
+        {estadoBusqueda && (
           <div className="border-b border-line">
             <p className="rotulo px-4 pt-3">Resultados</p>
-            {hits.length === 0 && (
-              <EstadoVacio compacto className="m-3" titulo={`Nada con “${busqueda}”`}
+            {estadoBusqueda.estado === 'cargando' && <p role="status" className="px-4 py-2 text-sm text-muted">Buscando…</p>}
+            {estadoBusqueda.estado === 'error' && <div className="m-3">
+              <AvisoResultado tono="error" persistente>
+                <p>{estadoBusqueda.aviso.texto}</p>
+                {estadoBusqueda.aviso.rastro && <p className="dato mt-1 text-rotulo text-muted">{estadoBusqueda.aviso.rastro}</p>}
+              </AvisoResultado>
+              <Button variant="fantasma" size="chico" onClick={() => {
+                campoBusqueda.current?.focus({ preventScroll: true });
+                void buscar(estadoBusqueda.consulta);
+              }}>Reintentar búsqueda</Button>
+            </div>}
+            {estadoBusqueda.estado === 'lista' && (estadoBusqueda.hits.length === 0 ? (
+              <EstadoVacio compacto className="m-3" titulo={`Nada con “${estadoBusqueda.consulta}”`}
                 descripcion="Prueba con otras palabras del mensaje o de la nota."
-                accion={{ etiqueta: 'Limpiar búsqueda', onClick: () => { setBusqueda(''); setHits(null); } }} />
-            )}
-            <ul>
-              {hits.map((h, i) => (
-                <li key={`${h.kind}-${i}`}>
-                  <button
-                    type="button"
-                    className="w-full px-4 py-2 text-left transition-colors hover:bg-rest"
-                    onClick={() => {
-                      setSeleccion(h.conversationId);
-                      setPane('chat');
-                      setHits(null);
-                      setBusqueda('');
-                    }}
-                  >
-                    <span className="flex items-center gap-2 text-sm font-medium text-ink">
-                      {h.contactName ?? h.contactPhone}
-                      {h.kind === 'nota' && <Badge role="warn">Nota</Badge>}
-                    </span>
-                    <span
-                      className="block truncate text-xs text-muted [&_b]:text-action-text"
-                      dangerouslySetInnerHTML={{ __html: h.snippet }}
-                    />
-                  </button>
-                </li>
-              ))}
-            </ul>
+                accion={{ etiqueta: 'Limpiar búsqueda', onClick: () => {
+                  cambiarBusqueda('');
+                  campoBusqueda.current?.focus({ preventScroll: true });
+                } }} />
+            ) : (
+              <ul>
+                {estadoBusqueda.hits.map((h, i) => (
+                  <li key={`${h.kind}-${i}`}>
+                    <button
+                      type="button"
+                      className="w-full px-4 py-2 text-left transition-colors hover:bg-rest"
+                      onClick={() => {
+                        abrirConversacion(h.conversationId, true);
+                        cambiarBusqueda('');
+                      }}
+                    >
+                      <span className="flex items-center gap-2 text-sm font-medium text-ink">
+                        {h.contactName ?? h.contactPhone}
+                        {h.kind === 'nota' && <Badge role="warn">Nota</Badge>}
+                      </span>
+                      <span
+                        className="block truncate text-xs text-muted [&_b]:text-action-text"
+                        dangerouslySetInnerHTML={{ __html: h.snippet }}
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ))}
           </div>
         )}
-        {aviso && !detalle && (
+        {aviso && pane === 'lista' && (
           <AvisoResultado>
             {aviso.texto}
             {aviso.rastro && <span className="dato mt-1 block text-rotulo text-muted">{aviso.rastro}</span>}
           </AvisoResultado>
         )}
-        {items === null ? (
-          <div className="flex flex-col gap-3 p-4">
+        {errorLista ? (
+          <AvisoResultado>
+            {errorLista.texto}
+            {errorLista.rastro && <span className="dato mt-1 block text-rotulo text-muted">{errorLista.rastro}</span>}
+            <Button variant="fantasma" size="chico" onClick={() => { setCargaLista(null); void cargarLista(); }}>Reintentar</Button>
+          </AvisoResultado>
+        ) : itemsOrdenados === null ? (
+          <div role="status" className={styles.cargaLista}>
+            <span className="sr-only">Cargando conversaciones</span>
             <Skeleton className="h-16" /><Skeleton className="h-16" /><Skeleton className="h-16" />
           </div>
-        ) : items.length === 0 ? (
-          <EstadoVacio compacto className="m-3"
+        ) : itemsOrdenados.length === 0 ? (
+          <EstadoVacio compacto className={cn('m-3', styles.vacio)}
             titulo={vista === 'todas' ? 'Todavía no te escribe nadie' : 'Esta cola está al día'}
             descripcion={vista === 'todas' ? 'Cuando conectes WhatsApp, los mensajes de tus clientes llegan aquí con su historia.' : 'Las conversaciones que necesiten tu atención aparecerán aquí. Puedes revisar las demás colas.'}
-            accion={vista === 'todas' ? { etiqueta: 'Conectar WhatsApp', href: '/ajustes/canales' } : { etiqueta: 'Ver todas las conversaciones', onClick: () => setVista('todas') }} />
+            accion={vista === 'todas'
+              ? { etiqueta: 'Conectar WhatsApp', href: '/ajustes/canales', icono: <CanalBandeja canal="whatsapp" soloIcono /> }
+              : { etiqueta: 'Ver todas las conversaciones', onClick: () => setVista('todas'), icono: <Inbox size={15} /> }} />
         ) : (
-          <ul className="flex flex-col">
-            {items.map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  aria-current={seleccion === c.id ? 'true' : undefined}
-                  onClick={() => { setSeleccion(c.id); setPane('chat'); }}
-                  className={cn(
-                    'pulso-conversation flex w-full items-center min-h-control gap-fila-gap border-b border-line px-fila-x py-fila-y text-dato text-left transition-colors hover:bg-rest',
-                    seleccion === c.id && 'bg-rest',
-                  )}
-                >
-                  <Avatar size="chico" nombre={c.contactName} fallback={c.contactPhone ?? nombreCanal(c.channel)} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-dato font-medium text-ink">
-                      {nombreVisible({
-                        name: c.contactName,
-                        phone: c.contactPhone,
-                        channel: c.channel,
-                        identity: c.contactIdentity,
-                      })}
-                    </span>
-                    <span className="flex items-center gap-1 font-mono text-rotulo text-muted">
-                      {/* De dónde viene el mensaje: con tres canales, saberlo
-                          antes de abrir cambia cómo se responde. */}
-                      <CanalChip canal={c.channel} soloIcono />
-                      {c.contactPhone ?? c.contactIdentity ?? nombreCanal(c.channel)}
-                    </span>
-                  </span>
-                  <span className="flex flex-col items-end gap-1">
-                    <Badge role={ESTADOS[c.state].role}>{ESTADOS[c.state].label}</Badge>
-                    {/* La prioridad en la lista (#550): es ahí donde sirve,
-                        porque es la lista la que ahora viene ordenada por
-                        ella. Solo si no es normal. */}
-                    {insigniaDePrioridad(c.priority) && (
-                      <Badge role={insigniaDePrioridad(c.priority)!.role}>
-                        {insigniaDePrioridad(c.priority)!.label}
-                      </Badge>
-                    )}
-                    {c.unansweredSeconds !== null && (
-                      <span className="flex items-center gap-1 font-mono text-rotulo text-warn-text">
-                        <IconoReloj className="h-3 w-3" />
-                        {fmtEspera(c.unansweredSeconds)}
+          <ul className={styles.listaHilos}>
+            {itemsOrdenados.map((c) => {
+              const prioridad = insigniaDePrioridad(c.priority);
+              const fecha = Date.parse(c.lastMessageAt ?? '');
+              const identidad = c.contactIdentity ? `…${c.contactIdentity.slice(-6)}` : null;
+              const dato = c.contactName ? c.contactPhone ?? identidad : null;
+              const asignacion = c.ownerId === null ? 'Sin asignar' : c.ownerId === miId ? 'Asignada a ti' : 'A cargo del equipo';
+              const nombre = nombreVisible({ name: c.contactName, phone: c.contactPhone, channel: c.channel, identity: c.contactIdentity });
+              const inicialesContacto = iniciales(c.contactName, c.contactPhone ?? undefined);
+              return (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    aria-current={seleccion === c.id ? 'true' : undefined}
+                    onClick={() => abrirConversacion(c.id)}
+                    className={styles.hilo}
+                    data-estado={c.state}
+                  >
+                    <span className={styles.contactoHilo}>
+                      <span className={styles.avatarHilo} aria-hidden="true">
+                        {inicialesContacto === '?'
+                          ? <UserRound size={15} strokeWidth={1.45} absoluteStrokeWidth aria-hidden="true" />
+                          : inicialesContacto}
                       </span>
-                    )}
-                  </span>
-                </button>
-              </li>
-            ))}
+                      <span className={styles.nombreHilo} title={nombre}>{nombre}</span>
+                      <span className={styles.actividadHilo}>
+                        <CanalBandeja canal={c.channel} soloIcono />
+                        {Number.isFinite(fecha) && (
+                          <time dateTime={c.lastMessageAt ?? undefined} title={`Último mensaje: ${FECHA_DE_MENSAJE.format(fecha)}`}>
+                            <span className="sr-only">Último mensaje: </span>
+                            {fmtEspera(Math.floor((ahora - fecha) / 1000))}
+                          </time>
+                        )}
+                      </span>
+                      <span className={styles.datoHilo} title={dato ? c.contactPhone ?? c.contactIdentity ?? undefined : undefined}>{dato}</span>
+                    </span>
+                    <span className={styles.lineaHilo}>
+                      <span className={styles.insigniasHilo}>
+                        <Badge className={styles.estadoHilo} role={ESTADOS[c.state].role}>
+                          {c.state === 'new' && <Bell size={13} strokeWidth={1.45} absoluteStrokeWidth aria-hidden="true" />}
+                          {ESTADOS[c.state].label}
+                        </Badge>
+                        {prioridad && (
+                          <Badge className={styles.prioridadHilo} role={prioridad.role}>
+                            <Flag size={13} strokeWidth={1.35} absoluteStrokeWidth aria-hidden="true" />
+                            {prioridad.label}
+                          </Badge>
+                        )}
+                        {c.unansweredSeconds !== null && (
+                          <span className={styles.esperaHilo} title={`${fmtEspera(c.unansweredSeconds)} sin respuesta`}>
+                            <Clock3 size={13} strokeWidth={1.35} absoluteStrokeWidth aria-hidden="true" />
+                            <span>{fmtEspera(c.unansweredSeconds)}<span className="sr-only"> sin respuesta</span></span>
+                          </span>
+                        )}
+                      </span>
+                      <span className={styles.asignacionHilo} title={asignacion}>{asignacion}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
 
-      {/* Panel 2 · Chat (--bg) */}
+      {/* Panel central · Chat */}
       <section
+        ref={panelChat}
         aria-label="Conversación"
-        className={cn(
-          'pulso-chat min-h-0 min-w-0 flex-1 flex-col bg-bg lg:flex',
-          pane === 'chat' ? 'flex' : 'hidden',
-        )}
+        tabIndex={-1}
+        className={cn(styles.panel, styles.chatPanel)}
       >
         <Chat
-          detalle={detalle}
+          detalle={detalleAbierto}
+          cargando={Boolean(seleccion && !detalleAbierto && !errorDelHilo)}
+          errorDeApertura={detalleAbierto ? null : errorDelHilo}
+          onReintentarApertura={() => {
+            if (!seleccion) return;
+            panelChat.current?.focus({ preventScroll: true });
+            setErrorDeApertura(null);
+            setAviso(null);
+            void cargarConversacion(seleccion);
+          }}
           mensajes={mensajes}
           hayAnteriores={hayAnteriores}
           trayendoAnteriores={trayendoAnteriores}
@@ -699,8 +999,9 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
             }
           }}
           modo={analisis?.mode ?? null}
+          cambiandoModo={cambiandoModo}
           miId={miId}
-          aviso={aviso}
+          aviso={aviso ?? errorDelHilo}
           onSugerencia={async (accion, extra) => {
             if (!session || !tenant || !seleccion || !sugerencia) return;
             setAviso(null);
@@ -733,19 +1034,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
               setAviso(avisoDe(err));
             }
           }}
-          onModo={async (modo) => {
-            if (!session || !tenant || !seleccion) return;
-            setAviso(null);
-            try {
-              await apiFetch(config, session, tenant, `/conversations/${seleccion}/agent-mode`, {
-                method: 'POST',
-                body: JSON.stringify({ mode: modo }),
-              });
-              setAnalisis((a) => (a ? { ...a, mode: modo } : a));
-            } catch (err) {
-              setAviso(avisoDe(err));
-            }
-          }}
+          onModo={cambiarModo}
           onCrearOportunidad={async (titulo) => {
             if (!session || !tenant || !detalle) return;
             setAviso(null);
@@ -760,8 +1049,11 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
             }
           }}
           limitesDeAdjunto={limites}
-          onVolver={() => setPane('lista')}
-          onVerFicha={() => setPane('ficha')}
+          onVolver={volverALista}
+          onVerFicha={verFicha}
+          botonFichaMovil={botonFichaMovil}
+          fichaEscritorio={fichaEscritorio}
+          accionesDetalle={enEscritorio && fichaEscritorioAbierta ? accionesDetalle : null}
           onResponder={async (texto, archivo) => {
             // El archivo se sube a R2 con una URL prefirmada ANTES de
             // mandar el mensaje: si la subida falla, no queda un mensaje
@@ -812,33 +1104,48 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         />
       </section>
 
-      {/* Panel 3 · Ficha (--bg-raised) */}
+      {/* Panel derecho · Detalles */}
       <section
+        ref={panelFicha}
+        id={fichaEscritorio.id}
         aria-label="Ficha del contacto"
-        className={cn(
-          'pulso-inbox-detail relative w-full shrink-0 flex-col overflow-y-auto overscroll-contain border-l border-line bg-raised lg:flex lg:w-72',
-          pane === 'ficha' ? 'flex' : 'hidden',
-        )}
+        tabIndex={-1}
+        className={cn(styles.panel, styles.fichaPanel)}
+        data-abierta={fichaEscritorioAbierta}
       >
         <Ficha
-          detalle={detalle}
+          detalle={detalleAbierto}
+          cargando={Boolean(seleccion && !detalleAbierto && !errorDelHilo)}
           notas={notas}
           analisis={analisis}
+          sinSugerencia={sinSugerencia}
+          fichaEscritorio={fichaEscritorio}
+          refAcciones={setAccionesDetalle}
+          onModo={cambiarModo}
+          cambiandoModo={cambiandoModo}
           fichaDelContacto={fichaDelContacto}
           etiquetasDelContacto={etiquetasDelContacto}
           secuencias={secuencias}
           inscripciones={inscripciones}
-          onVolver={() => setPane('chat')}
+          onVolver={volverAlChat}
+          onReintentarNotas={() => {
+            if (!seleccion) return;
+            setNotas(null);
+            void cargarConversacion(seleccion);
+          }}
           onAgregarNota={async (texto) => {
-            if (!session || !tenant || !seleccion) return;
+            if (!session || !tenant || !seleccion) {
+              return { texto: 'Tu sesión ya no está disponible. Vuelve a ingresar para guardar la nota.', rastro: null };
+            }
             try {
               await apiFetch(config, session, tenant, `/conversations/${seleccion}/notes`, {
                 method: 'POST',
                 body: JSON.stringify({ body: texto }),
               });
               await cargarConversacion(seleccion);
+              return null;
             } catch (err) {
-              setAviso(avisoDe(err));
+              return avisoDe(err);
             }
           }}
         />

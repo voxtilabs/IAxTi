@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowUp, ListOrdered } from 'lucide-react';
 import {
   AvisoResultado,
   Badge,
@@ -12,7 +13,10 @@ import {
   useSession,
 } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
+import { AvisoDeCarga } from './aviso-de-carga';
+import { useCarga } from './use-carga';
 import { apiFetch, type PipelineDto, type StageDto } from '../lib/api';
+import estilos from './ajustes-de-operacion.module.css';
 
 /**
  * Embudos y etapas (#460).
@@ -34,46 +38,33 @@ const TIPO: Record<StageDto['type'], string> = {
 };
 
 export function Embudos() {
-  const { config, session } = useSession();
   const tenant = useSelectedTenant();
-  const [pipelines, setPipelines] = useState<PipelineDto[] | null>(null);
+  return <EmbudosDelNegocio key={tenant} tenant={tenant} />;
+}
+
+function EmbudosDelNegocio({ tenant }: { tenant: string | null }) {
+  const { config, session } = useSession();
+  const { carga, recargando, reintentar } = useCarga<PipelineDto[]>('/pipelines');
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [nombres, setNombres] = useState<Record<string, string>>({});
   const [nueva, setNueva] = useState<Record<string, string>>({});
 
 
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      const datos = await apiFetch<PipelineDto[]>(config, session, tenant, '/pipelines');
-      setPipelines(datos);
-      // Los campos editables arrancan con lo que hay: así "guardar" sin
-      // tocar nada no borra el nombre.
-      setNombres(Object.fromEntries(datos.flatMap((p) => [
-        [p.id, p.name],
-        ...p.stages.map((s) => [s.id, s.name] as const),
-      ])));
-      setAviso(null);
-    } catch (err) {
-      setAviso((err as Error).message);
-      setPipelines([]);
-    }
-  }, [config, session, tenant]);
-  useEffect(() => void cargar(), [cargar]);
-
   async function llamar(clave: string, path: string, init: RequestInit) {
-    if (!session || !tenant || ocupado) return;
+    if (!session || !tenant || ocupado || recargando) return false;
     setOcupado(clave);
     try {
       await apiFetch(config, session, tenant, path, init);
       setAviso(null);
-      await cargar();
+      reintentar();
+      return true;
     } catch (err) {
       // El servidor explica por qué no se puede borrar una etapa con
       // oportunidades adentro; repetirlo acá sería que un día dejen de
       // coincidir.
       setAviso((err as Error).message);
+      return false;
     } finally {
       setOcupado(null);
     }
@@ -97,32 +88,33 @@ export function Embudos() {
     e.preventDefault();
     const nombre = (nueva[p.id] ?? '').trim();
     if (!nombre) return;
-    await llamar(`nueva-${p.id}`, `/pipelines/${p.id}/etapas`, {
+    const agregada = await llamar(`nueva-${p.id}`, `/pipelines/${p.id}/etapas`, {
       method: 'POST',
       body: JSON.stringify({ name: nombre }),
     });
-    setNueva({ ...nueva, [p.id]: '' });
+    if (agregada) {
+      setNueva((actual) => actual[p.id] === nueva[p.id] ? { ...actual, [p.id]: '' } : actual);
+    }
   }
 
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
-  if (pipelines === null) {
-    return (
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-32 w-full" />
-      </div>
-    );
-  }
+  const pipelines = carga.estado === 'ok' ? carga.dato : null;
 
   return (
-    <section className="flex max-w-3xl flex-col gap-6">
+    <section className={`${estilos.vista} ${estilos.operacion}`} aria-busy={recargando}>
       <EncabezadoDePagina
-        rotulo="CONFIGURACIÓN"
+        className={estilos.encabezado}
         titulo="Embudos y etapas"
         apoyo="Por dónde pasa una oportunidad hasta cerrarse. Las etapas de acá son las columnas del tablero, así que conviene que se llamen como las llama tu equipo."
       />
 
-      {aviso && <AvisoResultado tono="error">{aviso}</AvisoResultado>}
+      {!tenant && <p className="text-muted">Elige un negocio en el selector.</p>}
+      {tenant && (carga.estado === 'nada-que-pedir' || carga.estado === 'cargando') && (
+        <div className={estilos.panel} role="status" aria-label="Cargando embudos">
+          <Skeleton className="h-32 w-full" />
+        </div>
+      )}
+      <AvisoDeCarga carga={carga} onReintentar={reintentar} sinPermiso="Necesitas permiso para administrar los embudos." />
+      {aviso && <AvisoResultado tono="error" persistente>{aviso}</AvisoResultado>}
 
       {/*
         Con cero embudos esta pantalla era un callejon (#588).
@@ -141,8 +133,9 @@ export function Embudos() {
         (`deals.pipelines`), y «Arma un embudo para arriendos» es literalmente
         una de las sugerencias que esa pantalla le ofrece (#584).
       */}
-      {pipelines.length === 0 ? (
+      {pipelines?.length === 0 ? (
         <EstadoVacio
+          compacto className={estilos.vacioOperacion}
           titulo="Todavía no tienes embudos"
           descripcion={
             'Un embudo son las etapas por las que pasa una oportunidad hasta cerrarse, y son las ' +
@@ -154,10 +147,10 @@ export function Embudos() {
         />
       ) : null}
 
-      {pipelines.map((p) => (
-        <div key={p.id} className="flex flex-col gap-3 pulso-panel rounded-tarjeta border border-line bg-raised p-5">
+      {pipelines?.map((p) => (
+        <div key={p.id} className={`${estilos.panel} ${estilos.grupo}`}>
           <form
-            className="flex flex-wrap items-end gap-2"
+            className={estilos.enLinea}
             onSubmit={(e) => {
               e.preventDefault();
               void llamar(p.id, `/pipelines/${p.id}`, {
@@ -166,95 +159,101 @@ export function Embudos() {
               });
             }}
           >
-            <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-ink">
+            <label className={`${estilos.campoFlexible} flex flex-col gap-1 text-sm font-medium text-ink`}>
               Nombre del embudo
               <Input
                 value={nombres[p.id] ?? p.name}
                 onChange={(e) => setNombres({ ...nombres, [p.id]: e.target.value })}
               />
             </label>
-            <Button type="submit" variant="secundario" size="chico" disabled={ocupado === p.id}>
+            <Button type="submit" variant="secundario" disabled={ocupado !== null || recargando}>
               {ocupado === p.id ? 'Guardando…' : 'Renombrar'}
             </Button>
           </form>
 
-          <ul className="flex flex-col gap-2">
+          <h2 className={estilos.titulo}><ListOrdered aria-hidden="true" /> Etapas</h2>
+          <ul className="flex flex-col gap-2" aria-label={`Etapas de ${p.name}`}>
             {p.stages.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-campo border border-line bg-bg px-3 py-2">
+              <li key={s.id} className={estilos.etapa}>
                 <Input
                   aria-label={`Nombre de la etapa ${s.name}`}
-                  className="h-9 w-48 text-sm"
+                  className="min-w-0"
                   value={nombres[s.id] ?? s.name}
                   onChange={(e) => setNombres({ ...nombres, [s.id]: e.target.value })}
                 />
-                <Badge role={s.type === 'won' ? 'good' : s.type === 'lost' ? 'bad' : 'neutral'}>
-                  {TIPO[s.type]}
-                </Badge>
+                <span><Badge role={s.type === 'won' ? 'good' : s.type === 'lost' ? 'bad' : 'neutral'}>{TIPO[s.type]}</Badge></span>
                 {/* Ganada y perdida son el cierre: no se mueven ni se
                     borran, porque el tablero las necesita para saber qué
                     terminó bien y qué no. */}
-                {s.type === 'open' && (
-                  <>
+                <div className={estilos.acciones}>
+                  <span className="flex gap-1">
+                    {s.type === 'open' && (
+                      <>
+                        <Button
+                          variant="fantasma"
+                          size="chico"
+                          className={estilos.botonOrden}
+                          aria-label={`Subir ${s.name}`}
+                          disabled={ocupado !== null || recargando}
+                          onClick={() => mover(p, s, -1)}
+                        >
+                          <ArrowUp aria-hidden="true" className="size-4" />
+                        </Button>
+                        <Button
+                          variant="fantasma"
+                          size="chico"
+                          className={estilos.botonOrden}
+                          aria-label={`Bajar ${s.name}`}
+                          disabled={ocupado !== null || recargando}
+                          onClick={() => mover(p, s, 1)}
+                        >
+                          <ArrowDown aria-hidden="true" className="size-4" />
+                        </Button>
+                      </>
+                    )}
+                  </span>
+                  <span className="ml-auto flex gap-1">
                     <Button
-                      variant="fantasma"
+                      variant="secundario"
                       size="chico"
-                      aria-label={`Subir ${s.name}`}
-                      disabled={ocupado === s.id}
-                      onClick={() => mover(p, s, -1)}
+                      aria-label={`Guardar etapa ${s.name}`}
+                      disabled={ocupado !== null || recargando || (nombres[s.id] ?? s.name) === s.name}
+                      onClick={() =>
+                        void llamar(s.id, `/etapas/${s.id}`, {
+                          method: 'PUT',
+                          body: JSON.stringify({ name: nombres[s.id] ?? s.name }),
+                        })
+                      }
                     >
-                      ↑
+                      Guardar
                     </Button>
-                    <Button
-                      variant="fantasma"
-                      size="chico"
-                      aria-label={`Bajar ${s.name}`}
-                      disabled={ocupado === s.id}
-                      onClick={() => mover(p, s, 1)}
-                    >
-                      ↓
-                    </Button>
-                  </>
-                )}
-                <span className="ml-auto flex gap-2">
-                  <Button
-                    variant="secundario"
-                    size="chico"
-                    disabled={ocupado === s.id || (nombres[s.id] ?? s.name) === s.name}
-                    onClick={() =>
-                      void llamar(s.id, `/etapas/${s.id}`, {
-                        method: 'PUT',
-                        body: JSON.stringify({ name: nombres[s.id] ?? s.name }),
-                      })
-                    }
-                  >
-                    Guardar
-                  </Button>
-                  {s.type === 'open' && (
-                    <Button
-                      variant="fantasma"
-                      size="chico"
-                      disabled={ocupado === s.id}
-                      onClick={() => void llamar(s.id, `/etapas/${s.id}`, { method: 'DELETE' })}
-                    >
-                      Borrar
-                    </Button>
-                  )}
-                </span>
+                    {s.type === 'open' && (
+                      <Button
+                        variant="fantasma"
+                        size="chico"
+                        aria-label={`Borrar etapa ${s.name}`}
+                        disabled={ocupado !== null || recargando}
+                        onClick={() => void llamar(s.id, `/etapas/${s.id}`, { method: 'DELETE' })}
+                      >
+                        Borrar
+                      </Button>
+                    )}
+                  </span>
+                </div>
               </li>
             ))}
           </ul>
 
-          <form onSubmit={(e) => void agregar(e, p)} className="flex flex-wrap items-end gap-2">
-            <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+          <form onSubmit={(e) => void agregar(e, p)} className={estilos.enLinea}>
+            <label className={`${estilos.campoFlexible} flex flex-col gap-1 text-sm font-medium text-ink`}>
               Agregar una etapa
               <Input
                 value={nueva[p.id] ?? ''}
                 onChange={(e) => setNueva({ ...nueva, [p.id]: e.target.value })}
                 placeholder="Visita agendada"
-                className="w-56"
               />
             </label>
-            <Button type="submit" size="chico" disabled={ocupado === `nueva-${p.id}`}>
+            <Button type="submit" disabled={ocupado !== null || recargando}>
               {ocupado === `nueva-${p.id}` ? 'Agregando…' : 'Agregar'}
             </Button>
             <span className="w-full text-xs text-muted">

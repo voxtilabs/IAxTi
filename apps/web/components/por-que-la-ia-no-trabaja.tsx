@@ -1,15 +1,26 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import {
   AvisoResultado,
   Badge,
   Button,
   Skeleton,
   useSession,
-  type BadgeRole,
 } from '@iaxti/ui/react';
+import {
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  CircleHelp,
+  FlaskConical,
+  ListChecks,
+  RefreshCw,
+  ShieldCheck,
+  TriangleAlert,
+} from 'lucide-react';
 import { ApiError, apiFetch } from '../lib/api';
+import estilos from './estado-y-consumo-ia.module.css';
 import { useSelectedTenant } from './tenant-switcher';
 
 /**
@@ -72,12 +83,36 @@ interface PruebaDto {
   mensaje: string;
 }
 
-const TONO_DEL_PASO: Record<PasoDto['estado'], { rol: BadgeRole; texto: string }> = {
-  bien: { rol: 'good', texto: 'Bien' },
-  atencion: { rol: 'warn', texto: 'Atención' },
-  mal: { rol: 'bad', texto: 'Falla' },
-  desconocido: { rol: 'neutral', texto: 'Sin datos' },
-};
+const ESTADOS = {
+  bien: {
+    rol: 'good',
+    texto: 'Bien',
+    titulo: 'Lista',
+    descripcion: 'Todo lo que la IA necesita está configurado en este ambiente.',
+    icono: CircleCheck,
+  },
+  atencion: {
+    rol: 'warn',
+    texto: 'Atención',
+    titulo: 'Trabaja a medias',
+    descripcion: 'Revisa el diagnóstico para ver qué tareas están limitadas.',
+    icono: TriangleAlert,
+  },
+  mal: {
+    rol: 'bad',
+    texto: 'Falla',
+    titulo: 'No puede trabajar',
+    descripcion: 'Revisa el diagnóstico para ver qué impide que la IA trabaje.',
+    icono: CircleAlert,
+  },
+  desconocido: {
+    rol: 'neutral',
+    texto: 'Sin datos',
+    titulo: 'Sin datos',
+    descripcion: 'No pudimos consultar el estado de la IA.',
+    icono: CircleHelp,
+  },
+} as const;
 
 export function PorQueLaIaNoTrabaja() {
   const { config, session } = useSession();
@@ -87,7 +122,7 @@ export function PorQueLaIaNoTrabaja() {
   const [probando, setProbando] = useState(false);
   const [abierto, setAbierto] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+  const idDetalle = useId();
 
   const mirar = useCallback(async () => {
     if (!session || !tenant) return;
@@ -153,89 +188,50 @@ export function PorQueLaIaNoTrabaja() {
   }, [config, session, tenant]);
 
   if (datos === null) return null;
-  if (datos === undefined) return <Skeleton className="mt-6 h-16" />;
+  if (datos === undefined) return <Skeleton className={estilos.estadoEsqueleto} />;
 
   // Sin pasos no se sabe nada, y «Lista» sería una afirmación inventada: es lo
   // que queda cuando el propio diagnóstico falló.
   const sinRespuesta = datos.pasos.length === 0;
   const hayProblema = datos.problema !== null;
   const conAtencion = datos.pasos.some((p) => p.estado === 'atencion');
+  const estado = ESTADOS[sinRespuesta ? 'desconocido' : hayProblema ? 'mal' : conAtencion ? 'atencion' : 'bien'];
+  const IconoEstado = estado.icono;
+  const causa = datos.pasos.find((paso) => paso.id === datos.problema);
 
   return (
-    <section
-      aria-label="Por qué la IA no está trabajando"
-      className="mt-6 pulso-panel rounded-tarjeta border border-line bg-raised p-6"
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="rotulo">Estado de la IA</span>
-        <Badge
-          role={sinRespuesta ? 'neutral' : hayProblema ? 'bad' : conAtencion ? 'warn' : 'good'}
-        >
-          {sinRespuesta
-            ? 'Sin datos'
-            : hayProblema
-              ? 'No puede trabajar'
-              : conAtencion
-                ? 'Trabaja a medias'
-                : 'Lista'}
-        </Badge>
-        {!sinRespuesta && (
-          <Button variant="secundario" size="chico" onClick={() => setAbierto(!abierto)}>
-            {abierto ? 'Ocultar el detalle' : 'Ver el detalle'}
+    <section aria-label="Por qué la IA no está trabajando" className={estilos.salud}>
+      <div className={estilos.estadoResumen} data-tono={estado.rol}>
+        <div className={estilos.estadoContenido}>
+          <IconoEstado aria-hidden="true" className={estilos.estadoIcono} />
+          <div>
+            <h3 className={estilos.estadoEtiqueta}>Estado de la IA</h3>
+            <div role="status">
+              <p className={estilos.estadoTitulo}>{estado.titulo}</p>
+              <p className={estilos.estadoDescripcion}>{causa?.detalle ?? estado.descripcion}</p>
+            </div>
+          </div>
+        </div>
+        <div className={estilos.estadoAcciones}>
+          <Button variant="fantasma" size="chico" onClick={() => void mirar()}>
+            <RefreshCw aria-hidden="true" />
+            Revisar de nuevo
           </Button>
-        )}
-        <Button variant="secundario" size="chico" onClick={() => void mirar()}>
-          Revisar de nuevo
-        </Button>
-        <Button
-          variant="secundario"
-          size="chico"
-          disabled={probando}
-          onClick={() => void probar()}
-        >
-          {probando ? 'Probando…' : 'Probar la IA ahora'}
-        </Button>
+          <Button
+            variant="primario"
+            size="chico"
+            className={estilos.probar}
+            disabled={probando}
+            onClick={() => void probar()}
+          >
+            <FlaskConical aria-hidden="true" />
+            {probando ? 'Probando…' : 'Probar la IA ahora'}
+          </Button>
+        </div>
       </div>
 
-      <p className="mt-2 max-w-prose text-sm text-body">
-        {sinRespuesta
-          ? 'No alcanzamos a revisarlo. Abajo está qué pasó al intentarlo.'
-          : hayProblema
-            ? 'Hay algo que impide que la IA haga su trabajo, y acá se ve cuál. Ninguna ' +
-              'credencial se muestra: solo si está configurada o no, así que esta pantalla se ' +
-              'puede compartir para pedir ayuda.'
-            : conAtencion
-              ? 'La IA puede trabajar, pero no en todo. En el detalle está qué tarea queda afuera.'
-              : 'Todo lo que la IA necesita está configurado en este ambiente.'}
-      </p>
-
-      {abierto && (
-        <ul className="mt-4 flex flex-col gap-2">
-          {datos.pasos.map((paso) => {
-            const tono = TONO_DEL_PASO[paso.estado];
-            return (
-              <li key={paso.id} className="rounded-campo border border-line bg-bg p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge role={tono.rol}>{tono.texto}</Badge>
-                  <span className="text-sm font-medium text-ink">{paso.titulo}</span>
-                  {datos.problema === paso.id && (
-                    <span className="text-xs text-warn-text">— es esto</span>
-                  )}
-                </div>
-                <p className="mt-1 text-sm text-body">{paso.detalle}</p>
-                {paso.queHacer && (
-                  <p className="mt-1 text-sm text-muted">
-                    <strong className="font-medium text-body">Qué hacer:</strong> {paso.queHacer}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
       {prueba && (
-        <div className="mt-4 rounded-campo border border-line bg-bg p-3">
+        <div className={estilos.resultado} role="status">
           <div className="flex flex-wrap items-center gap-2">
             <Badge role={prueba.contesto ? 'good' : 'bad'}>
               {prueba.contesto ? 'Contestó' : 'No contestó'}
@@ -254,6 +250,59 @@ export function PorQueLaIaNoTrabaja() {
               Contestó: <span className="text-body">{prueba.texto}</span>
             </p>
           )}
+        </div>
+      )}
+
+      {!sinRespuesta && (
+        <div className={estilos.diagnostico}>
+          <Button
+            variant="fantasma"
+            size="chico"
+            className={estilos.verDetalle}
+            aria-expanded={abierto}
+            aria-controls={idDetalle}
+            onClick={() => setAbierto((anterior) => !anterior)}
+          >
+            <ListChecks aria-hidden="true" />
+            {abierto ? 'Ocultar el detalle' : 'Ver el detalle'}
+            <ChevronDown aria-hidden="true" className={estilos.chevron} />
+          </Button>
+          <div id={idDetalle} hidden={!abierto}>
+            <ul role="list" className={estilos.pasos}>
+              {datos.pasos.map((paso) => {
+                const tono = ESTADOS[paso.estado];
+                const IconoPaso = tono.icono;
+                const esCausa = paso.id === causa?.id;
+                return (
+                  <li key={paso.id} className={estilos.paso}>
+                    <div className={estilos.pasoEncabezado}>
+                      <h4>{paso.titulo}</h4>
+                      <Badge className={estilos.etiqueta} role={tono.rol}>
+                        <IconoPaso aria-hidden="true" />
+                        {tono.texto}
+                      </Badge>
+                    </div>
+                    {esCausa ? (
+                      <p className={estilos.marcaCausa}>Causa principal</p>
+                    ) : (
+                      <p>{paso.detalle}</p>
+                    )}
+                    {paso.queHacer && (
+                      <p className={estilos.pasoSiguiente}>
+                        <strong>Qué hacer</strong> {paso.queHacer}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {hayProblema && (
+              <p className={estilos.privacidad}>
+                <ShieldCheck aria-hidden="true" />
+                El diagnóstico muestra el estado de las credenciales sin revelar sus valores.
+              </p>
+            )}
+          </div>
         </div>
       )}
 

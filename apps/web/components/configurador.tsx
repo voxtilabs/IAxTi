@@ -97,7 +97,8 @@ function ConfiguradorDelNegocio({ tenant }: { tenant: string }) {
     if (!session || !tenant) return;
     try {
       const [p, q] = await Promise.all([
-        apiFetch<PropuestaDto | null>(config, session, tenant, '/agents/configurador', { signal }),
+        // Una propuesta inexistente se serializa como una respuesta vacía.
+        apiFetch<PropuestaDto | null>(config, session, tenant, '/agents/configurador', { signal, cuerpoVacio: 'null' }),
         apiFetch<QuienDto>(config, session, tenant, '/agents/configurador/quien', { signal }),
       ]);
       if (signal.aborted) return;

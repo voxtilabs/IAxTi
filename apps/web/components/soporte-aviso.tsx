@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useSession } from '@iaxti/ui/react';
-import { selectedTenant } from './tenant-switcher';
+import { usePathname } from 'next/navigation';
+import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch } from '../lib/api';
 
 // El aviso del modo soporte (#68, SPEC §22): si el soporte de IAxTi está
@@ -29,24 +30,31 @@ export function SoporteAviso() {
    * en el segundo 1 y en el minuto 20.
    */
   const { session, config } = useSession();
-  const [hasta, setHasta] = useState<string | null>(null);
+  const tenant = useSelectedTenant();
+  const ruta = usePathname();
+  const [aviso, setAviso] = useState<{ tenant: string; session: typeof session; hasta: string } | null>(null);
 
   useEffect(() => {
-    const tenant = selectedTenant();
     if (!session || !tenant) return;
+    const controller = new AbortController();
     void apiFetch<{ active: boolean; until: string | null }>(
-      config, session, tenant, '/support-status',
+      config, session, tenant, '/support-status', { signal: controller.signal },
     )
-      .then((s) => setHasta(s.active ? s.until : null))
-      .catch(() => setHasta(null));
-  }, [session, config]);
+      .then((s) => {
+        if (!controller.signal.aborted) {
+          setAviso(s.active && s.until ? { tenant, session, hasta: s.until } : null);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setAviso(null); });
+    return () => controller.abort();
+  }, [session, config, tenant, ruta]);
 
-  if (!hasta) return null;
+  if (!aviso || aviso.tenant !== tenant || aviso.session !== session) return null;
   return (
     <p role="status" className="border-b border-warn-soft-br bg-warn-soft px-4 py-2 text-center text-sm text-warn-text">
       El soporte de IAxTi está revisando esta cuenta (solo lectura) hasta las{' '}
       <span className="dato">
-        {new Date(hasta).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}
+        {new Date(aviso.hasta).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}
       </span>
       . Todo queda registrado.
     </p>

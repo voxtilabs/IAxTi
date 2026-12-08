@@ -1,0 +1,152 @@
+:global([data-mode='noche']) .cabecera {
+  margin-block-end: 0;
+  gap: 5px;
+}
+
+:global([data-mode='noche']) .cabecera > div:first-child {
+  align-items: center;
+  column-gap: 16px;
+  row-gap: 8px;
+}
+
+:global([data-mode='noche']) .cabecera > div > div > h1 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+:global([data-mode='noche']) .cabecera > p {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.vacio:global(.pulso-empty)[data-compact] {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 15px 0 9px;
+  border: 0;
+  border-block-start: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.vacio:global(.pulso-empty)[data-compact] > :global(.pulso-jelly) {
+  width: 30px;
+  margin: 1px 0 0;
+  transform: none;
+}
+
+.vacio h2 {
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.vacio h2 + p {
+  margin-block-start: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.vacio > div > div {
+  margin: 4px 0 0 -8px;
+}
+
+.accion:is(a, button),
+.vacio:global(.pulso-empty)[data-compact] :is(a, button:global(.pulso-button)[data-variant]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  min-height: 36px;
+  height: auto;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: start;
+}
+
+.accionPrincipal:is(a, button) {
+  border-color: var(--border);
+  font-weight: 600;
+}
+
+.accion:is(a, button):not(:disabled):hover,
+.vacio:global(.pulso-empty)[data-compact] :is(a, button:global(.pulso-button)[data-variant]):not(:disabled):hover {
+  background: var(--bg-rest);
+}
+
+.accion svg,
+.pestanas svg,
+.vacio :is(a, button) svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke-width: 1.7;
+}
+
+.pestanas[role='tablist'] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-block-end: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.pestanas [role='tab'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 8px 6px;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.pestanas [role='tab'][data-state='active'] {
+  border-block-end-color: var(--text);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+}
+
+.pestanas [role='tab']:hover {
+  background: var(--bg-rest);
+}
+
+.filas {
+  border-block-start: 1px solid var(--border);
+}
+
+.fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 8px 0;
+  border-block-end: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}

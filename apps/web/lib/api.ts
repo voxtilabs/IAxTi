@@ -60,15 +60,16 @@ export async function apiFetch<T>(
   session: Session,
   tenantId: string,
   path: string,
-  init: RequestInit = {},
+  init: RequestInit & { cuerpoVacio?: 'null' } = {},
 ): Promise<T> {
+  const { cuerpoVacio, ...solicitud } = init;
   const res = await fetch(`${config.apiUrl}/v1${path}`, {
-    ...init,
+    ...solicitud,
     headers: {
       Authorization: `Bearer ${session.access_token}`,
       'X-Tenant-Id': tenantId,
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(init.headers ?? {}),
+      ...(solicitud.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(solicitud.headers ?? {}),
     },
   });
   if (!res.ok) {
@@ -83,6 +84,10 @@ export async function apiFetch<T>(
       res.status,
       cuerpo?.requestId ?? '',
     );
+  }
+  if (cuerpoVacio === 'null') {
+    const texto = await res.text();
+    return (texto.trim() ? JSON.parse(texto) : null) as T;
   }
   return res.json() as Promise<T>;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { AvisoResultado, Formulario } from '@iaxti/ui/react';
+import { AvisoResultado, EncabezadoDePagina, Formulario } from '@iaxti/ui/react';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
@@ -27,7 +27,10 @@ import { DerechosDelTitular } from './derechos-del-titular';
 import { usePieza } from '../arranque';
 import { FusionarDuplicado } from './fusionar-duplicado';
 import { HistoriaDeEtapas } from './historia-de-etapas';
+import { OrigenContacto } from './origen-contacto';
 import { apiFetch, fmtClp, type CampoDto, type EtiquetaDto, type FichaContacto as Ficha } from '../../lib/api';
+import { usePublicarContextoVisualDelAsistente } from '../../lib/contexto-visual-del-asistente';
+import estilos from './ficha-y-cartera.module.css';
 
 /** «Sin empresa» necesita un valor: Radix no acepta la cadena vacía. */
 const SIN_EMPRESA = '__sin_empresa__';
@@ -146,6 +149,10 @@ export function FichaContacto({
   const { session, config } = useSession();
   const tenant = useSelectedTenant();
   const [ficha, setFicha] = useState<Ficha | null>(null);
+  const [tenantDeLaFicha, setTenantDeLaFicha] = useState<string | null>(null);
+  usePublicarContextoVisualDelAsistente(!compacta && tenantDeLaFicha === tenant && ficha?.contact.id === contactId
+    ? { tipo: 'Contacto', nombre: ficha.contact.name?.trim() || 'Contacto sin nombre' }
+    : null);
   const [campos, setCampos] = useState<CampoDto[]>([]);
   const [etiquetas, setEtiquetas] = useState<EtiquetaDto[]>([]);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -192,6 +199,7 @@ export function FichaContacto({
     // eso la condición mira el id y no solo la presencia de la prop.
     try {
       setFicha(await apiFetch<Ficha>(config, session, tenant, `/contacts/${contactId}`));
+      setTenantDeLaFicha(tenant);
       // Las etiquetas DEL CONTACTO sí son suyas, así que se piden (#35). Si
       // fallan, la ficha se dibuja igual: son contexto, no el dato principal.
       try {
@@ -329,38 +337,38 @@ export function FichaContacto({
   }
 
   const { contact, deals, activities } = ficha;
+  const TituloSeccion = compacta ? 'h3' : 'h2';
 
   return (
-    <div className={compacta ? '' : 'max-w-2xl'}>
+    <div className={compacta ? undefined : estilos.ficha}>
       {!compacta && (
-        <>
-          <p className="rotulo">Contacto</p>
-          <h2 className="mt-1 text-2xl font-bold text-ink">{contact.name ?? 'Sin nombre aún'}</h2>
-        </>
+        <EncabezadoDePagina titulo={contact.name ?? 'Sin nombre aún'} className={`mb-0 ${estilos.fichaCabecera}`} />
       )}
 
       {/* Datos: RUT y teléfono SIEMPRE en mono (§3). */}
-      <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+      <dl className={compacta
+        ? 'mt-4 grid grid-cols-[minmax(0,.82fr)_minmax(0,1.18fr)] gap-x-2 gap-y-2 text-xs [&>dd]:min-w-0 [&>dd]:break-words [&_.dato]:text-xs'
+        : estilos.datos}>
         <dt className="text-muted">Teléfono</dt>
         <dd className="dato text-ink">{contact.phone}</dd>
         {contact.rut && (<><dt className="text-muted">RUT</dt><dd className="dato text-ink">{contact.rut}</dd></>)}
         {contact.email && (<><dt className="text-muted">Correo</dt><dd className="text-body">{contact.email}</dd></>)}
         <dt className="text-muted">Origen</dt>
-        <dd><Badge role="neutral">{contact.origin}</Badge></dd>
+        <dd>{compacta ? <Badge role="neutral">{contact.origin}</Badge> : <OrigenContacto origen={contact.origin} />}</dd>
         <dt className="text-muted">Cliente desde</dt>
         <dd><FechaDato iso={contact.created_at} /></dd>
         {/* De qué empresa es (#460). `PUT /contacts/:id/empresa` existía
             desde #217 y no la llamaba nadie: las empresas se creaban y
             ningún contacto se podía colgar de una, así que la pantalla de
             Empresas mostraba fichas vacías para siempre. */}
-        <dt className="text-muted">Empresa</dt>
-        <dd className="flex flex-wrap items-center gap-2">
+        <dt className={compacta ? 'col-span-2 text-muted' : 'text-muted'}>Empresa</dt>
+        <dd className={compacta ? 'col-span-2 flex flex-wrap items-center gap-2' : 'flex flex-wrap items-center gap-2'}>
           <Select
             value={contact.company_id ?? SIN_EMPRESA}
             disabled={guardandoEmpresa}
             onValueChange={(valor) => void asignarEmpresa(valor === SIN_EMPRESA ? null : valor)}
           >
-            <SelectTrigger className="h-9 w-56 bg-field text-sm" aria-label="Empresa del contacto">
+            <SelectTrigger className={compacta ? 'h-9 w-full min-w-0 bg-field px-2 text-xs' : 'h-9 w-56 bg-field text-sm'} aria-label="Empresa del contacto">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -571,16 +579,16 @@ export function FichaContacto({
       )}
 
       {/* Oportunidades (montos en mono). */}
-      <section className="mt-6">
-        <p className="rotulo">Oportunidades</p>
+      <section className={compacta ? 'mt-6' : estilos.seccionFicha}>
+        <TituloSeccion className={compacta ? 'rotulo' : undefined}>Oportunidades</TituloSeccion>
         {deals.length === 0 ? (
           <p className="mt-2 text-sm text-muted">Sin oportunidades todavía.</p>
         ) : (
           <ul className="mt-2 flex flex-col gap-2">
             {deals.map((d) => (
-              <li key={d.id} className="flex items-center gap-3 rounded-campo border border-line bg-raised px-4 py-3">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-ink">{d.title}</span>
+              <li key={d.id} className={`flex items-center rounded-campo border border-line bg-raised py-3 ${compacta ? 'flex-wrap gap-2 px-3' : 'gap-3 px-4'}`}>
+                <span className={compacta ? 'min-w-0 basis-full' : 'min-w-0 flex-1'}>
+                  <span className={`block text-sm font-medium text-ink ${compacta ? 'break-words' : 'truncate'}`}>{d.title}</span>
                   <span className="block text-xs text-muted">{d.pipeline_name} · {d.stage_name}</span>
                   {/* Cuándo se cerró, y desde dónde se perdió (#695): se
                       escribía desde el día uno y la ficha no lo mostraba. */}
@@ -599,15 +607,15 @@ export function FichaContacto({
       </section>
 
       {/* Actividades. */}
-      <section className="mt-6">
-        <p className="rotulo">Actividades</p>
+      <section className={compacta ? 'mt-6' : estilos.seccionFicha}>
+        <TituloSeccion className={compacta ? 'rotulo' : undefined}>Actividades</TituloSeccion>
         <ul className="mt-2 flex flex-col gap-2">
           {activities.map((a) => (
-            <li key={a.id} className="flex items-center gap-3 rounded-campo border border-line px-4 py-2">
+            <li key={a.id} className={`flex items-center rounded-campo border border-line py-2 ${compacta ? 'flex-wrap gap-2 px-3' : 'gap-3 px-4'}`}>
               <Badge role={a.doneAt ? 'good' : a.dueAt && new Date(a.dueAt) < new Date() ? 'warn' : 'neutral'}>
                 {TIPO_ACTIVIDAD[a.type]}
               </Badge>
-              <span className={`min-w-0 flex-1 truncate text-sm ${a.doneAt ? 'text-muted line-through' : 'text-body'}`}>
+              <span className={`min-w-0 text-sm ${compacta ? 'order-first basis-full break-words' : 'flex-1 truncate'} ${a.doneAt ? 'text-muted line-through' : 'text-body'}`}>
                 {a.title}
               </span>
               {a.dueAt && <FechaDato iso={a.dueAt} />}
@@ -619,7 +627,7 @@ export function FichaContacto({
             </li>
           ))}
         </ul>
-        <Formulario onSubmit={agregarActividad} className="mt-3 flex flex-wrap items-center gap-2">
+        <Formulario onSubmit={agregarActividad} className={compacta ? 'mt-3 flex flex-wrap items-center gap-2' : estilos.formatoActividad}>
           <Select value={tipo} onValueChange={(valor) => setTipo(valor as typeof tipo)}>
             <SelectTrigger className="h-9 bg-field text-sm" aria-label="Tipo de actividad">
               <SelectValue />
@@ -640,7 +648,7 @@ export function FichaContacto({
           <Input
             type="datetime-local"
             aria-label="Vencimiento"
-            className="dato h-9 w-52 text-sm"
+            className={compacta ? 'dato h-9 w-52 min-w-0 max-w-full px-2 text-sm' : 'dato h-9 w-52 text-sm'}
             value={vence}
             onChange={(e) => setVence(e.target.value)}
           />
@@ -664,8 +672,8 @@ export function FichaContacto({
       {!compacta && <DerechosDelTitular contactId={contactId} nombre={ficha.contact.name} />}
 
       {/* Espacio reservado para la IA (Fase 3), con rótulo mono (#32). */}
-      <section className="mt-6 rounded-campo border border-line bg-rest p-4">
-        <p className="rotulo">Acciones de la IA</p>
+      <section className={compacta ? 'mt-6 rounded-campo border border-line bg-rest p-4' : estilos.seccionFicha}>
+        <TituloSeccion className={compacta ? 'rotulo' : undefined}>Acciones de la IA</TituloSeccion>
         <p className="mt-1 text-sm text-muted">
           Cuando conectes el asistente, aquí queda cada acción que tome con este contacto, con su
           explicación.

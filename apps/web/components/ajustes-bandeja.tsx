@@ -1,11 +1,15 @@
 'use client';
 
-import { AvisoResultado, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@iaxti/ui/react';
+import { AvisoResultado, EncabezadoDePagina, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import { Button, Input, Skeleton, useSession } from '@iaxti/ui/react';
+import { AvisoDeCarga } from './aviso-de-carga';
 import { useSelectedTenant } from './tenant-switcher';
+import { useCarga } from './use-carga';
 import { apiFetch } from '../lib/api';
+import estilos from './ajustes-de-operacion.module.css';
 
 // Pantalla del ADMIN (#38, según Pulso §39): campos de 46 px con el número
 // en mono, ayuda en --text-muted, UN solo botón primario, aviso al guardar.
@@ -48,26 +52,30 @@ const MODOS: { value: Ajustes['assignmentMode']; label: string; ayuda: string }[
 ];
 
 export function AjustesBandeja() {
-  const { session, config } = useSession();
   const tenant = useSelectedTenant();
-  const [ajustes, setAjustes] = useState<Ajustes | null>(null);
+  return (
+    <div className={estilos.vista}>
+      <EncabezadoDePagina
+        titulo="Ajustes de la bandeja"
+        apoyo="Organiza quién recibe las conversaciones, los tiempos de atención y el cierre automático."
+        className={estilos.encabezado}
+      />
+      {tenant ? <AjustesDelNegocio key={tenant} tenant={tenant} /> : <p className="text-muted">Elige un negocio en el selector.</p>}
+    </div>
+  );
+}
+
+function AjustesDelNegocio({ tenant }: { tenant: string }) {
+  const { session, config } = useSession();
+  const { carga, recargando, reintentar, reemplazar } = useCarga<Ajustes>('/settings/bandeja');
+  const [borrador, setAjustes] = useState<Ajustes | null>(null);
   const [aviso, setAviso] = useState<{ tono: 'ok' | 'error'; texto: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
-
-
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      setAjustes(await apiFetch<Ajustes>(config, session, tenant, '/settings/bandeja'));
-    } catch (err) {
-      setAviso({ tono: 'error', texto: (err as Error).message });
-    }
-  }, [config, session, tenant]);
-  useEffect(() => void cargar(), [cargar]);
+  const ajustes = carga.estado === 'ok' ? borrador ?? carga.dato : null;
 
   async function guardar(e: FormEvent) {
     e.preventDefault();
-    if (!session || !tenant || !ajustes || guardando) return;
+    if (!session || !ajustes || guardando || recargando) return;
     setGuardando(true);
     setAviso(null);
     try {
@@ -75,7 +83,8 @@ export function AjustesBandeja() {
         method: 'PUT',
         body: JSON.stringify(ajustes),
       });
-      setAjustes(guardado);
+      reemplazar(guardado);
+      setAjustes((actual) => actual === borrador ? null : actual);
       setAviso({ tono: 'ok', texto: 'Ajustes guardados.' });
     } catch (err) {
       setAviso({ tono: 'error', texto: (err as Error).message });
@@ -84,31 +93,28 @@ export function AjustesBandeja() {
     }
   }
 
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
   if (!ajustes) {
     return (
-      <div className="max-w-xl">
-        {aviso ? (
-          <AvisoResultado persistente>
-            {aviso.texto}
-          </AvisoResultado>
-        ) : (
-          <div className="flex flex-col gap-4"><Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
+      <div className={estilos.panel} aria-busy={carga.estado === 'cargando'}>
+        {(carga.estado === 'nada-que-pedir' || carga.estado === 'cargando') && (
+          <div className={estilos.campos} role="status" aria-label="Cargando ajustes de la bandeja">
+            <Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" />
+          </div>
         )}
+        <AvisoDeCarga carga={carga} onReintentar={reintentar} sinPermiso="Necesitas permiso para configurar la bandeja." />
       </div>
     );
   }
 
-  const modo = MODOS.find((m) => m.value === ajustes.assignmentMode)!;
+  const modo = MODOS.find((m) => m.value === ajustes.assignmentMode);
 
   return (
-    <form onSubmit={guardar} className="max-w-xl">
-      <p className="rotulo">Bandeja</p>
-      <h2 className="mt-2 text-xl font-bold text-ink">Asignación y tiempos de respuesta</h2>
+    <form onSubmit={guardar} className={`${estilos.panel} ${estilos.grupo}`} aria-busy={recargando || guardando}>
+      <h2 className={estilos.titulo}><SlidersHorizontal aria-hidden="true" /> Asignación y tiempos de respuesta</h2>
 
-      <div className="mt-8 flex flex-col gap-8">
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
+      <div className={estilos.campos}>
+        <label className={estilos.campo}>
+          <span id="asignacion-bandeja">
             ¿Quién recibe las conversaciones nuevas?
           </span>
           <Select
@@ -117,7 +123,7 @@ export function AjustesBandeja() {
               setAjustes({ ...ajustes, assignmentMode: valor as Ajustes['assignmentMode'] })
             }
           >
-            <SelectTrigger className="h-control w-full bg-field text-cuerpo">
+            <SelectTrigger aria-labelledby="asignacion-bandeja" className="h-control w-full bg-field text-cuerpo">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -126,14 +132,14 @@ export function AjustesBandeja() {
               ))}
             </SelectContent>
           </Select>
-          <span className="mt-2 block text-sm text-muted">{modo.ayuda}</span>
+          {modo && <span className={estilos.ayuda}>{modo.ayuda}</span>}
         </label>
 
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
-            Avisar al supervisor si una conversación nueva queda sin dueño después de
+        <label className={estilos.campo}>
+          <span>
+            Aviso por conversación sin dueño
           </span>
-          <span className="flex items-center gap-3">
+          <span className={estilos.opciones}>
             <Input
               type="number"
               min={1}
@@ -141,15 +147,16 @@ export function AjustesBandeja() {
               value={ajustes.alertaSinDuenoMinutos}
               onChange={(e) => setAjustes({ ...ajustes, alertaSinDuenoMinutos: Number(e.target.value) })}
             />
-            <span className="text-body">minutos</span>
+            <span className="text-sm text-body">minutos</span>
           </span>
+          <span className={estilos.ayuda}>Se avisa al supervisor si una conversación nueva sigue sin asignar.</span>
         </label>
 
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
+        <label className={estilos.campo}>
+          <span>
             Tiempo máximo para la primera respuesta (SLA)
           </span>
-          <span className="flex items-center gap-3">
+          <span className={estilos.opciones}>
             <Input
               type="number"
               min={1}
@@ -159,37 +166,39 @@ export function AjustesBandeja() {
                 setAjustes({ ...ajustes, slaPrimeraRespuestaMinutos: Number(e.target.value) })
               }
             />
-            <span className="text-body">minutos hábiles</span>
+            <span className="text-sm text-body">minutos hábiles</span>
           </span>
-          <span className="mt-2 block text-sm text-muted">
+          <span className={estilos.ayuda}>
             El reloj corre solo dentro del horario hábil del negocio.
           </span>
         </label>
 
-        <fieldset>
-          <legend className="mb-2 block text-sm font-medium text-ink">Horario hábil (lunes a viernes)</legend>
-          <span className="flex items-center gap-3">
+        <fieldset className={estilos.campo}>
+          <legend>Horario hábil (lunes a viernes)</legend>
+          <span className={estilos.horario}>
             <Input
               type="time"
-              className="dato w-32 text-base"
+              aria-label="Inicio del horario hábil"
+              className="dato text-base"
               value={ajustes.horario.desde}
               onChange={(e) => setAjustes({ ...ajustes, horario: { ...ajustes.horario, desde: e.target.value } })}
             />
-            <span className="text-body">a</span>
+            <span aria-hidden="true" className="text-body">a</span>
             <Input
               type="time"
-              className="dato w-32 text-base"
+              aria-label="Fin del horario hábil"
+              className="dato text-base"
               value={ajustes.horario.hasta}
               onChange={(e) => setAjustes({ ...ajustes, horario: { ...ajustes.horario, hasta: e.target.value } })}
             />
-            <span className="text-muted text-sm">hora de Chile</span>
           </span>
+          <span className={estilos.ayuda}>Hora de Chile</span>
         </fieldset>
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
+        <label className={estilos.campo}>
+          <span>
             Cerrar conversaciones sin respuesta del cliente después de
           </span>
-          <span className="flex items-center gap-3">
+          <span className={estilos.opciones}>
             <Input
               type="number"
               min={1}
@@ -197,18 +206,18 @@ export function AjustesBandeja() {
               value={ajustes.autoResolveDays}
               onChange={(e) => setAjustes({ ...ajustes, autoResolveDays: Number(e.target.value) })}
             />
-            <span className="text-body">días</span>
+            <span className="text-sm text-body">días</span>
           </span>
-          <span className="mt-2 block text-sm text-muted">
+          <span className={estilos.ayuda}>
             La próxima corrida es a la hora en punto. Cerrar no borra nada: la historia queda.
           </span>
         </label>
 
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
+        <label className={estilos.campo}>
+          <span>
             Archivar conversaciones resueltas después de
           </span>
-          <span className="flex items-center gap-3">
+          <span className={estilos.opciones}>
             <Input
               type="number"
               min={0}
@@ -221,9 +230,9 @@ export function AjustesBandeja() {
                 })
               }
             />
-            <span className="text-body">meses</span>
+            <span className="text-sm text-body">meses</span>
           </span>
-          <span className="mt-2 block text-sm text-muted">
+          <span className={estilos.ayuda}>
             La próxima corrida es a las 03:00, hora de Chile. Con 0 no se archiva. Las archivadas
             salen de la bandeja pero siguen en la búsqueda y en la ficha.
           </span>
@@ -231,13 +240,13 @@ export function AjustesBandeja() {
       </div>
 
       {aviso && (
-        <AvisoResultado tono={aviso.tono === 'ok' ? 'success' : 'warning'}>
+        <AvisoResultado tono={aviso.tono === 'ok' ? 'success' : 'error'} persistente>
           {aviso.texto}
         </AvisoResultado>
       )}
 
-      <div className="mt-8">
-        <Button type="submit" disabled={guardando}>
+      <div>
+        <Button type="submit" disabled={guardando || recargando}>
           {guardando ? 'Guardando…' : 'Guardar'}
         </Button>
       </div>

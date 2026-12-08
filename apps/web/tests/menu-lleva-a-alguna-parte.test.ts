@@ -45,7 +45,8 @@ function paginas(dir = APP, prefijo = ''): string[] {
   const salida: string[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.isDirectory()) {
-      salida.push(...paginas(join(dir, e.name), `${prefijo}/${e.name}`));
+      const esGrupo = e.name.startsWith('(') && e.name.endsWith(')');
+      salida.push(...paginas(join(dir, e.name), esGrupo ? prefijo : `${prefijo}/${e.name}`));
     } else if (e.name === 'page.tsx') {
       salida.push(prefijo || '/');
     }

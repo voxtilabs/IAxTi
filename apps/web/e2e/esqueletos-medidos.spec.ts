@@ -121,8 +121,8 @@ const PANELES: Array<{
   previas?: Array<{ ruta: string; cuerpo: unknown }>;
 }> = [
   { titulo: 'Cuánto se guardan las conversaciones', pantalla: '/ajustes/bandeja', ruta: '**/v1/settings/retencion', cuerpo: RETENCION },
-  { titulo: 'Horario de atención', pantalla: '/agenda', ruta: '**/v1/agenda/disponibilidad', cuerpo: FRANJAS },
-  { titulo: 'Recordatorios de cita', pantalla: '/agenda', ruta: '**/v1/agenda/recordatorios', cuerpo: RECORDATORIOS },
+  { titulo: 'Horario de atención', pantalla: '/agenda?vista=disponibilidad', ruta: '**/v1/agenda/disponibilidad', cuerpo: FRANJAS },
+  { titulo: 'Recordatorios de cita', pantalla: '/agenda?vista=recordatorios', ruta: '**/v1/agenda/recordatorios', cuerpo: RECORDATORIOS },
   { titulo: 'Evaluaciones del asistente', pantalla: '/ajustes/ia', ruta: '**/v1/agents/*/evals', cuerpo: CORRIDAS,
     previas: [{ ruta: '**/v1/agents', cuerpo: ASISTENTES }] },
   { titulo: 'Logro del objetivo', pantalla: '/ajustes/ia', ruta: '**/v1/agents/*/objetivo', cuerpo: TASA,
@@ -190,7 +190,7 @@ for (const modo of ['dia', 'noche']) {
       await new Promise((listo) => setTimeout(listo, DEMORA));
       await r.fulfill({ json: FRANJAS });
     });
-    await page.goto('/agenda');
+    await page.goto('/agenda?vista=disponibilidad');
     await page.evaluate((modo) => document.documentElement.setAttribute('data-mode', modo), modo);
 
     const region = page.getByRole('region', { name: 'Horario de atención' }).first();
@@ -241,9 +241,10 @@ test('sin el permiso, la pantalla no se dibuja ni ofrece reintentar', async ({ p
   ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
 
-  await page.goto('/agenda');
+  await page.goto('/agenda?vista=recordatorios');
   await expect(page.getByText('Esto no es para ti', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Horario de atención' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Recordatorios de cita' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
 });
 

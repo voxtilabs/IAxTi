@@ -26,7 +26,12 @@ describe('queBarraMostrar', () => {
   it('una lista VACÍA del servidor es una respuesta, no un problema', () => {
     // Un plan sin módulos es legítimo. Si esto avisara, el producto estaría
     // gritando por algo que está bien configurado.
-    const r = queBarraMostrar({ delServidor: [], delNavegador: ITEMS, falloElNavegador: true });
+    const r = queBarraMostrar({ delServidor: [], delNavegador: null, falloElNavegador: false });
+    expect(r).toEqual({ items: [], avisar: false });
+  });
+
+  it('reemplaza el catálogo inicial del layout cuando una lectura más reciente quita módulos', () => {
+    const r = queBarraMostrar({ delServidor: ITEMS, delNavegador: [], falloElNavegador: false });
     expect(r).toEqual({ items: [], avisar: false });
   });
 

@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  campaignClient, type Campaign, type CampaignChannel, type CampaignFilters,
+  ArrowLeft, ArrowUpRight, BarChart3, Clock3, FilePlus2, FileSearch, Filter,
+  Pause, Play, Plus, RefreshCw, Save, Send, UsersRound,
+} from 'lucide-react';
+import {
+  campaignClient, SdkError, type Campaign, type CampaignChannel, type CampaignFilters,
   type CampaignListItem, type CampaignPreview, type CampaignResults, type CampaignTemplate,
   type Quien,
 } from '@iaxti/sdk';
@@ -11,6 +15,8 @@ import { nombreDeQuien, QuienLoHizo } from './quien-lo-hizo';
 import { costoMostrable } from '../lib/reportes';
 import { useSelectedTenant } from './tenant-switcher';
 import { impedimentoDeCampana, mismaVistaPrevia } from '../lib/campanas';
+import diseno from './encabezado-de-trabajo.module.css';
+import estilos from './listado.module.css';
 
 const ESTADOS: Record<Campaign['status'], string> = {
   draft: 'Borrador',
@@ -33,6 +39,12 @@ const CALIDAD: Record<string, { nombre: string; rol: BadgeRole }> = {
   green: { nombre: 'Buena', rol: 'good' }, yellow: { nombre: 'Media', rol: 'warn' },
   red: { nombre: 'Roja', rol: 'bad' }, desconocida: { nombre: 'Sin confirmar', rol: 'neutral' },
 };
+const TITULO_VISTA = {
+  lista: 'Campañas',
+  nueva: 'Nueva campaña',
+  previa: 'Revisar campaña',
+  resultados: 'Resultados de la campaña',
+};
 
 /** Cambiar de negocio descarta inmediatamente la selección y la vista previa anteriores. */
 /**
@@ -51,7 +63,12 @@ export function Campanas() {
   // correcta sigue siendo una copia: el día que al hook se le agregue un
   // evento, esta no lo tiene.
   const tenant = useSelectedTenant();
-  if (!tenant) return <p className="text-muted">Elige un negocio para ver sus campañas.</p>;
+  if (!tenant) return (
+    <section className={estilos.pagina} data-densidad="densa">
+      <EncabezadoDePagina titulo="Campañas" className={estilos.cabecera} />
+      <p className={estilos.nota}>Elige un negocio para ver sus campañas.</p>
+    </section>
+  );
   return <CampanasDelNegocio key={tenant} tenant={tenant} />;
 }
 
@@ -59,9 +76,21 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
   const { session, config } = useSession();
   const cliente = useMemo(() => session ? campaignClient({ apiUrl: config.apiUrl, token: session.access_token, tenantId: tenant }) : null, [config.apiUrl, session, tenant]);
   const [lista, setLista] = useState<CampaignListItem[] | null>(null);
+  const [cargandoLista, setCargandoLista] = useState(true);
+  const [errorLista, setErrorLista] = useState<string | null>(null);
+  const solicitudLista = useRef<symbol | null>(null);
   const [truncado, setTruncado] = useState(false);
   const [puedeEscribir, setPuedeEscribir] = useState<boolean | null>(null);
   const [vista, setVista] = useState<'lista' | 'nueva' | 'previa' | 'resultados'>('lista');
+  const contenido = useRef<HTMLDivElement>(null);
+  const vistaAnterior = useRef(vista);
+  useEffect(() => {
+    if (vistaAnterior.current === vista) return;
+    vistaAnterior.current = vista;
+    const titulo = contenido.current?.querySelector('h1');
+    titulo?.setAttribute('tabindex', '-1');
+    titulo?.focus();
+  }, [vista]);
   const [plantillas, setPlantillas] = useState<CampaignTemplate[]>([]);
   // `creadoPor` (#697): `segments.created_by` se escribía al guardar y la lista
   // no lo proyectaba. Un segmento es a quién se le va a escribir; saber quién lo
@@ -105,13 +134,42 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
   const envios = useRef(new Map<string, string>());
   const plantilla = plantillas.find((p) => p.id === plantillaId);
 
-  const cargar = useCallback(async () => {
-    if (!cliente) return;
-    const [res, acceso] = await Promise.all([cliente.list(), cliente.access()]);
-    setPuedeEscribir(acceso.some((m) => m.id === 'automations' && m.acceso === 'completo'));
-    setLista(res.campanas); setTruncado(res.truncado);
+  const cargar = useCallback(async (silenciosa = false) => {
+    if (!cliente || (silenciosa && solicitudLista.current)) return;
+    const solicitud = Symbol();
+    solicitudLista.current = solicitud;
+    if (!silenciosa) {
+      setCargandoLista(true);
+      setErrorLista(null);
+    }
+    try {
+      const [res, acceso] = await Promise.all([cliente.list(), cliente.access()]);
+      if (solicitudLista.current !== solicitud) return;
+      setPuedeEscribir(acceso.some((m) => m.id === 'automations' && m.acceso === 'completo'));
+      setLista(res.campanas);
+      setTruncado(res.truncado);
+      setErrorLista(null);
+    } catch (e) {
+      if (solicitudLista.current !== solicitud) return;
+      if (e instanceof SdkError && (e.status === 401 || e.status === 403)) {
+        setPuedeEscribir(null);
+        setLista(null);
+        setTruncado(false);
+        setErrorLista(e.message);
+      } else if (!silenciosa) {
+        setErrorLista((e as Error).message);
+      }
+    } finally {
+      if (solicitudLista.current === solicitud) {
+        solicitudLista.current = null;
+        if (!silenciosa) setCargandoLista(false);
+      }
+    }
   }, [cliente]);
-  useEffect(() => { void cargar().catch((e: Error) => setError(e.message)); }, [cargar]);
+  useEffect(() => {
+    void cargar();
+    return () => { solicitudLista.current = null; };
+  }, [cargar]);
 
   /**
    * Mientras haya una campaña saliendo, la lista se refresca sola (#609).
@@ -133,7 +191,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
     const timer = setInterval(() => {
       // Sin `ejecutar`: este refresco no es una acción de la persona, así que no
       // tiene que tomar el cerrojo ni borrar el aviso que acaba de leer.
-      void cargar().catch(() => {});
+      void cargar(true);
     }, 6_000);
     return () => clearInterval(timer);
   }, [saliendo, cargar]);
@@ -264,104 +322,127 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
   }
 
   const impedimento = puedeEscribir ? impedimentoDeCampana(canales, previa, plantilla) : 'Tu plan permite consultar campañas, pero no crear ni enviar.';
+  const enListado = vista === 'lista';
   return (
-    <div className="min-w-0 space-y-6">
+    <div ref={contenido} className={enListado ? estilos.pagina : 'min-w-0 space-y-4'} data-densidad={enListado ? 'densa' : undefined}>
       <EncabezadoDePagina
-        rotulo="CAMPAÑAS"
-        titulo="Campañas"
-        apoyo="Una plantilla aprobada para un grupo de tus contactos."
-        accion={
-          vista === 'lista' ? (
-            <Button onClick={() => void nueva()} disabled={ocupado || !puedeEscribir}>Crear campaña</Button>
-          ) : (
-            <Button
-              variant="secundario"
-              disabled={ocupado}
-              onClick={() => { setVista('lista'); setError(null); void ejecutar(cargar); }}
-            >
-              Volver al listado
-            </Button>
-          )
-        }
+        titulo={TITULO_VISTA[vista]}
+        apoyo={enListado ? 'Una plantilla aprobada para un grupo de tus contactos.' : undefined}
+        className={enListado ? estilos.cabecera : diseno.cabecera}
+        accion={enListado ? undefined : (
+          <Button
+            variant="fantasma"
+            size="chico"
+            className={diseno.accion}
+            disabled={ocupado}
+            onClick={() => { setVista('lista'); setError(null); void ejecutar(cargar); }}
+          >
+            <ArrowLeft aria-hidden="true" />Volver al listado
+          </Button>
+        )}
       />
-      {puedeEscribir === false && <p className="text-sm text-muted">Tu plan permite consultar campañas, pero no crear ni enviar. <a href="/ajustes/facturacion">Revisar mi plan</a>.</p>}
+      {enListado && (
+        <div className={`${estilos.herramientas} ${estilos.herramientasCampanas}`}>
+          <Button variant="fantasma" size="chico" className={estilos.accion} disabled={ocupado} onClick={() => void ejecutar(cargar)}>
+            <RefreshCw aria-hidden="true" />Actualizar listado
+          </Button>
+          <Button size="chico" className={estilos.crear} onClick={() => void nueva()} disabled={ocupado || !puedeEscribir}>
+            <Plus aria-hidden="true" />Crear campaña
+          </Button>
+        </div>
+      )}
+      {puedeEscribir === false && <p className={enListado ? estilos.nota : 'text-sm text-muted'}>Tu plan permite consultar campañas, pero no crear ni enviar. <a href="/ajustes/facturacion">Revisar mi plan</a>.</p>}
       {error && <AvisoResultado tono="error">{error}</AvisoResultado>}
       {aviso && <AvisoResultado tono="success">{aviso}</AvisoResultado>}
+      {!enListado && errorLista && <AvisoResultado tono="error">{errorLista}</AvisoResultado>}
 
-      {vista === 'lista' && <>
-        {lista === null ? <Skeleton className="h-32" /> : lista.length === 0 ?
-          // Decía qué iba a aparecer y mandaba a buscar el botón de arriba a
-          // mano (#588). Con el plan en solo lectura la acción no se ofrece:
-          // llevaría a un formulario que no puede enviar.
-          <EstadoVacio
-            titulo="Todavía no has creado una campaña"
-            descripcion="Aquí verás tus borradores y los resultados de cada envío: a cuántos llegó, cuántos respondieron y cuánto costó. Para armar la primera eliges una plantilla aprobada y revisas a quién le va a llegar antes de mandar nada."
-            // Las etiquetas NO repiten las que ya hay en la pantalla: el
-            // encabezado tiene «Crear campaña» y el aviso del plan tiene
-            // «Revisar mi plan», y dos controles con el mismo nombre en una
-            // misma vista son ambiguos para quien usa lector de pantalla y
-            // para el e2e por igual — lo cazó Playwright en modo estricto.
-            accion={puedeEscribir === false
-              ? { etiqueta: 'Ver qué incluye mi plan', href: '/ajustes/facturacion' }
-              : { etiqueta: 'Armar la primera', onClick: () => void nueva() }}
-          /> : <ul className="space-y-3">{lista.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-3 rounded-campo border border-line bg-raised p-4">
-            <div className="min-w-0 flex-1"><h2 className="break-words text-lg font-bold text-ink">{c.name}</h2>
-              <time dateTime={c.createdAt} className="font-mono text-xs text-muted">{new Date(c.createdAt).toLocaleString('es-CL')}</time>
-              {/* Quién la lanzó (#697): `created_by` se escribía desde el primer
-                  envío y esta lista no lo mostraba. «¿Quién mandó esto a 650
-                  personas?» es la primera pregunta cuando una campaña sale mal. */}
-              {c.creadaPor && <><span className="text-xs text-muted"> · </span><QuienLoHizo accion="Lanzada" quien={c.creadaPor} /></>}
-              <p className="mt-2 text-sm text-body"><span className="font-mono">{c.destinatarios.encolados}</span> encolados · <span className="font-mono">{c.destinatarios.saltados}</span> omitidos · <span className="font-mono">{c.destinatarios.fallados}</span> fallidos</p>
-              {/* Lo que el CANAL rechazó (#609). Sin esta línea una campaña con
-                  los dos mensajes rechazados por WhatsApp mostraba «2 encolados
-                  · 0 fallidos»: nadie mentía, el número contaba otra cosa. Va
-                  aparte y en `bad-text` porque es la diferencia entre «salió» y
-                  «llegó», y es la que el dueño necesita ver sin abrir nada. */}
-              {c.destinatarios.noEntregados > 0 && (
-                <p className="mt-1 text-sm text-bad-text">
-                  <span className="font-mono">{c.destinatarios.noEntregados}</span> no llegaron: el
-                  canal los rechazó
-                </p>
-              )}</div>
-            <Badge role={ROL_DE_ESTADO[c.status]}>{ESTADOS[c.status]}</Badge>
-            {/* «250 de 900» mientras sale y después (#609). `plannedTotal` está
-                congelado al lanzar: sin eso el denominador se movería cada vez
-                que alguien entrara o saliera del segmento. */}
-            {c.plannedTotal !== null && c.status !== 'draft' && (
-              <p className="w-full text-sm text-body sm:w-auto">
-                <span className="font-mono">{c.destinatarios.encolados}</span> de{' '}
-                <span className="font-mono">{c.plannedTotal}</span>
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {/* Detener está donde se ve el daño: en la lista, sin entrar a
-                  ninguna pantalla. El vendedor que ve «Hola ,» en la bandeja
-                  tiene treinta segundos útiles (#610). */}
-              {c.status === 'sending' && (
-                <Button variant="secundario" disabled={ocupado || !puedeEscribir} onClick={() => void detener(c)}>
-                  Detener
-                </Button>
-              )}
-              {c.status === 'partial' && (
-                <Button variant="secundario" disabled={ocupado || !puedeEscribir} onClick={() => void seguir(c)}>
-                  Seguir
-                </Button>
-              )}
-              <Button variant="secundario" disabled={ocupado} onClick={() => void ejecutar(async () => {
-                if (c.status === 'draft') await verPrevia(c);
-                else { setCampana(c); setResultados(await cliente!.results(c.id)); setVista('resultados'); }
-              })}>{c.status === 'draft' ? 'Revisar borrador' : 'Ver resultados'}</Button>
+      {enListado && (
+        <section className={estilos.resultados} aria-label="Lista de campañas" aria-busy={cargandoLista}>
+          {errorLista && (
+            <div className={estilos.error}>
+              <p role="status">No pudimos cargar las campañas. {errorLista}</p>
+              <Button className={estilos.accion} variant="fantasma" size="chico" disabled={ocupado} onClick={() => void ejecutar(cargar)}>
+                Reintentar
+              </Button>
             </div>
-            {/* Por qué quedó así, en español y tal cual lo manda la API. */}
-            {c.stopReason && (c.status === 'partial' || c.status === 'cancelled') && (
-              <p className="w-full text-sm text-warn-text">{c.stopReason}</p>
-            )}
-          </li>)}</ul>}
-        {truncado && <p className="text-sm text-muted">Se muestran las campañas más recientes. Hay campañas anteriores fuera de este listado.</p>}
-        <Button variant="fantasma" disabled={ocupado} onClick={() => void ejecutar(cargar)}>Actualizar listado</Button>
-      </>}
+          )}
+          {cargandoLista && lista === null && (
+            <div className={estilos.carga} role="status" aria-label="Cargando campañas">
+              <Skeleton className="h-3 w-40 max-w-full" />
+              <Skeleton className="h-3 w-32 max-w-full" />
+            </div>
+          )}
+          {lista?.length === 0 && !errorLista && (
+            <EstadoVacio
+              compacto
+              className={estilos.vacio}
+              titulo="Todavía no has creado una campaña"
+              descripcion="Aquí verás tus borradores y los resultados de cada envío: a cuántos llegó, cuántos respondieron y cuánto costó. Para armar la primera eliges una plantilla aprobada y revisas a quién le va a llegar antes de mandar nada."
+              accion={puedeEscribir === false
+                ? { etiqueta: 'Ver qué incluye mi plan', href: '/ajustes/facturacion', icono: <ArrowUpRight /> }
+                : { etiqueta: 'Armar la primera', onClick: () => void nueva(), icono: <FilePlus2 /> }}
+            />
+          )}
+          {lista && lista.length > 0 && (
+            <ul className={estilos.lista} role="list">
+              {lista.map((c) => (
+                <li key={c.id} className={estilos.fila}>
+                  <div className={estilos.identidad}>
+                    <div className="min-w-0">
+                      <h2 className={estilos.tituloFila}>{c.name}</h2>
+                      <time dateTime={c.createdAt} className="font-mono text-xs text-muted">{new Date(c.createdAt).toLocaleString('es-CL')}</time>
+                      {/* La API proyecta quién lanzó cada campaña (#697). */}
+                      {c.creadaPor && <><span className="text-xs text-muted"> · </span><QuienLoHizo accion="Lanzada" quien={c.creadaPor} /></>}
+                      <p className={estilos.detalleFila}><span className="font-mono">{c.destinatarios.encolados}</span> encolados · <span className="font-mono">{c.destinatarios.saltados}</span> omitidos · <span className="font-mono">{c.destinatarios.fallados}</span> fallidos</p>
+                      {/* Los rechazos del canal cuentan aparte de los fallos al encolar (#609). */}
+                      {c.destinatarios.noEntregados > 0 && (
+                        <p className="text-sm text-bad-text">
+                          <span className="font-mono">{c.destinatarios.noEntregados}</span> no llegaron: el canal los rechazó
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className={estilos.datoFila}>
+                    <Badge role={ROL_DE_ESTADO[c.status]}>{ESTADOS[c.status]}</Badge>
+                    {/* El total queda fijo al lanzar el envío (#609). */}
+                    {c.plannedTotal !== null && c.status !== 'draft' && (
+                      <p className="text-body">
+                        <span className="font-mono">{c.destinatarios.encolados}</span> de{' '}
+                        <span className="font-mono">{c.plannedTotal}</span>
+                      </p>
+                    )}
+                  </div>
+                  <div className={estilos.accionesFila}>
+                    {/* Detener está en la lista para poder actuar de inmediato (#610). */}
+                    {c.status === 'sending' && (
+                      <Button variant="fantasma" size="chico" className={estilos.accion} disabled={ocupado || !puedeEscribir} onClick={() => void detener(c)}>
+                        <Pause aria-hidden="true" />Detener
+                      </Button>
+                    )}
+                    {c.status === 'partial' && (
+                      <Button variant="fantasma" size="chico" className={estilos.accion} disabled={ocupado || !puedeEscribir} onClick={() => void seguir(c)}>
+                        <Play aria-hidden="true" />Seguir
+                      </Button>
+                    )}
+                    <Button variant="fantasma" size="chico" className={estilos.accion} disabled={ocupado} onClick={() => void ejecutar(async () => {
+                      if (c.status === 'draft') await verPrevia(c);
+                      else { setCampana(c); setResultados(await cliente!.results(c.id)); setVista('resultados'); }
+                    })}>{c.status === 'draft'
+                      ? <><FileSearch aria-hidden="true" />Revisar borrador</>
+                      : <><BarChart3 aria-hidden="true" />Ver resultados</>}</Button>
+                  </div>
+                  {c.stopReason && (c.status === 'partial' || c.status === 'cancelled') && (
+                    <p className={estilos.avisoFila}>{c.stopReason}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {truncado && <p className={estilos.nota}>Se muestran las campañas más recientes. Hay campañas anteriores fuera de este listado.</p>}
+        </section>
+      )}
 
-      {vista === 'nueva' && <Formulario onSubmit={(e) => void crear(e)} className="max-w-2xl space-y-5">
+      {vista === 'nueva' && <Formulario onSubmit={(e) => void crear(e)} className="max-w-3xl space-y-4 border-t border-line pt-4">
         <label className="block text-sm font-medium">Nombre de la campaña<Input required maxLength={150} className="mt-1" value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
         <label className="block text-sm font-medium">Plantilla aprobada<Select value={plantillaId} onValueChange={(valor) => {
           setPlantillaId(valor); setValores(Array.from({ length: plantillas.find((p) => p.id === valor)?.variables ?? 0 }, () => ''));
@@ -373,21 +454,21 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
         {plantilla && <blockquote className="whitespace-pre-wrap break-words rounded-campo border border-line bg-raised p-4 text-body">{plantilla.body}</blockquote>}
         {valores.map((v, i) => <label key={i} className="block text-sm font-medium">Valor de la variable <span className="font-mono">{i + 1}</span><Input required className="mt-1" value={v} onChange={(e) => setValores((vs) => vs.map((anterior, n) => n === i ? e.target.value : anterior))} /></label>)}
         {!!valores.length && <p className="text-sm text-muted">Puedes usar {'{contacto.nombre}'} o {'{contacto.telefono}'} para personalizar cada mensaje.</p>}
-        <fieldset className="space-y-4 rounded-tarjeta border border-line p-4"><legend className="px-2 font-bold text-ink">Destinatarios</legend>
+        <fieldset className="min-w-0 space-y-4 border-t border-line py-3"><legend className="pr-2 font-semibold text-ink"><span className="inline-flex items-center gap-1.5"><UsersRound aria-hidden="true" size={16} />Destinatarios</span></legend>
           {!!segmentos.length && <label className="block text-sm">Partir de un segmento guardado<Select onValueChange={(valor) => setFiltros(segmentos.find((s) => s.id === valor)?.filters ?? {})}>
             <SelectTrigger className="mt-1 w-full" aria-label="Partir de un segmento guardado"><SelectValue placeholder="Todos los contactos con consentimiento" /></SelectTrigger>
             <SelectContent>{segmentos.map((s) => <SelectItem key={s.id} value={s.id}>
               {s.name}{nombreDeQuien(s.creadoPor) && ` — lo armó ${nombreDeQuien(s.creadoPor)}`}
             </SelectItem>)}</SelectContent>
           </Select></label>}
-          <label className="block text-sm">Origen<Select value={filtros.origen ?? TODOS} onValueChange={(valor) => setFiltros((f) => ({ ...f, origen: valor === TODOS ? undefined : valor }))}>
+          <label className="block text-sm"><span className="inline-flex items-center gap-1.5"><Filter aria-hidden="true" size={14} />Origen</span><Select value={filtros.origen ?? TODOS} onValueChange={(valor) => setFiltros((f) => ({ ...f, origen: valor === TODOS ? undefined : valor }))}>
             <SelectTrigger className="mt-1 w-full" aria-label="Origen"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value={TODOS}>Cualquier origen</SelectItem>
               {['whatsapp', 'webchat', 'instagram', 'messenger', 'manual', 'importado'].map((origen) => <SelectItem key={origen} value={origen}>{origen}</SelectItem>)}
             </SelectContent>
           </Select></label>
-          <label className="block text-sm">Sin actividad hace al menos (días)<Input type="number" min="0" step="1" className="mt-1 font-mono" value={filtros.sinActividadDias ?? ''} onChange={(e) => setFiltros((f) => ({ ...f, sinActividadDias: e.target.value === '' ? undefined : Number(e.target.value) }))} /></label>
+          <label className="block text-sm"><span className="inline-flex items-center gap-1.5"><Clock3 aria-hidden="true" size={14} />Sin actividad hace al menos (días)</span><Input type="number" min="0" step="1" className="mt-1 font-mono" value={filtros.sinActividadDias ?? ''} onChange={(e) => setFiltros((f) => ({ ...f, sinActividadDias: e.target.value === '' ? undefined : Number(e.target.value) }))} /></label>
           {!!etiquetas.length && <fieldset><legend className="text-sm">Con todas estas etiquetas</legend><div className="mt-2 flex flex-wrap gap-3">{etiquetas.map((tag) => <label key={tag.id} className="inline-flex min-h-control items-center gap-2 text-sm"><Checkbox checked={filtros.tagIds?.includes(tag.id) ?? false} onCheckedChange={(marcado) => setFiltros((f) => ({ ...f, tagIds: marcado === true ? [...(f.tagIds ?? []), tag.id] : (f.tagIds ?? []).filter((id) => id !== tag.id) }))} />{tag.name}</label>)}</div></fieldset>}
           <p className="text-sm text-muted">Solo se incluyen contactos con teléfono y consentimiento. Los filtros guardados de etapa y campos propios también se conservan.</p>
           {/* A cuántos alcanza, antes de crear nada (#460).
@@ -396,7 +477,8 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
               creada, así que para saber si el filtro servía había que crear
               un borrador, mirarlo y borrarlo. */}
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" variant="secundario" disabled={ocupado} onClick={() => void verAlcance()}>
+            <Button type="button" variant="fantasma" size="chico" className={diseno.accion} disabled={ocupado} onClick={() => void verAlcance()}>
+              <UsersRound aria-hidden="true" />
               {ocupado ? 'Contando…' : 'Ver a cuántos alcanza'}
             </Button>
             {alcance && (
@@ -426,11 +508,13 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
             </label>
             <Button
               type="button"
-              variant="secundario"
+              variant="fantasma"
+              size="chico"
+              className={diseno.accion}
               disabled={ocupado || !nombreSegmento.trim()}
               onClick={() => void guardarSegmento()}
             >
-              Guardar segmento
+              <Save aria-hidden="true" />Guardar segmento
             </Button>
           </div>
           {alcance?.total === 0 && (
@@ -441,21 +525,29 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
             </p>
           )}
         </fieldset>
-        <Button type="submit" disabled={ocupado || !plantilla || !nombre.trim()}>{ocupado ? 'Preparando…' : 'Crear borrador y ver destinatarios'}</Button>
+        <Button type="submit" variant="fantasma" size="chico" className={`${diseno.accion} ${diseno.accionPrincipal}`} disabled={ocupado || !plantilla || !nombre.trim()}>
+          <FilePlus2 aria-hidden="true" />{ocupado ? 'Preparando…' : 'Crear borrador y ver destinatarios'}
+        </Button>
       </Formulario>}
 
       {vista === 'previa' && campana && <section className="space-y-5" aria-label="Vista previa de la campaña">
         <h2 className="break-words text-xl font-bold text-ink">{campana.name}</h2>
         {previa ? <><p><strong className="font-mono text-xl text-ink">{previa.total}</strong> destinatarios en este momento</p>
           <h3 className="font-bold text-ink">Muestra de destinatarios</h3><ul className="space-y-2">{previa.muestra.map((p) => <li key={p.id} className="flex flex-wrap gap-x-3 border-b border-line py-2"><span>{p.name ?? 'Contacto sin nombre'}</span><span className="font-mono text-sm text-muted">{p.phone}</span></li>)}</ul></> : <p role="status">Cargando el conteo y la muestra…</p>}
-        <section aria-label="Calidad del número" className="pulso-panel rounded-tarjeta border border-line bg-raised p-4">
+        <section aria-label="Calidad del número" className="border-t border-line py-3">
           <h3 className="font-bold text-ink">Calidad del número antes de enviar</h3>
           {canales ? canales.filter((c) => c.kind === 'whatsapp').flatMap((c) => c.numbers).map((n) => <div key={n.id} className="mt-3 flex flex-wrap items-center gap-3"><span className={n.displayPhone ? "font-mono text-sm" : "text-sm"}>{n.displayPhone ?? 'Número sin teléfono visible'}</span><Badge role={CALIDAD[n.quality ?? 'desconocida'].rol}>{CALIDAD[n.quality ?? 'desconocida'].nombre}</Badge></div>) : <p className="mt-2 text-sm text-muted">Calidad pendiente de comprobar.</p>}
         </section>
         {impedimento && <p id="motivo-campana" className="text-sm text-warn-text">{impedimento}</p>}
         <p className="text-sm text-muted">Los envíos respetan el consentimiento y el horario de silencio. El sistema puede dejarlos en cola hasta el próximo horario permitido.</p>
-        <div className="flex flex-wrap gap-3"><Button disabled={ocupado || !!impedimento} aria-describedby={impedimento ? 'motivo-campana' : undefined} onClick={() => void enviar()}>{ocupado ? 'Procesando…' : 'Enviar campaña'}</Button>
-          <Button variant="secundario" disabled={ocupado} onClick={() => void ejecutar(() => verPrevia(campana))}>Actualizar vista previa</Button></div>
+        <div className="flex flex-wrap gap-3">
+          <Button variant="fantasma" size="chico" className={`${diseno.accion} ${diseno.accionPrincipal}`} disabled={ocupado || !!impedimento} aria-describedby={impedimento ? 'motivo-campana' : undefined} onClick={() => void enviar()}>
+            <Send aria-hidden="true" />{ocupado ? 'Procesando…' : 'Enviar campaña'}
+          </Button>
+          <Button variant="fantasma" size="chico" className={diseno.accion} disabled={ocupado} onClick={() => void ejecutar(() => verPrevia(campana))}>
+            <RefreshCw aria-hidden="true" />Actualizar vista previa
+          </Button>
+        </div>
       </section>}
 
       {vista === 'resultados' && <section className="space-y-4" aria-label="Resultados de la campaña">
@@ -476,7 +568,9 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
                 {resultados.costoMedido.sinMonto > 0 && <span className="block text-sm text-muted">Es el costo de {resultados.costoMedido.conMonto} mensajes; de otros {resultados.costoMedido.sinMonto} el proveedor no informó monto.</span>}</p>;
           })()}
         </> : <p role="status">Consulta los resultados para ver el estado del envío.</p>}
-        <Button variant="secundario" disabled={ocupado || !campana} onClick={() => void ejecutar(async () => { setResultados(await cliente!.results(campana!.id)); })}>Actualizar resultados</Button>
+        <Button variant="fantasma" size="chico" className={diseno.accion} disabled={ocupado || !campana} onClick={() => void ejecutar(async () => { setResultados(await cliente!.results(campana!.id)); })}>
+          <RefreshCw aria-hidden="true" />Actualizar resultados
+        </Button>
       </section>}
     </div>
   );

@@ -84,12 +84,14 @@ export function GraficoSeries({ etiquetas, series, titulo }: {
       <ResponsiveContainer height={220} width="100%">
         <ComposedChart
           data={datos}
-          margin={{ bottom: 0, left: 0, right: 4, top: 4 }}
-          // `activeTooltipIndex` viene como `number | string | undefined` en la
-          // librería, así que se comprueba el tipo en vez de confiar: un índice
-          // que llegue como texto movería el guía a NaN y no se vería nada.
+          margin={{ bottom: 0, left: 0, right: 24, top: 7 }}
+          accessibilityLayer={false}
+          // Recharts entrega el índice como texto al mover el puntero.
           onMouseMove={(estado) => {
-            if (typeof estado.activeTooltipIndex === 'number') setElegido(estado.activeTooltipIndex);
+            const valor = estado.activeTooltipIndex;
+            if (valor == null || valor === '') return;
+            const indice = Number(valor);
+            if (Number.isInteger(indice) && indice >= 0 && indice < etiquetas.length) setElegido(indice);
           }}
         >
           {/* Ni color ni tamaño acá: los pone `pulso-vivo.css` sobre las clases
@@ -107,6 +109,7 @@ export function GraficoSeries({ etiquetas, series, titulo }: {
           />
           <YAxis
             axisLine={false}
+            allowDecimals={false}
             // Desde cero SIEMPRE: una escala que empieza en el mínimo exagera
             // cualquier variación, y acá son los números de un negocio.
             domain={[0, 'auto']}
@@ -125,7 +128,7 @@ export function GraficoSeries({ etiquetas, series, titulo }: {
               // `currentColor` no sirve dentro del SVG de la librería: el trazo
               // se pinta por tono, con la misma variable que usa la leyenda.
               stroke={`var(--${s.tono}-text)`}
-              strokeWidth={3}
+              strokeWidth={2.5}
               type="linear"
             />
           ) : (
@@ -136,7 +139,7 @@ export function GraficoSeries({ etiquetas, series, titulo }: {
               key={s.nombre}
               stroke={`var(--${s.tono}-text)`}
               strokeDasharray="6 4"
-              strokeWidth={3}
+              strokeWidth={2.5}
               type="linear"
             />
           )))}

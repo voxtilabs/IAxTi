@@ -1,6 +1,9 @@
 'use client';
 
 import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
+import { Activity, KeyRound, Plus } from 'lucide-react';
+import estilos from './accesos-integracion.module.css';
+import diseno from './encabezado-de-trabajo.module.css';
 
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Input, Skeleton, useSession } from '@iaxti/ui/react';
@@ -94,16 +97,12 @@ export function ApiKeys() {
   };
 
   return (
-    <div className="max-w-2xl">
+    <div className={estilos.pagina}>
       <EncabezadoDePagina
-        rotulo="API"
         titulo="Tus llaves de integración"
+        apoyo={<>Conecta tus sistemas a IAxTi con llaves que respetan los permisos de tu cuenta. Usa el encabezado <code className="dato">X-Api-Key</code>.</>}
+        className={diseno.cabecera}
       />
-      <p className="mt-2 text-sm text-muted">
-        Conecta tus sistemas a la API de IAxTi con llaves propias. Cada llave puede SOLO lo que le
-        des — nunca más que los permisos de tu cuenta. Va en el header{' '}
-        <span className="dato">X-Api-Key</span>.
-      </p>
 
       {tokenNuevo && (
         <div className="mt-6 rounded-tarjeta border border-warn-soft-br bg-warn-soft p-6">
@@ -111,7 +110,7 @@ export function ApiKeys() {
           <p className="dato mt-2 break-all rounded-campo border border-line bg-bg p-3 text-sm text-ink" data-testid="token-nuevo">
             {tokenNuevo}
           </p>
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             <Button
               onClick={() => {
                 void navigator.clipboard?.writeText(tokenNuevo);
@@ -124,23 +123,26 @@ export function ApiKeys() {
         </div>
       )}
 
-      <div className="mt-6 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Nueva llave</span>
-        <div className="mt-3 flex flex-wrap gap-3">
+      <div className={estilos.composicion}>
+      <section className={estilos.panel} aria-label="Nueva llave">
+        <h2 className={estilos.titulo}><Plus aria-hidden="true" /> Nueva llave</h2>
+        <div className={estilos.campos}>
+          <label className={estilos.campo}>
+            Nombre de la llave
           <Input
-            aria-label="Nombre de la llave"
-            className="w-64"
             placeholder="Ej: Integración ERP"
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
           />
-          <label className="flex items-center gap-2 text-sm text-body">
-            Vence
-            <Input aria-label="Expiración" type="date" className="w-40" value={vence} onChange={(e) => setVence(e.target.value)} />
+          </label>
+          <label className={estilos.campo}>
+            Expiración (opcional)
+            <Input type="date" value={vence} onChange={(e) => setVence(e.target.value)} />
           </label>
         </div>
-        <p className="rotulo mt-4">Permisos (scopes)</p>
-        <div className="mt-2 flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+        <fieldset>
+          <legend className="text-sm font-medium text-ink">Permisos <span className="dato text-muted">({elegidos.size})</span></legend>
+          <div className={estilos.opciones}>
           {scopes.map((s) => {
             const activo = elegidos.has(s);
             return (
@@ -148,9 +150,7 @@ export function ApiKeys() {
                 key={s}
                 type="button"
                 aria-pressed={activo}
-                className={`dato rounded-boton border px-2 py-1 text-xs ${
-                  activo ? 'border-action bg-action-soft text-action-text' : 'border-line bg-bg text-muted'
-                }`}
+                className={`dato ${estilos.opcion}`}
                 onClick={() => {
                   const set = new Set(elegidos);
                   if (activo) set.delete(s);
@@ -162,19 +162,21 @@ export function ApiKeys() {
               </button>
             );
           })}
-        </div>
+          </div>
+        </fieldset>
         <Button
-          className="mt-4"
+          variant="fantasma"
+          className={`${diseno.accion} ${diseno.accionPrincipal}`}
           disabled={!nombre.trim() || elegidos.size === 0}
           data-testid="crear-apikey"
           onClick={() => void crear()}
         >
-          Crear llave
+          <Plus aria-hidden="true" /> Crear llave
         </Button>
-      </div>
+      </section>
 
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Llaves</span>
+      <section className={estilos.panel} aria-label="Llaves de este negocio">
+        <h2 className={estilos.titulo}><KeyRound aria-hidden="true" /> Llaves</h2>
         {keys === null ? (
           <Skeleton className="mt-3 h-16" />
         ) : keys.length === 0 ? (
@@ -182,9 +184,9 @@ export function ApiKeys() {
         ) : (
           <ul className="mt-2 flex flex-col">
             {keys.map((k) => (
-              <li key={k.id} className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold text-ink">{k.name}</p>
+              <li key={k.id} className={estilos.fila}>
+                <div className="min-w-0 flex-[1_1_160px]">
+                  <p className="text-sm font-semibold text-ink">{k.name}</p>
                   <p className="dato text-muted">
                     {k.scopes.length} permisos
                     {k.lastUsedAt
@@ -207,12 +209,12 @@ export function ApiKeys() {
             ))}
           </ul>
         )}
-      </div>
+      </section>
 
       {consumo && (
-        <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
+        <section className={`${estilos.panel} ${estilos.actividad}`} aria-label="Consumo de API">
           <div className="flex items-baseline justify-between gap-4">
-            <span className="rotulo">Consumo del mes</span>
+            <h2 className={estilos.titulo}><Activity aria-hidden="true" /> Consumo del mes</h2>
             {consumo.pct !== null && consumo.pct >= 80 && (
               <Badge role={consumo.pct >= 100 ? 'bad' : 'warn'}>Al {consumo.pct} %</Badge>
             )}
@@ -224,7 +226,7 @@ export function ApiKeys() {
             )}
           </p>
           {consumo.limit !== null && (
-            <div className="mt-3 h-2 overflow-hidden rounded-boton bg-rest" role="progressbar"
+            <div className="mt-3 h-2 overflow-hidden rounded-boton bg-rest" role="progressbar" aria-label="Porcentaje de consumo mensual"
                  aria-valuenow={Math.min(consumo.pct ?? 0, 100)} aria-valuemin={0} aria-valuemax={100}>
               <div
                 className={`h-full rounded-boton ${(consumo.pct ?? 0) >= 100 ? 'bg-bad' : (consumo.pct ?? 0) >= 80 ? 'bg-warn' : 'bg-action'}`}
@@ -242,8 +244,9 @@ export function ApiKeys() {
               ))}
             </ul>
           )}
-        </div>
+        </section>
       )}
+      </div>
 
       {aviso && (
         <AvisoResultado>

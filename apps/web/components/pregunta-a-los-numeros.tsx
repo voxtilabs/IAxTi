@@ -1,17 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { MessageCircleQuestion, Send, Sparkles } from 'lucide-react';
 import {
   AvisoResultado,
   Badge,
   Button,
   EstadoVacio,
+  Label,
+  Skeleton,
   Textarea,
   useSession,
 } from '@iaxti/ui/react';
+import { useArranque } from './arranque';
 import { useSelectedTenant } from './tenant-switcher';
-import { apiFetch } from '../lib/api';
+import { apiFetch, ApiError } from '../lib/api';
+import diseno from './encabezado-de-trabajo.module.css';
+import estilos from './reportes.module.css';
 
 // Preguntarle a los números (#410).
 //
@@ -30,6 +35,11 @@ interface AgenteDto {
   objetivo: string | null;
   active?: boolean;
 }
+
+type LecturaAgente =
+  | { estado: 'cargando' | 'sin-acceso' }
+  | { estado: 'lista'; agente: AgenteDto | null }
+  | { estado: 'error'; mensaje: string };
 
 interface RespuestaDto {
   texto: string | null;
@@ -52,40 +62,65 @@ const DE_DONDE: Record<string, string> = {
 export function PreguntaALosNumeros() {
   const { session, config } = useSession();
   const tenant = useSelectedTenant();
-  const [agente, setAgente] = useState<AgenteDto | null>(null);
-  const [cargado, setCargado] = useState(false);
+  const { arranque } = useArranque();
+  const puedeConfigurar = Boolean(arranque?.permisos?.includes('agents.configure'));
+  const [lectura, setLectura] = useState<LecturaAgente>({ estado: 'cargando' });
+  const [intentos, setIntentos] = useState(0);
   const [pregunta, setPregunta] = useState('');
   const [respuesta, setRespuesta] = useState<RespuestaDto | null>(null);
   const [pensando, setPensando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const campo = useRef<HTMLTextAreaElement>(null);
+  const idCampo = useId();
 
-
-  const cargar = useCallback(async () => {
+  useEffect(() => {
     if (!session || !tenant) return;
-    try {
-      const agentes = await apiFetch<AgenteDto[]>(config, session, tenant, '/agents');
-      setAgente(agentes.find((a) => a.objetivo === 'estadisticas' && a.active !== false) ?? null);
-    } catch {
-      /* sin permiso agents.use: la sección no aparece y el tablero sigue igual */
-    } finally {
-      setCargado(true);
-    }
-  }, [config, session, tenant]);
-  useEffect(() => void cargar(), [cargar]);
+    const solicitud = new AbortController();
+    setLectura({ estado: 'cargando' });
+    void apiFetch<AgenteDto[]>(config, session, tenant, '/agents', { signal: solicitud.signal })
+      .then((agentes) => {
+        if (solicitud.signal.aborted) return;
+        const agente = agentes.find((a) => a.objetivo === 'estadisticas' && a.active !== false) ?? null;
+        setLectura({ estado: 'lista', agente });
+      })
+      .catch((error: unknown) => {
+        if (solicitud.signal.aborted) return;
+        if (error instanceof ApiError && (error.status === 403 || error.status === 401)) {
+          setLectura({ estado: 'sin-acceso' });
+          return;
+        }
+        setLectura({ estado: 'error', mensaje: error instanceof Error ? error.message : 'No pudimos cargar el asistente.' });
+      });
+    return () => solicitud.abort();
+  }, [config, session, tenant, intentos]);
 
-  if (!tenant || !cargado) return null;
+  if (!tenant || !session || lectura.estado === 'sin-acceso') return null;
 
+  const titulo = 'Pregúntale a tus números';
+  const encabezado = <h2 className={`text-seccion font-semibold text-ink ${estilos.tituloBloque}`}><Sparkles aria-hidden="true" />{titulo}</h2>;
+  if (lectura.estado !== 'lista') return (
+    <section aria-label={titulo} className={estilos.bloque}>
+      {encabezado}
+      {lectura.estado === 'error' ? <div className="mt-3">
+        <AvisoResultado tono="error" persistente>{lectura.mensaje}</AvisoResultado>
+        <Button variant="fantasma" size="chico" className={diseno.accion} onClick={() => setIntentos((n) => n + 1)}>Reintentar</Button>
+      </div> : <div role="status" aria-label="Cargando el asistente de reportes" className="mt-3">
+        <Skeleton className="h-12 w-full" />
+      </div>}
+    </section>
+  );
+
+  const agente = lectura.agente;
   if (!agente) {
     return (
       <EstadoVacio
         compacto
-        titulo="Pregúntale a tus números"
-        descripcion={
-          'Puedes tener un asistente que lee estos mismos reportes y te los explica en palabras. ' +
-          'No calcula nada por su cuenta: consulta la métrica y te dice de dónde la sacó.'
-        }
-        accion={{ etiqueta: 'Crear el asistente', href: '/ajustes/ia' }}
+        className={diseno.vacio}
+        titulo={titulo}
+        descripcion={puedeConfigurar
+          ? 'Puedes tener un asistente que lee estos mismos reportes y te dice de dónde sacó cada métrica.'
+          : 'Todavía no hay un asistente de estadísticas. Una persona con permisos de configuración puede activarlo.'}
+        accion={{ etiqueta: puedeConfigurar ? 'Crear el asistente' : 'Ver asistentes', href: '/ajustes/ia', icono: <Sparkles /> }}
       />
     );
   }
@@ -110,12 +145,11 @@ export function PreguntaALosNumeros() {
 
   return (
     <section
-      aria-label="Pregúntale a tus números"
-      className="pulso-panel rounded-tarjeta border border-line bg-raised p-4"
+      aria-label={titulo}
+      className={estilos.bloque}
     >
-      <div className="flex items-center gap-2">
-        <Sparkles aria-hidden className="size-4 text-action-text" />
-        <h3 className="font-display text-seccion font-bold text-ink">Pregúntale a tus números</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        {encabezado}
         <Badge>{agente.name}</Badge>
       </div>
       <p className="mt-1 text-dato text-muted">
@@ -133,32 +167,33 @@ export function PreguntaALosNumeros() {
               campo.current?.focus();
               void preguntar(e);
             }}
-            className="rounded-boton border border-line px-3 py-1 text-dato text-body transition-colors hover:bg-rest disabled:opacity-50"
+            className={`${diseno.accion} disabled:opacity-50`}
           >
-            {e}
+            <MessageCircleQuestion aria-hidden="true" />{e}
           </button>
         ))}
       </div>
 
+      <Label htmlFor={idCampo} className="mt-3 mb-1 block text-muted">Tu pregunta</Label>
       <Textarea
+        id={idCampo}
         ref={campo}
         rows={2}
-        className="mt-3"
         value={pregunta}
         disabled={pensando}
         placeholder="¿Qué quieres saber?"
         onChange={(ev) => setPregunta(ev.target.value)}
       />
       <div className="mt-2 flex justify-end">
-        <Button onClick={() => void preguntar(pregunta)} disabled={pensando || !pregunta.trim()}>
-          {pensando ? 'Consultando tus reportes…' : 'Preguntar'}
+        <Button variant="fantasma" size="chico" className={`${diseno.accion} ${diseno.accionPrincipal}`} onClick={() => void preguntar(pregunta)} disabled={pensando || !pregunta.trim()}>
+          <Send aria-hidden="true" />{pensando ? 'Consultando tus reportes…' : 'Preguntar'}
         </Button>
       </div>
 
       {aviso && <AvisoResultado tono="error" persistente>{aviso}</AvisoResultado>}
 
       {respuesta && (
-        <div className="mt-3 rounded-tarjeta border border-line bg-rest p-4">
+        <div className="mt-3 border-t border-line pt-3">
           <p className="whitespace-pre-wrap text-dato text-body">{respuesta.texto}</p>
           {respuesta.truncada && (
             <AvisoResultado tono="warning" persistente>

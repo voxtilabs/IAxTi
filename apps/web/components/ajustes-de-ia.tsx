@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
 import {
-  AvisoResultado,
   Badge,
   Button,
   Select,
@@ -14,8 +14,11 @@ import {
   Switch,
   useSession,
 } from '@iaxti/ui/react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, avisoDe } from '../lib/api';
+import { AvisoDeCarga } from './aviso-de-carga';
 import { useSelectedTenant } from './tenant-switcher';
+import { useCarga } from './use-carga';
+import estilos from './ajustes-de-operacion.module.css';
 
 /**
  * Los ajustes de IA del negocio (#536).
@@ -51,33 +54,42 @@ interface AjustesDto {
 }
 
 export function AjustesDeIa() {
-  const { config, session } = useSession();
+  const { session } = useSession();
   const tenant = useSelectedTenant();
-  const [ajustes, setAjustes] = useState<AjustesDto | null | undefined>();
-  const [proveedor, setProveedor] = useState(CUALQUIERA);
-  const [taparPii, setTaparPii] = useState(true);
+  return session && tenant ? <AjustesDeIaDelNegocio key={`${tenant}|${session.user.id}`} tenant={tenant} /> : null;
+}
+
+function AjustesDeIaDelNegocio({ tenant }: { tenant: string }) {
+  const { config, session } = useSession();
+  const { carga, recargando, reintentar, reemplazar } = useCarga<AjustesDto>('/agents/ajustes');
+  const [borrador, setBorrador] = useState<{ proveedor?: string; taparPii?: boolean }>({});
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const titulo = 'Ajustes de IA del negocio';
+  const encabezado = <h3 className={estilos.titulo}><ShieldCheck aria-hidden="true" /> Proveedor y datos</h3>;
 
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      const r = await apiFetch<AjustesDto>(config, session, tenant, '/agents/ajustes');
-      setAjustes(r);
-      setProveedor(r.soloProveedor ?? CUALQUIERA);
-      setTaparPii(r.redactPII);
-    } catch {
-      // Sin `tenant.settings` esto responde 403, y no es un error que mostrar:
-      // quien atiende no configura la IA del negocio y no tiene por qué ver un
-      // aviso rojo por entrar a su propia pantalla.
-      setAjustes(null);
-    }
-  }, [config, session, tenant]);
-  useEffect(() => void cargar(), [cargar]);
+  if (carga.estado === 'sin-permiso') return null;
+  if (carga.estado === 'nada-que-pedir' || carga.estado === 'cargando') {
+    return <section className={estilos.panel} aria-label={titulo} aria-busy="true">
+      {encabezado}
+      <Skeleton className="mt-2 h-20" />
+    </section>;
+  }
+  if (carga.estado === 'falla') {
+    return <section className={`${estilos.panel} ${estilos.grupo}`} aria-label={titulo}>
+      {encabezado}
+      <AvisoDeCarga carga={carga} onReintentar={reintentar} />
+    </section>;
+  }
+
+  const ajustes = carga.dato;
+  const proveedor = borrador.proveedor ?? ajustes.soloProveedor ?? CUALQUIERA;
+  const taparPii = borrador.taparPii ?? ajustes.redactPII;
 
   const guardar = async () => {
-    if (!session || !tenant || guardando) return;
+    if (!session || guardando || recargando) return;
     setGuardando(true);
+    setAviso(null);
     try {
       const r = await apiFetch<AjustesDto>(config, session, tenant, '/agents/ajustes', {
         method: 'PUT',
@@ -86,36 +98,33 @@ export function AjustesDeIa() {
           redactPII: taparPii,
         }),
       });
-      setProveedor(r.soloProveedor ?? CUALQUIERA);
-      setTaparPii(r.redactPII);
-      setAviso(null);
+      reemplazar(r);
+      setBorrador((actual) => actual === borrador ? {} : actual);
     } catch (err) {
-      setAviso((err as Error).message);
+      setAviso(avisoDe(err).texto);
     } finally {
       setGuardando(false);
     }
   };
 
-  if (ajustes === null) return null;
-  if (ajustes === undefined) return <Skeleton className="mt-6 h-40" />;
-
   return (
     <section
-      aria-label="Ajustes de IA del negocio"
-      className="mt-6 pulso-panel rounded-tarjeta border border-line bg-raised p-6"
+      aria-label={titulo}
+      aria-busy={recargando || guardando}
+      className={`${estilos.panel} ${estilos.grupo}`}
     >
-      <span className="rotulo">Proveedor y datos</span>
-      <p className="mt-2 max-w-prose text-sm text-body">
+      {encabezado}
+      <p className={estilos.ayuda}>
         Tu asistente usa los proveedores disponibles de IAxTi, con las cuentas de IAxTi.
         Si necesitas elegir uno solo, selecciónalo aquí. Esta opción no permite agregar
         una cuenta ni una clave propia.
       </p>
 
-      <div className="mt-4 flex flex-wrap items-end gap-4">
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+      <div className={estilos.campos}>
+        <label className={estilos.campo}>
           Usar solamente
-          <Select value={proveedor} onValueChange={setProveedor}>
-            <SelectTrigger aria-label="Proveedor único" className="h-control w-64">
+          <Select value={proveedor} onValueChange={(valor) => setBorrador((actual) => ({ ...actual, proveedor: valor }))}>
+            <SelectTrigger aria-label="Proveedor único" className={estilos.valorCompleto}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -126,32 +135,34 @@ export function AjustesDeIa() {
             </SelectContent>
           </Select>
         </label>
-        <label className="flex items-center gap-3 text-sm font-medium text-ink">
-          <Switch checked={taparPii} onCheckedChange={setTaparPii} aria-label="Tapar datos personales" />
+        <label className={estilos.opciones}>
+          <Switch checked={taparPii} onCheckedChange={(valor) => setBorrador((actual) => ({ ...actual, taparPii: valor }))} aria-label="Tapar datos personales" />
           Tapar datos personales en el registro técnico
         </label>
-        <Button variant="secundario" disabled={guardando} onClick={() => void guardar()}>
-          {guardando ? 'Guardando…' : 'Guardar'}
-        </Button>
       </div>
 
       {/* Que la transcripción es la excepción hay que decirlo ANTES, no cuando
           una nota de voz llegue sin texto: el proveedor único se respeta salvo
           donde ese proveedor no puede, y eso es capacidad y no preferencia. */}
       {proveedor !== CUALQUIERA && (
-        <p className="mt-3 max-w-prose text-rotulo text-muted">
+        <p className={estilos.ayuda}>
           Las notas de voz son la excepción: si el proveedor que elegiste no transcribe audio, esa
           tarea usa el que sí puede. El mensaje llega igual; lo que cambia es quién lo pasa a texto.
         </p>
       )}
       {ajustes.disponibles.length === 0 && (
-        <p className="mt-3 text-rotulo text-muted">
+        <p className={estilos.ayuda}>
           Este ambiente todavía no tiene ningún proveedor configurado.
         </p>
       )}
 
+      {aviso && <p role="alert" className="text-bad-text">{aviso}</p>}
+      <div>
+        <Button variant="secundario" disabled={guardando || recargando} onClick={() => void guardar()}>
+          {guardando ? 'Guardando…' : 'Guardar'}
+        </Button>
+      </div>
       <ConQuienTeAtiende atendiendo={ajustes.atendiendo} />
-      {aviso && <AvisoResultado tono="error">{aviso}</AvisoResultado>}
     </section>
   );
 }
@@ -193,9 +204,9 @@ function ConQuienTeAtiende({
   const ordenados = [...porProveedor.entries()].sort((a, b) => b[1] - a[1]);
 
   return (
-    <div className="mt-5 border-t border-line pt-4">
-      <span className="rotulo">Hoy te atiende</span>
-      <ul className="mt-2 flex flex-wrap gap-2">
+    <div className="border-t border-line pt-2">
+      <h4 className={estilos.subtitulo}>Hoy te atiende</h4>
+      <ul className={`${estilos.opciones} mt-1`}>
         {ordenados.map(([proveedor, cuantas]) => (
           <li key={proveedor}>
             <Badge role="neutral">
@@ -205,7 +216,7 @@ function ConQuienTeAtiende({
           </li>
         ))}
       </ul>
-      <p className="mt-2 max-w-prose text-rotulo text-muted">
+      <p className={`${estilos.ayuda} mt-1`}>
         Esto es lo que el asistente usa ahora mismo, que puede no ser lo que elegiste: si un
         proveedor no está disponible acá, se usa otro para que tu negocio no deje de responder.
       </p>

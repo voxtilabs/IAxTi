@@ -9,6 +9,7 @@ import { PanelCargando } from './panel-cargando';
 import { useCarga } from './use-carga';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, avisoDe } from '../lib/api';
+import estilos from './ajustes-de-operacion.module.css';
 
 /**
  * Cuánto tiempo guarda el negocio sus conversaciones (#480).
@@ -36,8 +37,12 @@ interface GuardadoDto {
 }
 
 export function RetencionDelNegocio() {
-  const { config, session } = useSession();
   const tenant = useSelectedTenant();
+  return tenant ? <RetencionDelTenant key={tenant} tenant={tenant} /> : null;
+}
+
+function RetencionDelTenant({ tenant }: { tenant: string }) {
+  const { config, session } = useSession();
   // Los cinco estados por el camino compartido (#788). Lo que había acá era
   // `datos`, `cargando` y `aviso` por separado: tres fuentes de verdad para
   // una sola pregunta, y la combinación «datos en null, cargando en false»
@@ -62,7 +67,7 @@ export function RetencionDelNegocio() {
 
   async function guardar(e: FormEvent) {
     e.preventDefault();
-    if (!session || !tenant || guardando) return;
+    if (!session || guardando || recargando) return;
     setGuardando(true);
     try {
       const r = await apiFetch<GuardadoDto>(config, session, tenant, '/settings/retencion', {
@@ -85,12 +90,8 @@ export function RetencionDelNegocio() {
     }
   }
 
-  // El marco va en una constante porque lo usan los TRES estados, y si el
-  // esqueleto no lleva el mismo `mt-10 border-t pt-8` salta igual que antes
-  // —con el alto de adentro clavado al milímetro—.
-  // A 360 px el formulario envuelve: 303 px medidos, frente a 224 a 412 px.
-  // Ambos estados reservan ese marco en teléfonos estrechos (#588).
-  const marco = 'mt-10 border-t border-line pt-8 max-[399px]:min-h-[303px]';
+  // Los estados comparten el mismo marco para conservar el espacio en móvil.
+  const marco = `${estilos.panel} ${estilos.retencion}`;
   const titulo = 'Cuánto se guardan las conversaciones';
 
   /**
@@ -103,14 +104,8 @@ export function RetencionDelNegocio() {
    */
   if (carga.estado === 'nada-que-pedir') return null;
   if (carga.estado === 'cargando') {
-    // 159 px MEDIDOS contra el panel cargado, no estimados: el panel entero
-    // mide 224 px y el marco se come 65. Lo comprueba
-    // `esqueletos-medidos.spec.ts` comparando los dos estados del MISMO
-    // locator, con 16 px de tolerancia.
-    //
-    // El primer valor que puse acá fue 128, a ojo. Estaba 31 px corto, que es
-    // exactamente el tipo de error que el criterio del issue prohíbe.
-    return <PanelCargando etiqueta={titulo} className={marco} alto={159} />;
+    // La silueta y el contenido comparten el marco en escritorio y móvil.
+    return <PanelCargando etiqueta={titulo} className={marco} alto={143} />;
   }
   if (carga.estado !== 'ok' || datos === null) {
     /**
@@ -129,7 +124,7 @@ export function RetencionDelNegocio() {
      */
     return (
       <section aria-label={titulo} className={marco}>
-        <h2 className="text-base font-bold text-ink">{titulo}</h2>
+        <h2 className={estilos.titulo}><Archive aria-hidden="true" /> {titulo}</h2>
         <div className="mt-2">
           <AvisoDeCarga carga={carga} onReintentar={reintentar} />
         </div>
@@ -139,10 +134,7 @@ export function RetencionDelNegocio() {
 
   return (
     <section aria-label={titulo} aria-busy={recargando} className={marco}>
-      <p className="flex items-center gap-2">
-        <Archive aria-hidden className="size-4 text-muted" />
-        <h2 className="text-base font-bold text-ink">{titulo}</h2>
-      </p>
+      <h2 className={estilos.titulo}><Archive aria-hidden="true" /> {titulo}</h2>
       <p className="mt-1 max-w-prose text-sm text-muted">
         Tu plan guarda {datos.months === null ? 'sin límite' : `${datos.months} meses`}. Puedes
         acortarlo si prefieres guardar menos — nunca alargarlo por encima del plan.
@@ -155,27 +147,28 @@ export function RetencionDelNegocio() {
 
       {aviso && <AvisoResultado tono="error">{aviso}</AvisoResultado>}
 
-      <form onSubmit={guardar} className="mt-3 flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Guardar por
-          <span className="flex items-center gap-2">
-            <Input
-              type="number"
-              min={1}
-              className="dato w-24"
-              placeholder="lo del plan"
-              value={valor}
-              onChange={(e) => setEscrito(e.target.value)}
-            />
-            <span className="text-body">meses</span>
-          </span>
-          <span className="text-xs text-muted">
-            En blanco vuelve a lo que da el plan.
-          </span>
-        </label>
-        <Button type="submit" disabled={guardando}>
-          {guardando ? 'Guardando…' : 'Guardar'}
-        </Button>
+      <form onSubmit={guardar} className="mt-2">
+        <div className={estilos.enLinea}>
+          <label className={estilos.campo}>
+            Guardar por
+            <span className={estilos.opciones}>
+              <Input
+                type="number"
+                min={1}
+                className="dato w-24"
+                placeholder="lo del plan"
+                aria-describedby="retencion-del-plan"
+                value={valor}
+                onChange={(e) => setEscrito(e.target.value)}
+              />
+              <span className="text-sm text-body">meses</span>
+            </span>
+          </label>
+          <Button type="submit" variant="secundario" disabled={guardando || recargando}>
+            {guardando ? 'Guardando…' : 'Guardar'}
+          </Button>
+        </div>
+        <p id="retencion-del-plan" className={`${estilos.ayuda} mt-1`}>En blanco vuelve a lo que da el plan.</p>
       </form>
 
       {purga && (

@@ -1,14 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, useSession } from '@iaxti/ui/react';
-import { myBusinesses } from '@iaxti/sdk';
-
-interface Membership {
-  tenantId: string;
-  tenantName: string;
-  roleName: string;
-}
+import { useSession } from '@iaxti/ui/react';
+import { myBusinesses, type BusinessMembership } from '@iaxti/sdk';
 
 const STORAGE_KEY = 'iaxti-tenant';
 
@@ -42,11 +36,18 @@ export function useSelectedTenant(): string | null {
   return tenant;
 }
 
-/** Selector de negocio: GET /v1/me con el Bearer de la sesión (SPEC §9). */
-export function TenantSwitcher() {
+export interface EstadoNegocios {
+  negocios: readonly BusinessMembership[];
+  estado: 'cargando' | 'listo' | 'error';
+  reintentar: () => void;
+}
+
+/** Se carga en el shell, aun con el menú de perfil y la barra móvil cerrados. */
+export function useNegocios(): EstadoNegocios {
   const { session, config } = useSession();
-  const [memberships, setMemberships] = useState<Membership[]>([]);
-  const [selected, setSelected] = useState<string>('');
+  const cuenta = session?.user.id;
+  const token = session?.access_token;
+  const [respuesta, setRespuesta] = useState<{ cuenta: string; revision: number; negocios: BusinessMembership[] | null }>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const refresh = () => setRevision((value) => value + 1);
@@ -55,47 +56,25 @@ export function TenantSwitcher() {
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!cuenta || !token) return;
     const controller = new AbortController();
-    void myBusinesses({ apiUrl: config.apiUrl, token: session.access_token }, controller.signal)
+    void myBusinesses({ apiUrl: config.apiUrl, token }, controller.signal)
       .then((me) => {
         if (controller.signal.aborted) return;
-        setMemberships(me.tenants);
+        setRespuesta({ cuenta, revision, negocios: me.tenants });
         const guardado = selectedTenant();
-        const inicial =
-          me.tenants.find((t) => t.tenantId === guardado)?.tenantId ?? me.tenants[0]?.tenantId ?? '';
-        setSelected(inicial);
-        selectTenant(inicial || null);
+        const inicial = me.tenants.find((t) => t.tenantId === guardado)?.tenantId ?? me.tenants[0]?.tenantId ?? null;
+        if (inicial !== guardado) selectTenant(inicial);
       }).catch(() => {
-        // El alta tiene su estado de error. Un fallo no prueba que esté vacío
-        // ni debe borrar la selección que todavía no se pudo comprobar.
+        if (!controller.signal.aborted) setRespuesta({ cuenta, revision, negocios: null });
       });
     return () => controller.abort();
-  }, [session, config.apiUrl, revision]);
+  }, [config.apiUrl, cuenta, revision, token]);
 
-  if (memberships.length === 0) return null;
-
-  return (
-    <label className="flex flex-col gap-1 text-sm text-muted">
-      Negocio
-      <Select
-        value={selected}
-        onValueChange={(valor) => {
-          setSelected(valor);
-          selectTenant(valor);
-        }}
-      >
-        <SelectTrigger className="h-control w-full rounded-xl border border-line bg-raised text-ink transition-colors hover:bg-rest" aria-label="Negocio">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {memberships.map((m) => (
-            <SelectItem key={m.tenantId} value={m.tenantId}>
-              {m.tenantName}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </label>
-  );
+  const vigente = respuesta?.cuenta === cuenta && respuesta?.revision === revision ? respuesta : undefined;
+  return {
+    negocios: vigente?.negocios ?? [],
+    estado: vigente ? (vigente.negocios ? 'listo' : 'error') : 'cargando',
+    reintentar: () => setRevision((value) => value + 1),
+  };
 }

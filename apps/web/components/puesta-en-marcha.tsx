@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Badge, Button, Skeleton, type BadgeRole, useSession } from '@iaxti/ui/react';
+import { ArrowLeft, ChevronRight, CircleCheck, CircleDot, GripHorizontal, ListChecks, Settings2, SlidersHorizontal } from 'lucide-react';
+import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, MarcaJelly, Skeleton, type BadgeRole, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { getOnboarding, type OnboardingProgress } from '@iaxti/sdk';
 import { WidgetsDelInicio } from './inicio/widgets';
@@ -10,6 +11,10 @@ import type { WidgetItem } from '../lib/nav';
 import { RegistroInicial } from './registro-inicial';
 import { OnboardingCostos } from './onboarding-costos';
 import { WhatsAppInvitation } from './whatsapp-invitation';
+import { AgenteGeneralEnInicio } from './agente-general';
+import { useVentanaFlotante } from './ventana-flotante';
+import { useConfiguracion } from './configuracion-contexto';
+import estilos from './puesta-en-marcha.module.css';
 
 // La puesta en marcha (#56, SPEC §7).
 //
@@ -32,6 +37,122 @@ function etiquetaDe(p: PasoDto): { texto: string; rol: BadgeRole } {
   return { texto: 'Pendiente', rol: 'warn' };
 }
 
+function CabeceraInicio({ enMarcha, compacta = false }: { enMarcha: boolean; compacta?: boolean }) {
+  const Titulo = compacta ? 'p' : 'h1';
+  const IconoEstado = enMarcha ? CircleCheck : CircleDot;
+  return (
+    <header className={compacta ? estilos.encabezadoCompacto : estilos.encabezado}>
+      {compacta ? (
+        <IconoEstado className={enMarcha ? 'size-4 shrink-0 text-good-text' : 'size-4 shrink-0 text-muted'} aria-hidden="true" />
+      ) : (
+        <span className={`${estilos.marca} iaxti-marca-contrastada`} aria-hidden="true">
+          <MarcaJelly className={estilos.isotipo} />
+        </span>
+      )}
+      <div>
+        <Titulo className={estilos.titulo}>
+          {enMarcha ? 'Tu negocio está' : 'Pon tu negocio'} <span>en marcha</span>
+        </Titulo>
+        {!compacta && <p className={estilos.descripcion}>Conversaciones, clientes y equipo. Todo conectado.</p>}
+      </div>
+    </header>
+  );
+}
+
+function InicioConversacional({ panel, guia }: { panel: ReactNode; guia?: ReactNode }) {
+  const [abierto, setAbierto] = useState(false);
+  const [viendoGuia, setViendoGuia] = useState(false);
+  const accesoGuia = useRef<HTMLButtonElement>(null);
+  const volver = useRef<HTMLButtonElement>(null);
+  const contenido = useRef<HTMLDivElement>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const configuracion = useConfiguracion();
+  const { escritorio, disparador, cabecera, prepararFoco, propsVentana, propsCabecera } = useVentanaFlotante('configuracion');
+
+  function mostrarGuia(visible: boolean) {
+    setViendoGuia(visible);
+    requestAnimationFrame(() => {
+      if (visible) contenido.current?.scrollTo({ top: 0 });
+      (visible ? volver.current : accesoGuia.current)?.focus();
+    });
+  }
+
+  function enfocarConfiguracion(evento: Event) {
+    if (escritorio) {
+      prepararFoco(evento, cabecera.current);
+    } else if (titulo.current) {
+      evento.preventDefault();
+      titulo.current.focus({ preventScroll: true });
+    }
+  }
+
+  return (
+    <div className={estilos.tablero}>
+      <AgenteGeneralEnInicio />
+      <Dialog open={abierto} modal={!escritorio} onOpenChange={(visible) => {
+        setAbierto(visible);
+        if (!visible) setViendoGuia(false);
+      }}>
+        <div className={estilos.accionesPortada}>
+          <DialogTrigger asChild>
+            <button ref={disparador} type="button" className={estilos.controlConfiguracion} aria-label="Mostrar resumen del negocio">
+              <ListChecks aria-hidden="true" /> Resumen del negocio
+            </button>
+          </DialogTrigger>
+          {configuracion && (
+            <button
+              type="button"
+              className={estilos.controlConfiguracion}
+              aria-haspopup="dialog"
+              aria-expanded={configuracion.destino !== null}
+              onClick={(e) => configuracion.abrir('perfil', e.currentTarget)}
+            >
+              <Settings2 aria-hidden="true" /> Configuración
+            </button>
+          )}
+        </div>
+        <DialogContent
+          {...propsVentana}
+          className={`${estilos.panelMovil}${escritorio ? ` ${estilos.panelFlotante} iaxti-ventana-flotante` : ''}`}
+          data-guia={viendoGuia || undefined}
+          onOpenAutoFocus={enfocarConfiguracion}
+        >
+          <div className={`${estilos.tituloPanel}${escritorio ? ' iaxti-ventana-asa' : ''}`} {...propsCabecera}>
+            {viendoGuia ? (
+              <button ref={volver} type="button" className={estilos.volverConfiguracion} aria-label="Volver al resumen del negocio" onClick={() => mostrarGuia(false)}>
+                <ArrowLeft aria-hidden="true" />
+              </button>
+            ) : <SlidersHorizontal aria-hidden="true" />}
+            <DialogTitle ref={titulo} tabIndex={-1} className={estilos.nombrePanel}>{viendoGuia ? 'Puesta en marcha de tu negocio' : 'Resumen del negocio'}</DialogTitle>
+            {escritorio && <GripHorizontal className={estilos.asaPanel} aria-hidden="true" />}
+          </div>
+          <DialogDescription className="sr-only">
+            {viendoGuia ? 'Costos, pasos y acciones para el negocio.' : 'Resumen y accesos de tu negocio.'}
+          </DialogDescription>
+          <div
+            ref={contenido}
+            className={estilos.panelContenido}
+            tabIndex={0}
+            role="region"
+            aria-label={viendoGuia ? 'Pasos de puesta en marcha' : 'Contenido del resumen'}
+          >
+            <div hidden={viendoGuia} className={estilos.contenidoConfiguracion}>
+              {panel}
+              {guia && (
+                <button ref={accesoGuia} type="button" className={estilos.accesoPuesta} onClick={() => mostrarGuia(true)}>
+                  <span><ListChecks aria-hidden="true" /> Ver puesta en marcha</span>
+                  <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            {viendoGuia && guia}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 /**
  * Lo que ve quien no puede mirar el estado del negocio.
  *
@@ -41,29 +162,13 @@ function etiquetaDe(p: PasoDto): { texto: string; rol: BadgeRole } {
  */
 function Bienvenida({ widgets = [] }: { widgets?: WidgetItem[] }) {
   return (
-    <div className="flex flex-col gap-6">
-      <header className="pulso-dash-hero">
-        <div className="flex items-center justify-center gap-6 max-w-4xl mx-auto w-full">
-          <img
-            src="/marca/iaxti-dashboard-hero-cross.webp"
-            alt="IAxTi"
-            className="size-20 sm:size-24 object-contain shrink-0 drop-shadow-md"
-          />
-          <div>
-            <h1 className="pulso-dash-hero-title">
-              Tu negocio está <span className="pulso-dash-hero-sky">en marcha</span>
-            </h1>
-            <p className="pulso-dash-hero-sub">
-              Conversaciones, clientes y equipo. Todo conectado.
-            </p>
-          </div>
-        </div>
-      </header>
-      <div className="pulso-dash-indicator" aria-hidden="true" />
-      {/* También para quien no puede mirar el estado del negocio: sus widgets
-          salen de lo que su rol SÍ puede pedir, y los que no, no se dibujan
-          (#517). Antes esta portada era un texto fijo. */}
-      <WidgetsDelInicio widgets={widgets} />
+    <div className={estilos.pagina}>
+      <InicioConversacional panel={(
+        <>
+          <CabeceraInicio enMarcha compacta />
+          <WidgetsDelInicio widgets={widgets} />
+        </>
+      )} />
     </div>
   );
 }
@@ -102,13 +207,13 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
   }, [cargar]);
 
   if (estado === null) return <Bienvenida widgets={widgets} />;
-  if (error) return <section aria-label="Actualizar puesta en marcha" className="pulso-panel rounded-tarjeta border border-line bg-raised p-6">
+  if (error) return <section aria-label="Actualizar puesta en marcha" className={`${estilos.pagina} pulso-panel rounded-tarjeta border border-line bg-raised p-6`}>
     <p role="status" className="text-body">{error}</p>
     <Button variant="secundario" className="mt-4" onClick={() => void cargar()}>Actualizar avance</Button>
   </section>;
   if (!estado) {
     return (
-      <div className="flex flex-col gap-3">
+      <div className={`${estilos.pagina} flex flex-col gap-3`}>
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-40 w-full" />
       </div>
@@ -116,42 +221,16 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
   }
 
   const siguiente = estado.pasos.find((p) => p.id === estado.siguiente) ?? null;
-
-  return (
-    <section aria-label="Puesta en marcha de tu negocio" className="flex flex-col gap-6">
-      <header className="pulso-dash-hero">
-        <div className="flex items-center justify-center gap-6 max-w-4xl mx-auto w-full">
-          <img
-            src="/marca/iaxti-dashboard-hero-cross.webp"
-            alt="IAxTi"
-            className="size-20 sm:size-24 object-contain shrink-0 drop-shadow-md"
-          />
-          <div>
-            <h1 className="pulso-dash-hero-title">
-              {estado.completo ? (
-                <>
-                  Tu negocio está <span className="pulso-dash-hero-sky">en marcha</span>
-                </>
-              ) : (
-                <>
-                  Pon tu negocio <span className="pulso-dash-hero-sky">en marcha</span>
-                </>
-              )}
-            </h1>
-            <p className="pulso-dash-hero-sub">
-              Conversaciones, clientes y equipo. Todo conectado.
-            </p>
-          </div>
-        </div>
-      </header>
-      <div className="pulso-dash-indicator" aria-hidden="true" />
-
-      {/* En marcha: lo primero que se ve es cómo va el negocio HOY, no el
-          checklist de lo que ya hizo (#517). La lista se queda abajo, porque
-          un negocio que conecta un segundo canal quiere volver a mirarla. */}
+  const panel = (
+    <>
+      <CabeceraInicio enMarcha={estado.completo} compacta />
       {estado.completo && <WidgetsDelInicio widgets={widgets} />}
+    </>
+  );
 
-      <div className={estado.completo ? 'mt-72 flex flex-col gap-6' : 'flex flex-col gap-6'}>
+  const guia = (
+    <div className={estilos.debajo}>
+        {!estado.completo && <CabeceraInicio enMarcha={false} />}
         <OnboardingCostos tenant={tenant} />
 
         {estado.desfase.length > 0 && (
@@ -231,7 +310,12 @@ function AvanceDelNegocio({ tenant, widgets }: { tenant: string; widgets: Widget
             Lo siguiente: {siguiente.titulo.toLowerCase()}.
           </p>
         )}
-      </div>
+    </div>
+  );
+
+  return (
+    <section aria-label="Puesta en marcha de tu negocio" className={estilos.pagina}>
+      {estado.completo ? <InicioConversacional panel={panel} guia={guia} /> : guia}
     </section>
   );
 }

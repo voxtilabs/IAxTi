@@ -1,11 +1,25 @@
 'use client';
 
-import { AvisoResultado, EncabezadoDePagina, Formulario, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@iaxti/ui/react';
-
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Badge, Button, Input, Skeleton, useSession } from '@iaxti/ui/react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Mail, RefreshCw, UserPlus, UsersRound } from 'lucide-react';
+import {
+  AvisoResultado,
+  Badge,
+  Button,
+  EncabezadoDePagina,
+  Formulario,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Skeleton,
+  useSession,
+} from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch } from '../lib/api';
+import styles from './ajustes-cuenta.module.css';
 
 // El equipo (#28, SPEC §22): quién entra al negocio y con qué rol.
 //
@@ -41,29 +55,38 @@ function cuando(iso: string): string {
 }
 
 export function Equipo() {
-  const { config, session } = useSession();
   const tenant = useSelectedTenant();
+  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
+  return <EquipoDelNegocio key={tenant} tenant={tenant} />;
+}
+
+function EquipoDelNegocio({ tenant }: { tenant: string }) {
+  const { config, session } = useSession();
   const [datos, setDatos] = useState<{ miembros: MiembroDto[]; invitaciones: InvitacionDto[] } | null>(null);
   const [roles, setRoles] = useState<RolDisponible[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
+  const [errorInvitacion, setErrorInvitacion] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [form, setForm] = useState({ email: '', rol: 'USER' });
   const [enviando, setEnviando] = useState(false);
   const [quitando, setQuitando] = useState<string | null>(null);
   const [cambiando, setCambiando] = useState<string | null>(null);
+  const cargaActual = useRef(0);
 
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
+  const cargar = useCallback(async (signal?: AbortSignal) => {
+    if (!session) return;
+    const revision = ++cargaActual.current;
+    setErrorCarga(null);
     const [equipo, disponibles] = await Promise.allSettled([
-      apiFetch<{ miembros: MiembroDto[]; invitaciones: InvitacionDto[] }>(config, session, tenant, '/equipo'),
-      apiFetch<RolDisponible[]>(config, session, tenant, '/roles'),
+      apiFetch<{ miembros: MiembroDto[]; invitaciones: InvitacionDto[] }>(config, session, tenant, '/equipo', { signal }),
+      apiFetch<RolDisponible[]>(config, session, tenant, '/roles', { signal }),
     ]);
+    if (signal?.aborted || cargaActual.current !== revision) return;
     if (equipo.status === 'fulfilled') {
       setDatos(equipo.value);
-      setError(null);
     } else {
-      setError((equipo.reason as Error).message);
-      setDatos({ miembros: [], invitaciones: [] });
+      setErrorCarga((equipo.reason as Error).message);
     }
     // Sin el catálogo siguen disponibles los roles base, igual que antes.
     setRoles(
@@ -81,7 +104,9 @@ export function Equipo() {
   }, [config, session, tenant]);
 
   useEffect(() => {
-    void cargar();
+    const controller = new AbortController();
+    void cargar(controller.signal);
+    return () => controller.abort();
   }, [cargar]);
 
   /**
@@ -115,6 +140,7 @@ export function Equipo() {
     e.preventDefault();
     if (!session || !tenant || enviando) return;
     setEnviando(true);
+    setErrorInvitacion(null);
     try {
       await apiFetch(config, session, tenant, '/equipo/invitaciones', {
         method: 'POST',
@@ -125,7 +151,7 @@ export function Equipo() {
       setForm({ email: '', rol: form.rol });
       await cargar();
     } catch (err) {
-      setError((err as Error).message);
+      setErrorInvitacion((err as Error).message);
       setOk(null);
     } finally {
       setEnviando(false);
@@ -160,153 +186,155 @@ export function Equipo() {
     }
   }
 
-  if (datos === null) {
-    return (
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-24 w-full" />
-      </div>
-    );
-  }
-
+  const pudoCargarRoles = roles.some((r) => r.id);
   return (
-    <section className="flex flex-col gap-6">
+    <div className={styles.vista}>
       <EncabezadoDePagina
+        className={styles.cabecera}
         titulo="Tu equipo"
-        apoyo="Quién entra al negocio y qué puede hacer. Cada persona atiende con su propia cuenta: así se sabe quién respondió qué."
+        apoyo="Administra quién entra al negocio y qué puede hacer con su propia cuenta."
       />
 
-      {error && (
-        <AvisoResultado tono="error">
-          {error}
-        </AvisoResultado>
-      )}
+      {error && <AvisoResultado tono="error">{error}</AvisoResultado>}
       {ok && (
         <AvisoResultado tono="success">
           {ok}
-          {/* El detalle del enlace es de la invitación, no de un cambio de
-              rol: pegado siempre, decía una cosa falsa la mitad de las
-              veces. */}
-          {ok.startsWith('Invitación') &&
-            ' Le llega un enlace para entrar; mientras no lo use, la invitación aparece abajo.'}
+          {ok.startsWith('Invitación') && ' Le llega un enlace para entrar y la invitación aparece abajo hasta que lo use.'}
         </AvisoResultado>
       )}
 
-      <Formulario onSubmit={invitar} className="flex flex-col gap-4 pulso-panel rounded-tarjeta border border-line bg-raised p-5">
-        <h2 className="text-base font-bold text-ink">Invitar a alguien</h2>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-sm font-medium text-ink">
-            Su correo
-            <Input
-              required
-              type="email"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder="vendedor@tunegocio.cl"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-            Con qué rol
-            <Select value={form.rol} onValueChange={(valor) => setForm({ ...form, rol: valor })}>
-              <SelectTrigger className="h-control bg-field text-base">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {roles.map((r) => (
-                  <SelectItem key={r.name} value={r.name}>
-                    {r.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
-          <Button type="submit" disabled={enviando}>
-            {enviando ? 'Enviando…' : 'Invitar'}
+      {errorCarga ? (
+        <div className={styles.errorCarga}>
+          <p role="alert">{errorCarga}</p>
+          <Button className={styles.accionDiscreta} variant="fantasma" onClick={() => void cargar()}>
+            <RefreshCw aria-hidden className="size-4" /> Reintentar
           </Button>
         </div>
-      </Formulario>
+      ) : !datos ? (
+        <div className={styles.pila} aria-busy="true" aria-label="Cargando equipo">
+          <Skeleton className="h-24" />
+          <Skeleton className="h-36" />
+        </div>
+      ) : (
+        <div className={styles.pila}>
+          <section className={styles.panel} aria-labelledby="equipo-invitar">
+            <h2 id="equipo-invitar" className={styles.titulo}><UserPlus aria-hidden /> Invitar a alguien</h2>
+            <Formulario onSubmit={invitar} className={styles.formulario}>
+              <div className={`${styles.campos} ${styles.invitar}`}>
+                <label className={styles.campo}>
+                  Su correo
+                  <Input
+                    required
+                    type="email"
+                    value={form.email}
+                    autoComplete="off"
+                    aria-describedby={errorInvitacion ? 'equipo-error-invitacion' : undefined}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    placeholder="vendedor@tunegocio.cl"
+                    disabled={enviando}
+                  />
+                </label>
+                <label className={styles.campo} htmlFor="equipo-rol-invitacion">
+                  Con qué rol
+                  <Select value={form.rol} disabled={enviando} onValueChange={(valor) => setForm({ ...form, rol: valor })}>
+                    <SelectTrigger id="equipo-rol-invitacion"><SelectValue /></SelectTrigger>
+                    <SelectContent className={styles.opciones}>
+                      {roles.map((r) => (
+                        <SelectItem key={r.name} value={r.name}>{r.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+                <Button type="submit" disabled={enviando}>{enviando ? 'Enviando…' : 'Invitar'}</Button>
+              </div>
+              {errorInvitacion && <p id="equipo-error-invitacion" role="alert" className="text-sm text-bad-text">{errorInvitacion}</p>}
+            </Formulario>
+          </section>
 
-      <div className="flex flex-col gap-3">
-        <h2 className="text-base font-bold text-ink">Con acceso ({datos.miembros.length})</h2>
-        <ul className="flex flex-col gap-2">
-          {datos.miembros.map((m) => (
-            <li
-              key={m.userId}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 pulso-panel rounded-tarjeta border border-line bg-raised px-4 py-3"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-ink">
-                  {m.nombre ?? m.email ?? 'Sin nombre'}
-                </span>
-                {m.email && m.nombre && <span className="block truncate text-xs text-muted">{m.email}</span>}
-              </span>
-              {/* Cambiar el rol (#460). `POST /roles/assign` existía desde
-                  #73 y no la llamaba nadie: el rol con el que alguien entró
-                  era el rol que tenía para siempre, y la única salida era
-                  quitarle el acceso y volver a invitarlo. */}
-              {roles.some((r) => r.id) ? (
-                <Select
-                  value={roles.find((r) => r.name === m.rol)?.id ?? ''}
-                  onValueChange={(id) => void cambiarRol(m, id)}
-                  disabled={cambiando === m.userId}
-                >
-                  <SelectTrigger className="h-9 w-40 bg-field text-sm" aria-label={`Rol de ${m.nombre ?? m.email ?? 'esta persona'}`}>
-                    <SelectValue placeholder={m.rol} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {roles.map((r) => (
-                      <SelectItem key={r.id} value={r.id}>
-                        {r.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Badge role="neutral">{m.rol}</Badge>
-              )}
-              <span className="text-xs text-muted">desde el {cuando(m.desde)}</span>
-              <Button
-                variant="fantasma"
-                size="chico"
-                disabled={quitando === m.userId}
-                onClick={() => void quitar(m)}
-              >
-                Quitar acceso
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </div>
+          <section className={styles.panel} aria-labelledby="equipo-acceso">
+            <h2 id="equipo-acceso" className={styles.titulo}>
+              <UsersRound aria-hidden /> Con acceso ({datos.miembros.length})
+            </h2>
+            {datos.miembros.length === 0 ? (
+              <p className={styles.sinFilas}>Las personas aparecerán aquí cuando tengan acceso al negocio.</p>
+            ) : (
+              <ul className={styles.lista}>
+                {datos.miembros.map((m) => (
+                  <li key={m.userId} className={`${styles.fila} ${styles.miembro}`}>
+                    <div className={styles.identidad}>
+                      <strong>{m.nombre ?? m.email ?? 'Sin nombre'}</strong>
+                      {m.email && m.nombre && <p className={styles.detalle}>{m.email}</p>}
+                      <p className={styles.detalle}>Desde el <time className="dato" dateTime={m.desde}>{cuando(m.desde)}</time></p>
+                    </div>
+                    <div className={styles.accionesFila}>
+                      {pudoCargarRoles ? (
+                        <Select
+                          value={roles.find((r) => r.name === m.rol)?.id ?? ''}
+                          onValueChange={(id) => void cambiarRol(m, id)}
+                          disabled={cambiando === m.userId}
+                        >
+                          <SelectTrigger className={styles.rolMiembro} aria-label={`Rol de ${m.nombre ?? m.email ?? 'esta persona'}`}>
+                            <SelectValue placeholder={m.rol} />
+                          </SelectTrigger>
+                          <SelectContent className={styles.opciones}>
+                            {roles.map((r) => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Badge role="neutral">{m.rol}</Badge>
+                      )}
+                      <Button
+                        className={`${styles.accionDiscreta} ${styles.accionPeligro}`}
+                        variant="fantasma"
+                        size="chico"
+                        disabled={quitando === m.userId}
+                        title={`Quitar acceso a ${m.nombre ?? m.email ?? 'esta persona'}`}
+                        onClick={() => void quitar(m)}
+                      >
+                        Quitar acceso
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-      {datos.invitaciones.length > 0 && (
-        <div className="flex flex-col gap-3">
-          <h2 className="text-base font-bold text-ink">Invitaciones sin usar</h2>
-          <ul className="flex flex-col gap-2">
-            {datos.invitaciones.map((i) => (
-              <li
-                key={i.id}
-                className="flex flex-wrap items-center gap-x-4 gap-y-2 pulso-panel rounded-tarjeta border border-line bg-raised px-4 py-3"
-              >
-                <span className="min-w-0 flex-1 truncate text-sm text-ink">{i.email ?? i.phone}</span>
-                <Badge role="neutral">{i.rol}</Badge>
-                {i.vencida ? (
-                  <Badge role="warn">Vencida</Badge>
-                ) : (
-                  <span className="text-xs text-muted">vence el {cuando(i.expiraEl)}</span>
-                )}
-                <Button
-                  variant="fantasma"
-                  size="chico"
-                  disabled={quitando === i.id}
-                  onClick={() => void cancelar(i)}
-                >
-                  Cancelar
-                </Button>
-              </li>
-            ))}
-          </ul>
+          <section className={styles.panel} aria-labelledby="equipo-pendientes">
+            <h2 id="equipo-pendientes" className={styles.titulo}><Mail aria-hidden /> Invitaciones sin usar</h2>
+            {datos.invitaciones.length === 0 ? (
+              <p className={styles.sinFilas}>Aquí verás las invitaciones que todavía no se han usado.</p>
+            ) : (
+              <ul className={styles.lista}>
+                {datos.invitaciones.map((i) => (
+                  <li key={i.id} className={styles.fila}>
+                    <div className={styles.identidad}>
+                      <strong>{i.email ?? i.phone}</strong>
+                      <p className={styles.detalle}>
+                        {i.vencida
+                          ? <Badge role="warn">Vencida</Badge>
+                          : <>Vence el <time className="dato" dateTime={i.expiraEl}>{cuando(i.expiraEl)}</time></>}
+                      </p>
+                    </div>
+                    <div className={styles.accionesFila}>
+                      <Badge role="neutral">{i.rol}</Badge>
+                      <Button
+                        className={styles.accionDiscreta}
+                        variant="fantasma"
+                        size="chico"
+                        disabled={quitando === i.id}
+                        onClick={() => void cancelar(i)}
+                      >
+                        Cancelar
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
       )}
-    </section>
+    </div>
   );
 }

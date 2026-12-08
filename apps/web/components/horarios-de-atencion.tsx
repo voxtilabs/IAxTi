@@ -1,11 +1,13 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, Info, Plus, Trash2 } from 'lucide-react';
 import {
   AvisoResultado,
   Button,
+  Formulario,
   Input,
+  MarcaJelly,
   Select,
   SelectContent,
   SelectItem,
@@ -18,6 +20,7 @@ import { apiFetch, avisoDe } from '../lib/api';
 import { AvisoDeCarga } from './aviso-de-carga';
 import { PanelCargando } from './panel-cargando';
 import { useCarga } from './use-carga';
+import estilos from './agenda.module.css';
 
 /**
  * Los horarios en que atiendo (#460).
@@ -101,16 +104,18 @@ export function HorariosDeAtencion() {
     }
   }
 
-  const marco = 'mt-8 rounded-campo border border-line bg-rest p-4';
+  const marco = `${estilos.ajuste} ${estilos.horario}`;
   const titulo = 'Horario de atención';
+  const encabezado = (
+    <header className={estilos.encabezadoAjuste}>
+      <h2 className={estilos.tituloSeccion}><CalendarClock aria-hidden="true" /> {titulo}</h2>
+      <p className={estilos.descripcion}>Define en qué horarios la Bandeja y el asistente pueden ofrecer citas.</p>
+    </header>
+  );
 
   if (carga.estado === 'nada-que-pedir') return null;
-  // 798 px MEDIDOS, repartidos en cinco barras: el panel cargado con las
-  // cinco franjas de lunes a viernes mide 864. A ojo le había puesto 196 —se
-  // quedaba a 600 px del contenido—, y 600 px de salto no es un detalle: es la
-  // mitad de la pantalla de un celular moviéndose de golpe.
   if (carga.estado === 'cargando') {
-    return <PanelCargando etiqueta={titulo} className={marco} alto={798} filas={5} superficie="rest" />;
+    return <PanelCargando etiqueta={titulo} className={`${marco} ${estilos.cargaHorarios}`} alto={268} filas={5} />;
   }
   if (carga.estado !== 'ok') {
     // El 403 lleva frase acá, y es el único de los cinco paneles que la lleva:
@@ -119,7 +124,7 @@ export function HorariosDeAtencion() {
     // a alguien buscando una configuración que sí existe pero no es suya.
     return (
       <section aria-label={titulo} className={marco}>
-        <h2 className="text-base font-bold text-ink">{titulo}</h2>
+        {encabezado}
         <div className="mt-2">
           <AvisoDeCarga
             carga={carga}
@@ -134,107 +139,107 @@ export function HorariosDeAtencion() {
 
   return (
     <section aria-label={titulo} aria-busy={recargando} className={marco}>
-      <p className="flex items-center gap-2">
-        <CalendarClock aria-hidden className="size-4 text-muted" />
-        <span className="rotulo">Horarios en que atiendes</span>
-      </p>
-      <p className="mt-1 max-w-prose text-sm text-body">
-        De acá salen las horas que se ofrecen, en la bandeja y también cuando las ofrece el
-        asistente. Sin un horario definido, la agenda ofrece lo que quedó por defecto.
-      </p>
+      {encabezado}
 
       {aviso && <AvisoResultado tono="error">{aviso}</AvisoResultado>}
 
-      {franjas.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">Todavía no defines ninguno.</p>
-      ) : (
-        <ul className="mt-3 flex flex-col gap-2">
-          {franjas.map((f) => (
-            <li key={f.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-campo border border-line bg-bg px-3 py-2 text-sm">
-              <span className="w-24 font-medium text-ink">{DIAS[f.weekday]}</span>
-              <span className="dato text-body">{f.inicio} a {f.fin}</span>
-              <span className="text-muted">
-                citas de {f.duracion} min
-                {f.respiro > 0 && `, ${f.respiro} de respiro`}
-              </span>
-              <Button
-                variant="fantasma"
-                size="chico"
-                className="ml-auto"
-                disabled={ocupado === f.id}
-                onClick={() => void quitar(f)}
-              >
-                {ocupado === f.id ? 'Quitando…' : 'Quitar'}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <form onSubmit={agregar} className="mt-4 flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Día
-          <Select
-            value={String(form.weekday)}
-            onValueChange={(valor) => setForm({ ...form, weekday: Number(valor) })}
-          >
-            <SelectTrigger className="h-control w-40 bg-field text-base">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {DIAS.map((d, i) => (
-                <SelectItem key={d} value={String(i)}>{d}</SelectItem>
+      <div className={estilos.horarioCuerpo}>
+        <div className={estilos.horarioListado}>
+          <h3 className={estilos.subtituloAjuste}>Franjas guardadas</h3>
+          {franjas.length === 0 ? (
+            <div className={estilos.sinFranjas}>
+              <MarcaJelly className={estilos.marcaVacia} />
+              <p className={estilos.tituloSinFranjas}>Aún no tienes franjas guardadas.</p>
+              <p className={estilos.descripcion}>La agenda usa el horario predeterminado hasta que agregues una.</p>
+            </div>
+          ) : (
+            <ul className={estilos.franjas}>
+              {franjas.map((f) => (
+                <li key={f.id} className={estilos.franja}>
+                  <span className={estilos.franjaDia}>{DIAS[f.weekday]}</span>
+                  <span className={estilos.franjaHora}>{f.inicio} – {f.fin}</span>
+                  <span className={estilos.franjaMedida}>
+                    {f.duracion} min{f.respiro > 0 && ` · ${f.respiro} min de respiro`}
+                  </span>
+                  <Button
+                    variant="fantasma"
+                    size="chico"
+                    className={`${estilos.accion} ${estilos.quitar}`}
+                    disabled={Boolean(ocupado)}
+                    onClick={() => void quitar(f)}
+                  >
+                    <Trash2 aria-hidden="true" /> {ocupado === f.id ? 'Quitando…' : 'Quitar'}
+                  </Button>
+                </li>
               ))}
-            </SelectContent>
-          </Select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Desde
-          <Input
-            type="time"
-            className="dato w-32"
-            value={form.inicio}
-            onChange={(e) => setForm({ ...form, inicio: e.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Hasta
-          <Input
-            type="time"
-            className="dato w-32"
-            value={form.fin}
-            onChange={(e) => setForm({ ...form, fin: e.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Cada cita dura
-          <Input
-            type="number"
-            min={5}
-            max={480}
-            className="dato w-24"
-            value={form.duracion}
-            onChange={(e) => setForm({ ...form, duracion: Number(e.target.value) })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Respiro entre citas
-          <Input
-            type="number"
-            min={0}
-            max={240}
-            className="dato w-24"
-            value={form.respiro}
-            onChange={(e) => setForm({ ...form, respiro: Number(e.target.value) })}
-          />
-        </label>
-        <Button type="submit" disabled={ocupado === 'nueva'}>
-          {ocupado === 'nueva' ? 'Agregando…' : 'Agregar horario'}
-        </Button>
-        <span className="w-full text-xs text-muted">
-          Quitar un horario no cancela las citas que ya estaban tomadas: siguen en la agenda.
-        </span>
-      </form>
+            </ul>
+          )}
+        </div>
+
+        <Formulario onSubmit={agregar} aria-label="Agregar una franja" className={estilos.horarioForm}>
+          <h3 className={estilos.subtituloAjuste}>Agregar una franja</h3>
+          <label className={`${estilos.campo} ${estilos.diaCampo}`}>
+            Día
+            <Select
+              value={String(form.weekday)}
+              onValueChange={(valor) => setForm({ ...form, weekday: Number(valor) })}
+            >
+              <SelectTrigger aria-label="Día">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DIAS.map((d, i) => (
+                  <SelectItem key={d} value={String(i)}>{d}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className={estilos.campo}>
+            Desde
+            <Input
+              type="time"
+              required
+              value={form.inicio}
+              onChange={(e) => setForm({ ...form, inicio: e.target.value })}
+            />
+          </label>
+          <label className={estilos.campo}>
+            Hasta
+            <Input
+              type="time"
+              required
+              value={form.fin}
+              onChange={(e) => setForm({ ...form, fin: e.target.value })}
+            />
+          </label>
+          <label className={estilos.campo}>
+            <span>Cada cita dura <span className={estilos.unidad}>(min)</span></span>
+            <Input
+              type="number"
+              min={5}
+              max={480}
+              value={form.duracion}
+              onChange={(e) => setForm({ ...form, duracion: Number(e.target.value) })}
+            />
+          </label>
+          <label className={estilos.campo}>
+            <span>Respiro entre citas <span className={estilos.unidad}>(min)</span></span>
+            <Input
+              type="number"
+              min={0}
+              max={240}
+              value={form.respiro}
+              onChange={(e) => setForm({ ...form, respiro: Number(e.target.value) })}
+            />
+          </label>
+          <Button type="submit" size="chico" variant="secundario" className={estilos.agregar} disabled={Boolean(ocupado)}>
+            <Plus aria-hidden="true" /> {ocupado === 'nueva' ? 'Agregando…' : 'Agregar horario'}
+          </Button>
+        </Formulario>
+      </div>
+      <p className={`${estilos.pieFormulario} ${estilos.notaHorario}`}>
+        <Info aria-hidden="true" /> <span>Quitar un horario no cancela las citas ya agendadas.</span>
+      </p>
     </section>
   );
 }

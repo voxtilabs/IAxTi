@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { Badge, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, useSession } from '@iaxti/ui/react';
 import { SelectorDeAsistente, useAsistenteElegido } from './selector-de-asistente';
 import { apiFetch } from '../lib/api';
+import estilos from './ajustes-de-operacion.module.css';
 
 // Modo autónomo (#49): la IA responde sola SOLO por horario o marca manual
 // — jamás por defecto. Aquí viven el horario y los guardrails del tenant.
@@ -24,7 +25,15 @@ interface AgenteDto {
   };
 }
 
-const DIAS = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
+const DIAS = [
+  { letra: 'D', nombre: 'Domingo' },
+  { letra: 'L', nombre: 'Lunes' },
+  { letra: 'M', nombre: 'Martes' },
+  { letra: 'X', nombre: 'Miércoles' },
+  { letra: 'J', nombre: 'Jueves' },
+  { letra: 'V', nombre: 'Viernes' },
+  { letra: 'S', nombre: 'Sábado' },
+];
 
 export function ModoAutonomo() {
   const { config, session } = useSession();
@@ -36,7 +45,8 @@ export function ModoAutonomo() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [guardado, setGuardado] = useState(false);
 
-  if (!tenant || asistentes === null) return <div className="mt-4 max-w-xl"><Skeleton className="h-24" /></div>;
+  if (!tenant) return null;
+  if (asistentes === null) return <section className={estilos.panel} aria-label="Modo autónomo" aria-busy="true"><Skeleton className="h-24" /></section>;
   if (!agente) return null;
 
   const hours = agente.autonomousHours ?? {};
@@ -59,29 +69,31 @@ export function ModoAutonomo() {
   };
 
   return (
-    <div className="mt-4 max-w-xl pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <span className="rotulo">Modo autónomo</span>
-        <SelectorDeAsistente asistentes={asistentes} elegidoId={agente.id} onElegir={elegir} />
-        {agente.defaultMode === 'autonomous' ? (
-          <Badge role="warn"><Bot className="mr-1 inline-block size-3 align-[-0.1em]" aria-hidden />Por horario</Badge>
-        ) : (
-          <Badge role="neutral">Solo sugiere</Badge>
-        )}
+    <section className={`${estilos.panel} ${estilos.grupo}`} aria-label="Modo autónomo">
+      <div className={estilos.cabeceraPanel}>
+        <h3 className={estilos.titulo}><Bot aria-hidden="true" /> Modo autónomo</h3>
+        <div className={estilos.opciones}>
+          <SelectorDeAsistente asistentes={asistentes} elegidoId={agente.id} onElegir={elegir} />
+          {agente.defaultMode === 'autonomous' ? (
+            <Badge role="warn">Por horario</Badge>
+          ) : (
+            <Badge role="neutral">Solo sugiere</Badge>
+          )}
+        </div>
       </div>
-      <p className="mt-2 text-sm text-muted">
+      <p className={estilos.ayuda}>
         {agente.name} responde sola únicamente dentro del horario que definas aquí, o cuando tú
         enciendas el piloto automático en una conversación. Nunca por defecto. Ante enojo, temas de
         dinero fuera de rango o &quot;quiero hablar con una persona&quot;, te la pasa de vuelta y avisa.
       </p>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <span className="text-sm text-body">Cuando nadie mira</span>
+      <label className={estilos.campo}>
+        <span>Cuando nadie mira</span>
         <Select
           value={agente.defaultMode}
           onValueChange={(v) => void guardar({ defaultMode: v as AgenteDto['defaultMode'] })}
         >
-          <SelectTrigger aria-label="Modo por defecto" className="w-72">
+          <SelectTrigger aria-label="Modo por defecto" className={estilos.valorCompleto}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -90,35 +102,37 @@ export function ModoAutonomo() {
             <SelectItem value="off">Apagada</SelectItem>
           </SelectContent>
         </Select>
-      </div>
+      </label>
 
       {agente.defaultMode === 'autonomous' && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="Desde"
-            type="time"
-            className="w-28"
-            defaultValue={hours.start ?? '19:00'}
-            onBlur={(e) => void guardar({ autonomousHours: { ...hours, start: e.target.value, days: dias } })}
-          />
-          <span className="text-sm text-muted">a</span>
-          <Input
-            aria-label="Hasta"
-            type="time"
-            className="w-28"
-            defaultValue={hours.end ?? '09:00'}
-            onBlur={(e) => void guardar({ autonomousHours: { ...hours, end: e.target.value, days: dias } })}
-          />
-          <span className="ml-2 flex gap-1">
+        <fieldset key={`horario-${agente.id}`} className={estilos.campo}>
+          <legend>Horario autónomo</legend>
+          <span className={estilos.horario}>
+            <Input
+              aria-label="Desde"
+              type="time"
+              defaultValue={hours.start ?? '19:00'}
+              onBlur={(e) => void guardar({ autonomousHours: { ...hours, start: e.target.value, days: dias } })}
+            />
+            <span aria-hidden="true" className="text-muted">a</span>
+            <Input
+              aria-label="Hasta"
+              type="time"
+              defaultValue={hours.end ?? '09:00'}
+              onBlur={(e) => void guardar({ autonomousHours: { ...hours, end: e.target.value, days: dias } })}
+            />
+          </span>
+          <span className={`${estilos.opciones} ${estilos.diasAutonomos}`}>
             {DIAS.map((d, i) => (
               <button
-                key={d}
+                key={d.nombre}
                 type="button"
+                aria-label={d.nombre}
                 aria-pressed={dias.includes(i)}
-                className={`h-8 w-8 rounded-boton border text-xs font-bold ${
+                className={`border text-xs font-semibold ${
                   dias.includes(i)
                     ? 'border-action bg-action-soft text-action-text'
-                    : 'border-line bg-bg text-faint'
+                    : 'border-line bg-bg text-muted'
                 }`}
                 onClick={() =>
                   void guardar({
@@ -129,15 +143,15 @@ export function ModoAutonomo() {
                   })
                 }
               >
-                {d}
+                {d.letra}
               </button>
             ))}
           </span>
-        </div>
+        </fieldset>
       )}
 
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className="flex flex-col gap-1 text-sm text-body">
+      <div key={`limites-${agente.id}`} className={estilos.limitesAutonomia}>
+        <label className={estilos.campo}>
           Confianza mínima
           <Input
             type="number" min={0.1} max={1} step={0.05}
@@ -145,7 +159,7 @@ export function ModoAutonomo() {
             onBlur={(e) => void guardar({ limits: { ...limits, confidence_threshold: Number(e.target.value) } } as Partial<AgenteDto>)}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm text-body">
+        <label className={estilos.campo}>
           Turnos sin avanzar
           <Input
             type="number" min={2} max={20}
@@ -153,7 +167,7 @@ export function ModoAutonomo() {
             onBlur={(e) => void guardar({ limits: { ...limits, max_agent_turns: Number(e.target.value) } } as Partial<AgenteDto>)}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm text-body">
+        <label className={estilos.campo}>
           Tope de dinero (CLP)
           <Input
             type="number" min={0} step={1000}
@@ -170,6 +184,6 @@ export function ModoAutonomo() {
           {aviso}
         </AvisoResultado>
       )}
-    </div>
+    </section>
   );
 }

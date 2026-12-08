@@ -83,37 +83,36 @@ test.describe('la barra lateral tiene destinos', () => {
         'llamada falló, o el registro no trae módulos activos.',
     ).toBeGreaterThan(3);
 
-    // Lo que motivó el #635: las 17 pantallas de configuración quedaban detrás
-    // de un rótulo idéntico a los que NO se pueden tocar, y ahí viven conectar
-    // WhatsApp y prender la IA. Se cuenta lo que se VE, no lo que trae la API.
-    for (const seccion of ['Inteligencia', 'Canales', 'Tu negocio', 'Cuenta']) {
-      await expect(
-        page.getByRole('link', { name: seccion, exact: true }),
-        `"${seccion}" no está a la vista en la barra: la configuración volvió a ` +
-          'quedar escondida detrás de un rótulo.',
-      ).toBeVisible();
-    }
+    await expect(page.getByRole('button', { name: 'Perfil', exact: true })).toBeVisible();
   });
 
-  test('el grupo que se pliega SE VE que se pliega, y se recuerda', async ({ page }) => {
+  test('la barra abre los ajustes reales sobre la vista actual y recupera el foco', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
-    const boton = page.getByRole('button', { name: /^Configuración \(/ });
-    // Es un control, no un rótulo: tiene rol de botón y dice si está abierto.
-    await expect(boton).toHaveAttribute('aria-expanded', 'true');
-    await expect(boton.locator('svg')).toBeVisible();
-
-    await boton.click();
-    await expect(boton).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.getByRole('link', { name: 'Canales', exact: true })).toHaveCount(0);
-
-    // Y se recuerda: antes era useState a secas y se volvía a plegar en cada
-    // navegación, así que abrirlo no servía de nada dos clics después.
     await page.goto('/contactos');
-    await expect(page.getByRole('button', { name: /^Configuración \(/ })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    const url = page.url();
+    const boton = page.getByRole('button', { name: 'Perfil', exact: true });
+    const perfil = page.getByRole('menu', { name: 'Perfil', exact: true });
+    await expect(boton).toHaveAttribute('aria-expanded', 'false');
+    await boton.press('Enter');
+    await expect(perfil.getByRole('menuitem', { name: 'Cerrar sesión', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(boton).toBeFocused();
+    await boton.click();
+    await perfil.getByRole('menuitem', { name: 'Configuración', exact: true }).click();
+    const configuracion = page.getByRole('dialog', { name: 'Configuración', exact: true });
+    const secciones = configuracion.getByRole('navigation', { name: 'Secciones de configuración' });
+    await expect(secciones.getByRole('button', { name: 'Perfil', exact: true })).toBeVisible();
+    for (const seccion of ['Equipo', 'Roles', 'Avisos']) {
+      await expect(secciones.getByRole('button', { name: seccion, exact: true })).toBeVisible();
+    }
+    await secciones.getByRole('button', { name: 'Equipo', exact: true }).click();
+    await expect(configuracion.getByRole('heading', { name: 'Tu equipo' })).toBeVisible();
+    await expect(page).toHaveURL(url);
+    await page.keyboard.press('Escape');
+    await expect(configuracion).toBeHidden();
+    await expect(boton).toHaveAttribute('aria-expanded', 'false');
+    await expect(boton).toBeFocused();
+    await expect(page).toHaveURL(url);
   });
 
   test('en celular se puede abrir', async ({ page }) => {
@@ -127,5 +126,15 @@ test.describe('la barra lateral tiene destinos', () => {
     console.log(`celular · destinos tras abrir (${items.length}):`, JSON.stringify(items));
     await page.screenshot({ path: 'e2e/capturas/barra-celular.png' });
     expect(items.length).toBeGreaterThan(3);
+
+    const barra = page.getByRole('dialog', { name: 'Menú principal', exact: true });
+    await barra.getByRole('button', { name: 'Perfil', exact: true }).click();
+    await page.getByRole('menu', { name: 'Perfil', exact: true }).getByRole('menuitem', { name: 'Configuración', exact: true }).click();
+    const configuracion = page.getByRole('dialog', { name: 'Configuración', exact: true });
+    await expect(configuracion).toBeVisible();
+    await expect(barra).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(configuracion).toBeHidden();
+    await expect(abrir).toBeFocused();
   });
 });

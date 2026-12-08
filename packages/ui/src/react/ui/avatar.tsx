@@ -11,8 +11,8 @@ export interface AvatarProps extends HTMLAttributes<HTMLDivElement> {
 
 export function iniciales(nombre?: string | null, fallback = '?'): string {
   if (!nombre?.trim()) return fallback.replace(/[^0-9A-Za-z+]/g, '').slice(-2) || '?';
-  const partes = nombre.trim().split(/\s+/);
-  return ((partes[0]?.[0] ?? '') + (partes[1]?.[0] ?? '')).toUpperCase() || '?';
+  const partes = nombre.trim().split(/\s+/, 2);
+  return partes.map((parte) => Array.from(parte)[0]).join('').toUpperCase() || '?';
 }
 
 export function Avatar({ nombre, fallback = '?', size = 'normal', className, ...props }: AvatarProps) {

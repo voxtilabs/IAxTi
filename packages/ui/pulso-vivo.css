@@ -38,7 +38,6 @@ body { background: var(--canvas); font-size: 15px; }
 .pulso-brand .pulso-jelly { width: 43px; }
 .pulso-brand-name { font: 800 31px/1 'Outfit', sans-serif; letter-spacing: -.055em; }
 .pulso-brand-caption { display: block; margin-top: 4px; color: var(--text-muted); font-size: 9px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; }
-.marca-pie svg { height: 21px; width: auto; max-width: 100%; }
 .group[data-collapsible="icon"] [data-sidebar="header"] { padding: 16px 8px; }
 .group[data-collapsible="icon"] [data-sidebar="content"] { padding-inline: 0; }
 .group[data-collapsible="icon"] [data-sidebar="footer"] { padding-inline: 8px; }
@@ -354,17 +353,6 @@ body { background: var(--canvas); font-size: 15px; }
 .pulso-chart .recharts-cartesian-grid line { stroke: var(--border); }
 .pulso-chart .recharts-reference-line line { stroke: var(--text-muted); }
 
-/* Dashboard IAxTi · Portada y tarjetas del inicio (#517 / ADR-0021). */
-[data-mode="noche"] [data-sidebar="menu-button"][data-active="true"] {
-  color: rgb(255 255 255);
-  background: rgb(22 34 68);
-  box-shadow: 0 0 16px rgb(61 90 254 / 0.18), inset 0 0 0 1px rgb(42 75 140);
-  border-radius: 14px;
-}
-[data-mode="noche"] [data-sidebar="menu-button"][data-active="true"] > svg {
-  color: rgb(61 90 254);
-}
-
 .pulso-topbar-pill {
   display: inline-flex;
   align-items: center;
@@ -402,6 +390,80 @@ body { background: var(--canvas); font-size: 15px; }
   color: var(--text);
 }
 
+/* Noche IAxTi: niveles mates e índigo reservado para acciones y selección. */
+[data-mode="noche"] .pulso-topbar {
+  height: 64px;
+  background: var(--panel);
+}
+
+[data-mode="noche"] .pulso-topbar :is(.pulso-topbar-pill, .pulso-topbar-icon-btn) {
+  border-radius: 9px;
+  background: transparent;
+}
+
+[data-mode="noche"] .pulso-topbar :is(.pulso-topbar-pill, .pulso-topbar-icon-btn):hover {
+  background: var(--bg-rest);
+}
+
+[data-mode="noche"] .pulso-topbar :is(.pulso-topbar-pill, .pulso-topbar-icon-btn) > svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.7;
+  flex-shrink: 0;
+}
+
+[data-mode="noche"] .pulso-workspace [data-variant="floating"] [data-sidebar="sidebar"] {
+  border-radius: 14px;
+}
+
+[data-mode="noche"] :is(.pulso-workspace, [data-sidebar="sidebar"][data-mobile="true"]) [data-sidebar="menu-button"] {
+  border-radius: 8px;
+}
+
+[data-mode="noche"] :is(.pulso-workspace, [data-sidebar="sidebar"][data-mobile="true"]) [data-sidebar="menu-button"]:hover {
+  color: var(--text);
+  background: var(--bg-rest);
+}
+
+[data-mode="noche"] :is(.pulso-workspace, [data-sidebar="sidebar"][data-mobile="true"]) [data-sidebar="menu-button"][data-active="true"] {
+  color: var(--text);
+  background: var(--bg-rest);
+  box-shadow: inset 2px 0 0 var(--action-text);
+}
+
+[data-mode="noche"] :is(.pulso-workspace, [data-sidebar="sidebar"][data-mobile="true"]) [data-sidebar="menu-button"][data-active="true"] > svg {
+  color: var(--action-text);
+}
+
+[data-mode="noche"] .pulso-workspace :is(.pulso-panel, .pulso-dash-card, .pulso-embudo-card) {
+  border-radius: 14px;
+}
+
+[data-mode="noche"] .pulso-inbox :is(.pulso-inbox-list, .pulso-inbox-detail, .pulso-chat-header) {
+  background: var(--panel);
+  border-color: var(--border);
+}
+
+[data-mode="noche"] .pulso-inbox-list .pulso-inbox-threads {
+  gap: 0;
+  padding: 4px 9px;
+}
+
+[data-mode="noche"] .pulso-inbox-threads > li + li {
+  border-top: 1px solid var(--border);
+}
+
+[data-mode="noche"] .pulso-inbox-list .pulso-conversation {
+  border-radius: 8px;
+  border-bottom-color: transparent;
+}
+
+[data-mode="noche"] .pulso-inbox-list .pulso-conversation[aria-current="true"] {
+  border-color: var(--action-soft-br);
+  box-shadow: inset 2px 0 0 var(--action-text);
+}
+
+/* Dashboard IAxTi · Portada y tarjetas del inicio (#517 / ADR-0021). */
 .pulso-dash-hero {
   display: flex;
   align-items: center;
@@ -433,6 +495,13 @@ body { background: var(--canvas); font-size: 15px; }
   background: linear-gradient(90deg, rgb(147 231 231), rgb(75 177 225));
   box-shadow: 0 0 10px rgb(36 208 231 / 0.7);
   margin: 10px auto 18px;
+}
+
+[data-mode="noche"] .pulso-dash-indicator {
+  width: 32px;
+  height: 2px;
+  background: var(--action-text);
+  box-shadow: none;
 }
 
 .pulso-dash-card {

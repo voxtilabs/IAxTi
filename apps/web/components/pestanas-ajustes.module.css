@@ -1,0 +1,43 @@
+.navegacion {
+  max-inline-size: 100%;
+  margin-block-end: 16px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  box-shadow: inset 0 -1px var(--border);
+}
+
+.pestanas {
+  display: flex;
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+
+.enlace {
+  display: inline-flex;
+  min-block-size: 40px;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 7px;
+  border-block-end: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.enlace:hover {
+  background: var(--bg-rest);
+  color: var(--text);
+}
+
+.enlace[aria-current='page'] {
+  border-block-end-color: currentColor;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.enlace:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}

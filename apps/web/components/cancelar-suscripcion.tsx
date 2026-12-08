@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { CircleCheck, CircleMinus } from 'lucide-react';
 import {
-  AvisoResultado,
   Button,
   Dialog,
   DialogContent,
@@ -10,11 +10,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
   Input,
   useSession,
 } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch } from '../lib/api';
+import styles from './ajustes-cuenta.module.css';
 
 /**
  * Cancelar en un clic (#460, SPEC §6).
@@ -78,37 +80,37 @@ export function CancelarSuscripcion({ onCancelada }: { onCancelada?: () => void 
 
   if (hecho) {
     return (
-      <section className="mt-4 rounded-campo border border-line bg-rest p-4">
-        <p className="rotulo">Suscripción cancelada</p>
-        <p className="mt-1 max-w-prose text-sm text-body">{hecho.mensaje}</p>
-        <p className="mt-2 text-sm text-muted">
-          Te descargamos tu archivo con todo lo tuyo. Si se perdió, lo puedes volver a bajar en
-          «Llevarte tus datos» mientras la cuenta siga abierta.
-        </p>
+      <section className={styles.accionCuenta} role="status">
+        <CircleCheck aria-hidden />
+        <div>
+          <h3 className="text-sm font-semibold text-ink">Suscripción cancelada</h3>
+          <p className="mt-1 max-w-prose text-sm text-body">{hecho.mensaje}</p>
+          <p className={styles.ayuda}>
+            Tu archivo también queda disponible en «Llevarte tus datos» mientras la cuenta siga abierta.
+          </p>
+        </div>
       </section>
     );
   }
 
   return (
-    <section className="mt-4 rounded-campo border border-line bg-rest p-4">
-      <p className="rotulo">Cancelar la suscripción</p>
-      <p className="mt-1 max-w-prose text-sm text-body">
-        Se cancela acá mismo, sin llamar a nadie. La cuenta queda activa hasta el final del período
-        que ya pagaste y después pasa a solo lectura: tus conversaciones y contactos siguen ahí,
-        pero no se envían mensajes.
-      </p>
-      <Button className="mt-3" variant="secundario" onClick={() => setAbierto(true)}>
-        Cancelar mi suscripción
-      </Button>
-
-      {aviso && (
-        <AvisoResultado tono="error" persistente>
-          {aviso}
-        </AvisoResultado>
-      )}
+    <section className={styles.accionCuenta} aria-labelledby="facturacion-cancelar">
+      <CircleMinus aria-hidden />
+      <div>
+        <h3 id="facturacion-cancelar" className="text-sm font-semibold text-ink">Cancelar la suscripción</h3>
+        <p className={styles.ayuda}>
+          La cuenta sigue activa hasta el final del período pagado. Después puedes consultar tus
+          conversaciones y contactos en modo de solo lectura.
+        </p>
+      </div>
 
       <Dialog open={abierto} onOpenChange={setAbierto}>
-        <DialogContent>
+        <DialogTrigger asChild>
+          <Button className={`${styles.accionDiscreta} ${styles.accionPeligro}`} variant="fantasma">
+            Cancelar mi suscripción
+          </Button>
+        </DialogTrigger>
+        <DialogContent className={styles.dialogoCancelar}>
           <DialogHeader>
             <DialogTitle>Cancelar la suscripción</DialogTitle>
             <DialogDescription>
@@ -124,11 +126,12 @@ export function CancelarSuscripcion({ onCancelada }: { onCancelada?: () => void 
               placeholder="Nos sirve para mejorar"
             />
           </label>
+          {aviso && <p role="alert" className="text-sm text-bad-text">{aviso}</p>}
           <DialogFooter>
             <Button variant="secundario" onClick={() => setAbierto(false)}>
               Mejor no
             </Button>
-            <Button disabled={ocupado} onClick={() => void cancelar()}>
+            <Button variant="destructivo" disabled={ocupado} onClick={() => void cancelar()}>
               {ocupado ? 'Cancelando…' : 'Cancelar y descargar mis datos'}
             </Button>
           </DialogFooter>

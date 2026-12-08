@@ -1,13 +1,19 @@
 'use client';
 
-import { AvisoResultado, EncabezadoDePagina, EstadoVacio, Formulario } from '@iaxti/ui/react';
-
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Badge, Button, Input, Skeleton, useSession } from '@iaxti/ui/react';
+import { useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import {
+  CheckCircle2, CircleAlert, CircleHelp, CircleMinus, Code, FlaskConical, MessageSquare,
+  PanelsTopLeft, Plug, Power, RotateCw, Send, Unplug, type LucideIcon,
+} from 'lucide-react';
+import { AvisoResultado, Badge, Button, EncabezadoDePagina, EstadoVacio, Formulario, Input, Skeleton, nombreCanal, useSession } from '@iaxti/ui/react';
 import type { BadgeRole } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, avisoDe, type Aviso } from '../lib/api';
 import { ConectarCanalesMeta } from './conectar-canales-meta';
+import { IconoDeMarca } from './icono-de-marca';
+import { AvisoDeCarga } from './aviso-de-carga';
+import { useCarga } from './use-carga';
+import estilos from './canales.module.css';
 
 // La pantalla de canales (#45): el estado del número EXPLICADO — un número
 // bloqueado por Meta deja al cliente sin su canal de ventas.
@@ -58,11 +64,29 @@ interface CanalDto {
   numbers: NumeroDto[];
 }
 
-const ESTADO_CANAL: Record<CanalDto['state'], { label: string; role: BadgeRole; ayuda: string }> = {
-  connecting: { label: 'Conectando', role: 'neutral', ayuda: 'Terminando la conexión con el proveedor.' },
-  active: { label: 'Activo', role: 'good', ayuda: 'Recibiendo y enviando con normalidad.' },
-  degraded: { label: 'Degradado', role: 'warn', ayuda: 'Funciona con restricciones: revisa la calidad del número.' },
-  disconnected: { label: 'Desconectado', role: 'bad', ayuda: 'Sin conexión: los mensajes no entran ni salen.' },
+function IconoCanal({ canal }: { canal: string }) {
+  if (canal === 'whatsapp' || canal === 'instagram' || canal === 'messenger') {
+    return <IconoDeMarca servicio={canal} className={estilos.iconoCanal} />;
+  }
+
+  const Icono = canal === 'webchat' ? PanelsTopLeft : canal === 'simulador' ? FlaskConical : Plug;
+  return <Icono aria-hidden="true" className={estilos.iconoCanal} />;
+}
+
+function ErrorDeOperacion({ aviso }: { aviso: Aviso }) {
+  return (
+    <AvisoResultado tono="error" persistente>
+      {aviso.texto}
+      {aviso.rastro && <span className="dato mt-1 block">{aviso.rastro}</span>}
+    </AvisoResultado>
+  );
+}
+
+const ESTADO_CANAL: Record<CanalDto['state'], { label: string; role: BadgeRole; ayuda: string; Icono: LucideIcon }> = {
+  connecting: { label: 'Conectando', role: 'neutral', ayuda: 'Terminando la conexión con el proveedor.', Icono: RotateCw },
+  active: { label: 'Activo', role: 'good', ayuda: 'Recibiendo y enviando con normalidad.', Icono: CheckCircle2 },
+  degraded: { label: 'Degradado', role: 'warn', ayuda: 'Funciona con restricciones: revisa la calidad del número.', Icono: CircleAlert },
+  disconnected: { label: 'Desconectado', role: 'bad', ayuda: 'Sin conexión: los mensajes no entran ni salen.', Icono: CircleMinus },
 };
 
 const CALIDAD: Record<string, { label: string; role: BadgeRole; ayuda: string }> = {
@@ -92,6 +116,7 @@ function ProbarSinNumero() {
   const [texto, setTexto] = useState('Hola! Tienen hora para mañana?');
   const [estado, setEstado] = useState<'inicial' | 'enviando' | 'listo' | 'error'>('inicial');
   const [detalle, setDetalle] = useState<string | null>(null);
+  const titulo = useId();
 
   if (config.env === 'production') return null;
 
@@ -113,16 +138,18 @@ function ProbarSinNumero() {
   }
 
   return (
-    <section className="mt-8 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-      <h2 className="text-lg font-bold text-ink">Probar sin número real</h2>
-      <p className="mt-2 max-w-prose text-sm text-body">
-        Simula un mensaje entrante. Entra por el mismo camino que un WhatsApp de verdad —la misma
-        cola, el mismo copiloto— así que sirve para ver cómo responde el asistente antes de
-        conectar un número.
-      </p>
+    <section className={`${estilos.panel} ${estilos.bloque}`} aria-labelledby={titulo} aria-busy={estado === 'enviando'}>
+      <header className={estilos.cabeceraPanel}>
+        <h2 id={titulo} className={estilos.titulo}><FlaskConical aria-hidden="true" /> Probar sin número real</h2>
+        <p className={estilos.apoyo}>
+          Simula un mensaje entrante. Entra por el mismo camino que un WhatsApp de verdad —la misma
+          cola, el mismo copiloto— así que sirve para ver cómo responde el asistente antes de
+          conectar un número.
+        </p>
+      </header>
 
-      <Formulario onSubmit={enviar} className="mt-4 flex flex-col gap-3">
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+      <Formulario onSubmit={enviar} className={`${estilos.formulario} ${estilos.simulador}`}>
+        <label className={estilos.campo}>
           Desde qué teléfono
           <Input
             required
@@ -131,15 +158,13 @@ function ProbarSinNumero() {
             className="dato"
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
+        <label className={estilos.campo}>
           Qué escribe
           <Input required value={texto} onChange={(e) => setTexto(e.target.value)} />
         </label>
-        <span>
-          <Button type="submit" variant="secundario" disabled={estado === 'enviando'}>
-            {estado === 'enviando' ? 'Enviando…' : 'Simular mensaje'}
-          </Button>
-        </span>
+        <Button type="submit" variant="secundario" className={estilos.accionFormulario} disabled={estado === 'enviando'}>
+          {estado === 'enviando' ? 'Enviando…' : 'Simular mensaje'}
+        </Button>
       </Formulario>
 
       {estado === 'listo' && (
@@ -194,10 +219,10 @@ function Diagnostico({ accountId }: { accountId: string }) {
   const tenant = useSelectedTenant();
   const [datos, setDatos] = useState<DiagnosticoDto | null>(null);
   const [mirando, setMirando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Aviso | null>(null);
 
   const mirar = async () => {
-    if (!session || !tenant) return;
+    if (!session || !tenant || mirando) return;
     setMirando(true);
     setError(null);
     try {
@@ -205,24 +230,33 @@ function Diagnostico({ accountId }: { accountId: string }) {
         await apiFetch<DiagnosticoDto>(config, session, tenant, `/channels/${accountId}/diagnostico`),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No pudimos revisarlo.');
+      setDatos(null);
+      setError(avisoDe(e));
     } finally {
       setMirando(false);
     }
   };
 
   return (
-    <div className="mt-4">
-      <Button variant="secundario" size="chico" onClick={() => void mirar()} disabled={mirando}>
+    <>
+      <Button
+        variant="fantasma"
+        size="chico"
+        className={estilos.diagnostico}
+        aria-busy={mirando}
+        onClick={() => void mirar()}
+        disabled={mirando}
+      >
+        <CircleHelp size={15} aria-hidden="true" />
         {mirando ? 'Revisando…' : datos ? 'Revisar de nuevo' : '¿Por qué no llegan los mensajes?'}
       </Button>
-      {error && <p className="mt-2 text-sm text-bad-text">{error}</p>}
+      {error && <ErrorDeOperacion aviso={error} />}
       {datos && (
-        <ul className="mt-3 flex flex-col gap-2">
+        <ul className={estilos.lista}>
           {datos.pasos.map((paso) => {
             const tono = TONO_DEL_PASO[paso.estado];
             return (
-              <li key={paso.id} className="rounded-campo border border-line bg-bg p-3">
+              <li key={paso.id} className={estilos.interior}>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge role={tono.rol}>{tono.texto}</Badge>
                   <span className="text-sm font-medium text-ink">{paso.titulo}</span>
@@ -241,7 +275,7 @@ function Diagnostico({ accountId }: { accountId: string }) {
           })}
         </ul>
       )}
-    </div>
+    </>
   );
 }
 
@@ -270,9 +304,10 @@ export function ProbarEnvio({ accountId, kind = 'whatsapp' }: { accountId: strin
   const [probando, setProbando] = useState(false);
   const [resultado, setResultado] = useState<ResultadoPruebaDto | null>(null);
   const [error, setError] = useState<Aviso | null>(null);
+  const titulo = useId();
 
   const probar = async () => {
-    if (!session || !tenant || !telefono.trim()) return;
+    if (!session || !tenant || !telefono.trim() || probando) return;
     setProbando(true);
     setError(null);
     setResultado(null);
@@ -291,14 +326,14 @@ export function ProbarEnvio({ accountId, kind = 'whatsapp' }: { accountId: strin
   };
 
   return (
-    <div className="mt-4 rounded-campo border border-line bg-bg p-4">
-      <p className="rotulo">Probar el envío</p>
-      <p className="mt-1 text-sm text-body">
+    <div className={`${estilos.interior} ${estilos.prueba}`} role="group" aria-labelledby={titulo} aria-busy={probando}>
+      <h4 id={titulo} className={estilos.subtitulo}><Send aria-hidden="true" /> Probar el envío</h4>
+      <p className={estilos.textoPrueba}>
         Manda un mensaje de prueba por este canal, por el camino real, y te dice exactamente qué
         pasó. Le llega a una persona: usa {social ? 'el identificador de quien' : 'un número que'} te haya escrito en las últimas 24 horas.
       </p>
       <Formulario
-        className="mt-3 flex flex-wrap items-center gap-2"
+        className={estilos.formulario}
         onSubmit={(e) => {
           e.preventDefault();
           void probar();
@@ -307,17 +342,16 @@ export function ProbarEnvio({ accountId, kind = 'whatsapp' }: { accountId: strin
         <Input
           aria-label={social ? 'Identificador del contacto para la prueba' : 'Número para la prueba'}
           placeholder={social ? 'ID del contacto en el canal' : '+56912345678'}
-          className="w-48 text-sm"
           value={telefono}
           onChange={(e) => setTelefono(e.target.value)}
         />
-        <Button type="submit" variant="secundario" disabled={probando || !telefono.trim()}>
+        <Button type="submit" variant="secundario" className={estilos.accionFormulario} disabled={probando || !telefono.trim()}>
           {probando ? 'Enviando…' : 'Enviar prueba'}
         </Button>
       </Formulario>
-      {error && <AvisoResultado tono="error" persistente>{error.texto}{error.rastro && <span className="dato block break-all">{error.rastro}</span>}</AvisoResultado>}
+      {error && <ErrorDeOperacion aviso={error} />}
       {resultado && (
-        <div className="mt-3">
+        <div className="mt-3" role="status">
           <p className="flex flex-wrap items-center gap-2">
             <Badge role={resultado.ok ? 'good' : 'bad'}>{resultado.ok ? 'Salió' : 'No salió'}</Badge>
             {resultado.motivo && <span className="dato text-muted">{resultado.motivo}</span>}
@@ -326,9 +360,7 @@ export function ProbarEnvio({ accountId, kind = 'whatsapp' }: { accountId: strin
           {resultado.detalle && (
             <details className="mt-2 text-sm">
               <summary className="w-fit cursor-pointer text-action-text">Ver el detalle técnico</summary>
-              <pre className="mt-2 overflow-x-auto rounded-campo border border-line bg-raised p-3 text-xs text-body">
-                {resultado.detalle}
-              </pre>
+              <pre className={`dato mt-2 ${estilos.codigo}`}>{resultado.detalle}</pre>
             </details>
           )}
           {resultado.ok && (
@@ -365,80 +397,86 @@ export function ProbarEnvio({ accountId, kind = 'whatsapp' }: { accountId: strin
 function CambiarEmisor({
   accountId,
   kind,
+  accionDesconexion,
   onListo,
   onError,
 }: {
   accountId: string;
   kind: string;
-  onListo: () => Promise<void>;
-  onError: (mensaje: string) => void;
+  accionDesconexion?: ReactNode;
+  onListo: () => void;
+  onError: (aviso: Aviso | null) => void;
 }) {
   const { config, session } = useSession();
   const tenant = useSelectedTenant();
   const [emisores, setEmisores] = useState<EmisorDto[] | null>(null);
   const [cargando, setCargando] = useState(false);
   const [cambiando, setCambiando] = useState<string | null>(null);
+  const sinEmisores = emisores?.length === 0;
 
   const pedirEmisores = async () => {
-    if (!session || !tenant) return;
+    if (!session || !tenant || cargando || cambiando !== null) return;
     setCargando(true);
-    onError('');
+    onError(null);
     try {
       setEmisores(
         await apiFetch<EmisorDto[]>(config, session, tenant, `/channels/${accountId}/emisores`),
       );
     } catch (e) {
-      onError(e instanceof Error ? e.message : 'No pudimos pedirle los emisores al proveedor.');
+      onError(avisoDe(e));
     } finally {
       setCargando(false);
     }
   };
 
   const cambiar = async (senderId: string) => {
-    if (!session || !tenant) return;
+    if (!session || !tenant || cargando || cambiando !== null) return;
     setCambiando(senderId);
-    onError('');
+    onError(null);
     try {
       await apiFetch(config, session, tenant, `/channels/${accountId}/emisor`, {
         method: 'POST',
         body: JSON.stringify({ senderId }),
       });
       setEmisores(null);
-      await onListo();
+      onListo();
     } catch (e) {
-      onError(e instanceof Error ? e.message : 'No pudimos cambiar el emisor.');
+      onError(avisoDe(e));
     } finally {
       setCambiando(null);
     }
   };
 
   return (
-    <div className="mt-3">
+    <div className={estilos.lista} aria-busy={cargando || cambiando !== null}>
       {/* Con cero emisores este botón decía lo MISMO que la acción del panel
           de abajo, y dos controles con el mismo nombre en una vista son
           ambiguos —para un lector de pantalla y para el e2e estricto—. Ahí la
           acción la ofrece el panel, que además explica qué es un emisor. */}
-      {!(emisores !== null && emisores.length === 0) && (
-        <Button variant="secundario" size="chico" onClick={() => void pedirEmisores()} disabled={cargando}>
-          {cargando ? 'Preguntando al proveedor…' : emisores ? 'Pedir la lista de nuevo' : 'Cambiar el emisor'}
-        </Button>
-      )}
-      {emisores !== null && emisores.length === 0 && (
+      {(!sinEmisores || accionDesconexion) && <div className={estilos.acciones}>
+        {!sinEmisores && (
+          <Button variant="secundario" size="chico" onClick={() => void pedirEmisores()} disabled={cargando || cambiando !== null}>
+            {cargando ? 'Preguntando al proveedor…' : emisores ? 'Pedir la lista de nuevo' : 'Cambiar el emisor'}
+          </Button>
+        )}
+        {accionDesconexion}
+      </div>}
+      {sinEmisores && (
         // Era un párrafo que decía dónde se conectan y dejaba a la persona
         // sin saber qué sigue acá (#588). El emisor es el número de WhatsApp:
         // sin él, el canal no existe.
         <EstadoVacio
           compacto
-          className="mt-2"
+          className={estilos.vacio}
           titulo="Este proyecto no tiene ningún número conectado"
           descripcion="El emisor es el número de WhatsApp con el que tu negocio contesta. Se conecta en Zavu aceptando la invitación, y al volver acá aparece en esta lista para elegirlo."
           accion={{ etiqueta: 'Pedir la lista de nuevo', onClick: () => void pedirEmisores() }}
         />
       )}
       {emisores !== null && emisores.length > 0 && (
-        <ul className="mt-3 flex flex-col gap-2">
+        <ul className={estilos.lista}>
           {emisores.map((e) => (
-            <li key={e.id} className="flex flex-wrap items-center gap-3 rounded-campo border border-line bg-bg p-3">
+            <li key={e.id} className={`${estilos.fila} ${estilos.interior}`}>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-ink">{e.name ?? 'Sin nombre'}</span>
                 <span className="dato text-muted">{e.id}</span>
@@ -449,7 +487,7 @@ function CambiarEmisor({
                 <Button
                   variant="secundario"
                   size="chico"
-                  disabled={cambiando !== null}
+                  disabled={cargando || cambiando !== null}
                   onClick={() => void cambiar(e.id)}
                 >
                   {cambiando === e.id ? 'Cambiando…' : 'Apuntar acá'}
@@ -460,7 +498,7 @@ function CambiarEmisor({
         </ul>
       )}
       {emisores?.some((e) => !e.sirve) && (
-        <p className="mt-2 text-xs text-muted">
+        <p className={estilos.metadato}>
           Los marcados «Sin {kind}» existen en el proyecto pero no tienen ese canal encendido. Eso se
           activa en Zavu; acá no se puede forzar, porque un emisor sin el canal no manda nada.
         </p>
@@ -469,281 +507,321 @@ function CambiarEmisor({
   );
 }
 
-export function Canales() {
-  const { session } = useSession();
-  const tenant = useSelectedTenant();
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
-  return <CanalesDelNegocio key={`${tenant}:${session?.access_token}`} />;
-}
-
-function CanalesDelNegocio() {
+function CanalConectado({ canal, recargar }: { canal: CanalDto; recargar: () => void }) {
   const { session, config } = useSession();
   const tenant = useSelectedTenant();
-  const [canales, setCanales] = useState<CanalDto[] | null>(null);
-  const [widgets, setWidgets] = useState<WidgetDto[]>([]);
-  const [dominio, setDominio] = useState('');
-  const [aviso, setAviso] = useState<string | null>(null);
-
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      const [nuevosCanales, nuevosWidgets] = await Promise.all([
-        apiFetch<CanalDto[]>(config, session, tenant, '/channels'),
-        apiFetch<WidgetDto[]>(config, session, tenant, '/webchat/widgets').catch(() => []),
-      ]);
-      setCanales(nuevosCanales);
-      setWidgets(nuevosWidgets);
-    } catch (err) {
-      setAviso((err as Error).message);
-    }
-  }, [config, session, tenant]);
-  useEffect(() => void cargar(), [cargar]);
+  const titulo = useId();
+  const [aviso, setAviso] = useState<Aviso | null>(null);
+  const [desconectando, setDesconectando] = useState(false);
+  const [reactivando, setReactivando] = useState<string | null>(null);
+  const estado = ESTADO_CANAL[canal.state];
+  const IconoEstado = estado.Icono;
 
   async function reactivar(numberId: string) {
-    if (!session || !tenant) return;
+    if (!session || !tenant || reactivando !== null) return;
     setAviso(null);
+    setReactivando(numberId);
     try {
       await apiFetch(config, session, tenant, `/whatsapp/numbers/${numberId}/resume`, { method: 'POST' });
-      await cargar();
+      recargar();
     } catch (err) {
-      setAviso((err as Error).message);
-    }
-  }
-
-  // Desconectar ARCHIVA (#600): libera el cupo del plan y el historial se
-  // queda. Se pregunta antes porque apaga los envíos del negocio, y eso se nota
-  // en la cara del cliente que escribe y no recibe respuesta.
-  const [desconectando, setDesconectando] = useState<string | null>(null);
-  async function desconectar(accountId: string) {
-    if (!session || !tenant) return;
-    setAviso(null);
-    setDesconectando(accountId);
-    try {
-      await apiFetch(config, session, tenant, `/channels/${accountId}/desconectar`, { method: 'POST' });
-      await cargar();
-    } catch (err) {
-      setAviso((err as Error).message);
+      setAviso(avisoDe(err));
     } finally {
-      setDesconectando(null);
+      setReactivando(null);
     }
   }
 
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
+  async function desconectar() {
+    if (!session || !tenant || desconectando) return;
+    setAviso(null);
+    setDesconectando(true);
+    try {
+      await apiFetch(config, session, tenant, `/channels/${canal.id}/desconectar`, { method: 'POST' });
+      recargar();
+    } catch (err) {
+      setAviso(avisoDe(err));
+    } finally {
+      setDesconectando(false);
+    }
+  }
 
   return (
-    <div className="max-w-2xl">
-      <EncabezadoDePagina
-        rotulo="CANALES"
-        titulo="Tus canales conectados"
-      />
-      <ConectarCanalesMeta onConectado={(cuenta) => setCanales((actual) => [
-        ...(actual ?? []).filter((c) => c.id !== cuenta.id), { ...cuenta, numbers: [] },
-      ])} />
+    <li className={estilos.elementoCuenta}>
+      <div className={`${estilos.bloque} ${estilos.cuenta}`} role="group" aria-labelledby={titulo}>
+        <div className={estilos.cabeceraCuenta}>
+          <IconoCanal canal={canal.kind} />
+          <h3 id={titulo} className={estilos.subtitulo}>{canal.name}</h3>
+          <Badge role={estado.role} className={estilos.estado}>
+            <IconoEstado size={12} strokeWidth={1.7} aria-hidden="true" /> {estado.label}
+          </Badge>
+          <p className={estilos.metadato}>{nombreCanal(canal.kind)} <span aria-hidden="true">·</span> {estado.ayuda}</p>
+        </div>
 
-      {aviso && (
-        <AvisoResultado>
-          {aviso}
-        </AvisoResultado>
-      )}
-
-      {canales === null ? (
-        <div className="mt-6 flex flex-col gap-3"><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
-      ) : canales.length === 0 ? (
-        // Antes esta pantalla remitía a la conexión guiada y no ofrecía
-        // ninguna acción: un negocio sin canales es un negocio que no recibe
-        // mensajes, y acá era donde se quedaba parado (#509).
-        <EstadoVacio
-          className="mt-6"
-          titulo="Todavía no hay canales"
-          descripcion="Al conectar tu número de WhatsApp aparecerá aquí con su estado y la calidad que Meta le asigna. La puesta en marcha te va guiando paso a paso."
-          accion={{ etiqueta: 'Ir a la puesta en marcha', href: '/' }}
-          pideleAIAxTi="Quiero conectar mi WhatsApp, ¿qué necesito?"
-        />
-      ) : (
-        <ul className="mt-6 flex flex-col gap-4">
-          {canales.map((canal) => {
-            const estado = ESTADO_CANAL[canal.state];
-            return (
-              <li key={canal.id} className="pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-                <div className="flex items-center gap-3">
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-display font-bold text-ink">{canal.name}</span>
-                    <span className="text-sm text-muted">{canal.kind}</span>
-                  </span>
-                  <Badge role={estado.role}>{estado.label}</Badge>
+        <Diagnostico accountId={canal.id} />
+        {canal.numbers.map((n) => {
+          const calidad = n.quality ? CALIDAD[n.quality] : null;
+          return (
+            <div key={n.id} className={estilos.interior}>
+              <div className={estilos.fila}>
+                <span className="dato text-ink">{n.displayPhone ?? n.phoneNumberId}</span>
+                {calidad && <Badge role={calidad.role}>{calidad.label}</Badge>}
+                {n.messagingLimit && <span className="dato text-muted">{n.messagingLimit}</span>}
+              </div>
+              {calidad && <p className={`mt-1 ${estilos.textoPrueba}`}>{calidad.ayuda}</p>}
+              {n.businessPausedAt && (
+                <div className={`mt-2 ${estilos.acciones}`}>
+                  <Badge role="warn">Envíos del negocio pausados</Badge>
+                  <Button variant="secundario" size="chico" disabled={reactivando !== null} onClick={() => void reactivar(n.id)}>
+                    {reactivando === n.id ? 'Reactivando…' : 'Reactivar envíos'}
+                  </Button>
+                  <span className={estilos.metadato}>No se reactivan solos: tú decides cuándo.</span>
                 </div>
-                <p className="mt-2 text-sm text-muted">{estado.ayuda}</p>
+              )}
+            </div>
+          );
+        })}
 
-                <Diagnostico accountId={canal.id} />
+        {canal.kind !== 'webchat' && (canal.kind !== 'simulador' || config.env !== 'production') && (
+          <ProbarEnvio accountId={canal.id} kind={canal.kind} />
+        )}
 
-                {/* Probar el envío (#587): junto al diagnóstico, porque es la
-                    pregunta siguiente. El diagnóstico dice cómo está
-                    configurado; esto dice si de verdad sale un mensaje. */}
-                {canal.kind !== 'webchat' && <ProbarEnvio key={`${tenant}:${session?.access_token}:${canal.id}`} accountId={canal.id} kind={canal.kind} />}
+        {canal.kind === 'whatsapp' && (
+          <CambiarEmisor
+            accountId={canal.id}
+            kind={canal.kind}
+            onListo={recargar}
+            onError={setAviso}
+            accionDesconexion={canal.state !== 'disconnected' ? <>
+              <Button variant="fantasma" size="chico" className={estilos.accionDesconexion} disabled={desconectando} onClick={() => void desconectar()}>
+                <Unplug size={14} aria-hidden="true" />
+                {desconectando ? 'Desconectando…' : 'Desconectar canal'}
+              </Button>
+              <span className={estilos.metadato}>Libera el cupo de tu plan. Las conversaciones se quedan.</span>
+            </> : undefined}
+          />
+        )}
+        {aviso && <ErrorDeOperacion aviso={aviso} />}
+      </div>
+    </li>
+  );
+}
 
-                {/* Reapuntar y desconectar (#600). Solo en WhatsApp: es el
-                    único canal con emisor del proveedor y con cupo de plan. */}
-                {canal.kind === 'whatsapp' && (
-                  <>
-                    <CambiarEmisor
-                      accountId={canal.id}
-                      kind={canal.kind}
-                      onListo={cargar}
-                      onError={(m) => setAviso(m || null)}
-                    />
-                    {canal.state !== 'disconnected' && (
-                      <div className="mt-3 flex flex-wrap items-center gap-3">
-                        <Button
-                          variant="fantasma"
-                          size="chico"
-                          disabled={desconectando === canal.id}
-                          onClick={() => void desconectar(canal.id)}
-                        >
-                          {desconectando === canal.id ? 'Desconectando…' : 'Desconectar canal'}
-                        </Button>
-                        <span className="text-xs text-muted">
-                          Libera el cupo de tu plan. Las conversaciones se quedan.
-                        </span>
+type Lectura<T> = ReturnType<typeof useCarga<T>>;
+
+function ConfigurarWebchat({ lectura, onCreado }: { lectura: Lectura<WidgetDto[]>; onCreado: () => void }) {
+  const { session, config } = useSession();
+  const tenant = useSelectedTenant();
+  const { carga, recargando, reintentar, reemplazar } = lectura;
+  const [dominio, setDominio] = useState('');
+  const [aviso, setAviso] = useState<{ widgetId: string | null; error: Aviso } | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const enCurso = useRef(false);
+  const campoDominio = useRef<HTMLInputElement>(null);
+  const titulo = useId();
+  const widgets = carga.estado === 'ok' ? carga.dato : null;
+  const esperando = guardando || recargando;
+
+  async function crear(e: FormEvent) {
+    e.preventDefault();
+    if (!session || !tenant || !widgets || !dominio.trim() || esperando || enCurso.current) return;
+    enCurso.current = true;
+    setAviso(null);
+    setGuardando(true);
+    try {
+      const widget = await apiFetch<WidgetDto>(config, session, tenant, '/webchat/widgets', {
+        method: 'POST',
+        body: JSON.stringify({ allowedDomain: dominio.trim() }),
+      });
+      setDominio((actual) => actual === dominio ? '' : actual);
+      reemplazar([...widgets, widget]);
+      onCreado();
+    } catch (err) {
+      setAviso({ widgetId: null, error: avisoDe(err) });
+    } finally {
+      enCurso.current = false;
+      setGuardando(false);
+    }
+  }
+
+  async function alternar(widget: WidgetDto) {
+    if (!session || !tenant || !widgets || esperando || enCurso.current) return;
+    enCurso.current = true;
+    setAviso(null);
+    setGuardando(true);
+    try {
+      const actualizado = await apiFetch<WidgetDto>(config, session, tenant, `/webchat/widgets/${widget.id}/toggle`, {
+        method: 'POST',
+        body: JSON.stringify({ active: !widget.active }),
+      });
+      reemplazar(widgets.map((actual) => actual.id === widget.id ? actualizado : actual));
+    } catch (err) {
+      setAviso({ widgetId: widget.id, error: avisoDe(err) });
+    } finally {
+      enCurso.current = false;
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <section className={`${estilos.panel} ${estilos.webchat}`} aria-labelledby={titulo} aria-busy={esperando}>
+      <div className={estilos.bloque}>
+        <header className={estilos.cabeceraPanel}>
+          <h2 id={titulo} className={estilos.titulo}><PanelsTopLeft aria-hidden="true" /> Webchat</h2>
+          <p className={estilos.apoyo}>Recibe los mensajes de tu sitio en la misma bandeja.</p>
+        </header>
+        <AvisoDeCarga carga={carga} onReintentar={reintentar} sinPermiso="Necesitas permiso para administrar el chat del sitio." />
+        {(carga.estado === 'nada-que-pedir' || carga.estado === 'cargando') && (
+          <Skeleton className="h-14 w-full" role="status" aria-label="Cargando chat del sitio" />
+        )}
+        {widgets && (
+          <Formulario className={estilos.formulario} onSubmit={crear}>
+            <label className={estilos.campo}>
+              Dominio del sitio
+              <Input
+                ref={campoDominio}
+                placeholder="tunegocio.cl"
+                value={dominio}
+                onChange={(e) => setDominio(e.target.value)}
+              />
+            </label>
+            <Button type="submit" variant="secundario" className={estilos.accionFormulario} disabled={!dominio.trim() || esperando}>Crear widget</Button>
+          </Formulario>
+        )}
+        {aviso?.widgetId === null && <ErrorDeOperacion aviso={aviso.error} />}
+      </div>
+      {widgets?.length === 0 && (
+        <div className={estilos.bloque}>
+          <EstadoVacio
+            compacto
+            className={estilos.vacio}
+            titulo="Todavía no tienes el chat en tu sitio"
+            descripcion="Un widget es el chat que vive en tu página web: el visitante escribe desde ahí y la conversación entra a tu bandeja como cualquier otra. Crea uno con el dominio de tu sitio y pega el código que te damos."
+            pideleAIAxTi="Créame un widget de chat para el dominio de mi sitio web"
+            accion={{ etiqueta: 'Crear el primero', onClick: () => campoDominio.current?.focus() }}
+          />
+        </div>
+      )}
+      {!!widgets?.length && (
+        <ul className={estilos.lista} aria-label="Widgets del sitio">
+          {widgets.map((widget) => {
+            const origen = typeof window !== 'undefined' ? window.location.origin : '';
+            const nombre = `${titulo}-${widget.id}`;
+            return (
+              <li key={widget.id}>
+                <div className={estilos.bloque} role="group" aria-labelledby={`${nombre} ${nombre}-dominio`}>
+                  <div className={`${estilos.fila} ${estilos.cabeceraWidget}`}>
+                    <div className={estilos.identidad}>
+                      <IconoCanal canal="webchat" />
+                      <div className="min-w-0">
+                        <h3 id={nombre} className={estilos.subtitulo}>{widget.name}</h3>
+                        <span id={`${nombre}-dominio`} className={`dato ${estilos.metadato}`}>{widget.allowedDomain}</span>
                       </div>
-                    )}
-                  </>
-                )}
-
-                {canal.numbers.map((n) => {
-                  const calidad = n.quality ? CALIDAD[n.quality] : null;
-                  return (
-                    <div key={n.id} className="mt-4 rounded-campo border border-line bg-bg p-4">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="dato text-ink">{n.displayPhone ?? n.phoneNumberId}</span>
-                        {calidad && <Badge role={calidad.role}>{calidad.label}</Badge>}
-                        {n.messagingLimit && (
-                          <span className="dato text-muted">{n.messagingLimit}</span>
-                        )}
-                      </div>
-                      {calidad && <p className="mt-2 text-sm text-body">{calidad.ayuda}</p>}
-                      {n.businessPausedAt && (
-                        <div className="mt-3 flex flex-wrap items-center gap-3">
-                          <Badge role="warn">Envíos del negocio pausados</Badge>
-                          <Button
-                            variant="secundario"
-                            size="chico"
-                            onClick={() => void reactivar(n.id)}
-                          >
-                            Reactivar envíos
-                          </Button>
-                          <span className="text-xs text-muted">
-                            No se reactivan solos: tú decides cuándo.
-                          </span>
-                        </div>
-                      )}
                     </div>
-                  );
-                })}
+                    <div className={`${estilos.acciones} ${estilos.accionesWidget}`}>
+                      <Button variant="fantasma" size="chico" disabled={esperando} onClick={() => void alternar(widget)}>
+                        <Power size={14} aria-hidden="true" />
+                        {widget.active ? 'Apagar' : 'Encender'}
+                      </Button>
+                      <Badge role={widget.active ? 'good' : 'neutral'} className={estilos.estado}>
+                        {widget.active ? <CheckCircle2 size={12} strokeWidth={1.7} aria-hidden="true" /> : <CircleMinus size={12} strokeWidth={1.7} aria-hidden="true" />}
+                        {widget.active ? 'Activo' : 'Apagado'}
+                      </Badge>
+                    </div>
+                  </div>
+                  {aviso?.widgetId === widget.id && <ErrorDeOperacion aviso={aviso.error} />}
+                  <div className={estilos.instalacion}>
+                    <p className={`${estilos.metadato} ${estilos.ayudaInstalacion}`}>
+                      <Code size={15} aria-hidden="true" />
+                      <span>Pega este código antes de {'</body>'} en tu sitio. El historial se conserva aunque apagues el widget.</span>
+                    </p>
+                    <pre
+                      tabIndex={0}
+                      aria-label="Código de instalación del chat"
+                      className={`dato ${estilos.codigo} ${estilos.codigoInstalacion}`}
+                      onKeyDown={(evento) => {
+                        if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === 'a') {
+                          evento.preventDefault();
+                          window.getSelection()?.selectAllChildren(evento.currentTarget);
+                        }
+                      }}
+                    >
+                      <code>{`<script src="${origen}/webchat.js" data-widget="${widget.id}" async></script>`}</code>
+                    </pre>
+                  </div>
+                </div>
               </li>
             );
           })}
         </ul>
       )}
+    </section>
+  );
+}
 
-      {/* Webchat (#46): el widget propio y su snippet de instalación. */}
-      <section className="mt-10">
-        <p className="rotulo">Chat del sitio</p>
-        <h2 className="mt-1 text-lg font-bold text-ink">Webchat</h2>
-        <p className="mt-1 max-w-prose text-sm text-body">
-          Un chat en tu página que cae en la misma bandeja. Sin número, sin fricción: ideal para
-          partir hoy.
-        </p>
-        <Formulario
-          className="mt-4 flex flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!session || !tenant || !dominio.trim()) return;
-            void apiFetch(config, session, tenant, '/webchat/widgets', {
-              method: 'POST',
-              body: JSON.stringify({ allowedDomain: dominio.trim() }),
-            })
-              .then(() => {
-                setDominio('');
-                return cargar();
-              })
-              .catch((err) => setAviso((err as Error).message));
-          }}
-        >
-          <Input
-            aria-label="Dominio del sitio"
-            placeholder="tunegocio.cl"
-            className="h-9 w-56 text-sm"
-            value={dominio}
-            onChange={(e) => setDominio(e.target.value)}
-          />
-          <Button type="submit" variant="secundario" size="chico" disabled={!dominio.trim()}>
-            Crear widget
-          </Button>
-        </Formulario>
-        {widgets.length === 0 && (
-          // Con cero widgets esta sección quedaba en blanco debajo de un
-          // formulario que nadie sabe para qué es (#588/#1068). El
-          // formulario está justo arriba, así que acá va el para qué.
-          <EstadoVacio
-            compacto
-            className="mt-4"
-            titulo="Todavía no tienes el chat en tu sitio"
-            descripcion="Un widget es el chat que vive en tu página web: el visitante escribe desde ahí y la conversación entra a tu bandeja como cualquier otra. Crea uno con el dominio de tu sitio y pega el código que te damos."
-            pideleAIAxTi="Créame un widget de chat para el dominio de mi sitio web"
-            accion={{
-              etiqueta: 'Crear el primero',
-              onClick: () => {
-                const campo = document.querySelector<HTMLElement>('[aria-label="Dominio del sitio"]');
-                campo?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                campo?.focus();
-              },
-            }}
-          />
-        )}
-        <ul className="mt-4 flex flex-col gap-3">
-          {widgets.map((w) => (
-            <li key={w.id} className="rounded-campo border border-line bg-raised p-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-ink">{w.name}</span>
-                  <span className="dato text-muted">{w.allowedDomain}</span>
-                </span>
-                <Badge role={w.active ? 'good' : 'neutral'}>{w.active ? 'Activo' : 'Apagado'}</Badge>
-                <Button
-                  variant="fantasma"
-                  size="chico"
-                  onClick={() => {
-                    if (!session || !tenant) return;
-                    // El `catch` es lo que hace que un rechazo se vea
-                    // (#588, punto 4). `apiFetch` LANZA con un 4xx o un 5xx,
-                    // así que sin esto la promesa quedaba rechazada sin dueño:
-                    // `cargar()` no corría, la insignia seguía diciendo
-                    // «Activo» y nada explicaba por qué. Alguien aprieta
-                    // «Apagar», el widget sigue encendido y el único mensaje
-                    // está en la consola del navegador.
-                    void apiFetch(config, session, tenant, `/webchat/widgets/${w.id}/toggle`, {
-                      method: 'POST',
-                      body: JSON.stringify({ active: !w.active }),
-                    })
-                      .then(cargar)
-                      .catch((err) => setAviso((err as Error).message));
-                  }}
-                >
-                  {w.active ? 'Apagar' : 'Encender'}
-                </Button>
+export function Canales() {
+  const { session } = useSession();
+  const tenant = useSelectedTenant();
+  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
+  if (!session) return <p className="text-muted">Inicia sesión para revisar los canales.</p>;
+  return <CanalesDelNegocio key={`${tenant}:${session.access_token}`} />;
+}
+
+function CanalesDelNegocio() {
+  const { config } = useSession();
+  const { carga, recargando, reintentar } = useCarga<CanalDto[]>('/channels');
+  const lecturaWidget = useCarga<WidgetDto[]>('/webchat/widgets');
+  const titulo = useId();
+  const canales = carga.estado === 'ok' ? carga.dato : null;
+  const puedeGestionarWidgets = lecturaWidget.carga.estado === 'ok';
+  const filasDeLaDerecha = (config.env === 'production' ? 2 : 3) + Number(puedeGestionarWidgets);
+  const filas = Math.max(canales?.length ?? 0, filasDeLaDerecha);
+
+  return (
+    <div className={estilos.vista}>
+      <EncabezadoDePagina
+        className={estilos.encabezado}
+        titulo="Tus canales conectados"
+        apoyo="Revisa el estado de tus canales y configura el chat que recibe mensajes de tu sitio."
+      />
+
+      <div className={estilos.columnas} data-gestiona-widgets={puedeGestionarWidgets} style={{ '--filas-canales': filas } as CSSProperties}>
+        <div className={estilos.columna}>
+          <section className={`${estilos.panel} ${estilos.cuentas}`} aria-labelledby={titulo} aria-busy={recargando}>
+            <h2 id={titulo} className={`${estilos.titulo} ${estilos.rotuloColumna}`}><MessageSquare aria-hidden="true" /> Canales de atención</h2>
+            {canales?.length ? (
+              <ul className={estilos.listaCuentas} aria-label="Canales conectados">
+                {canales.map((canal) => <CanalConectado key={canal.id} canal={canal} recargar={reintentar} />)}
+              </ul>
+            ) : (
+              <div className={estilos.bloque}>
+                <AvisoDeCarga carga={carga} onReintentar={reintentar} sinPermiso="Necesitas permiso para ver los canales del negocio." />
+                {(carga.estado === 'nada-que-pedir' || carga.estado === 'cargando') && (
+                  <div className={estilos.lista} role="status" aria-label="Cargando canales">
+                    <Skeleton className="h-20 w-full" />
+                    <Skeleton className="h-20 w-full" />
+                  </div>
+                )}
+                {canales && (
+                  <EstadoVacio
+                    compacto
+                    className={estilos.vacio}
+                    titulo="Todavía no hay canales"
+                    descripcion="Al conectar tu número de WhatsApp aparecerá aquí con su estado y la calidad que Meta le asigna. La puesta en marcha te va guiando paso a paso."
+                    accion={{ etiqueta: 'Ir a la puesta en marcha', href: '/' }}
+                    pideleAIAxTi="Quiero conectar mi WhatsApp, ¿qué necesito?"
+                  />
+                )}
               </div>
-              <p className="mt-2 text-xs text-muted">
-                Pega esto antes de {'</body>'} en tu sitio (el historial queda aunque lo apagues):
-              </p>
-              <pre className="dato mt-1 overflow-x-auto rounded-campo bg-rest p-3 text-xs text-ink">
-{`<script src="${typeof window !== 'undefined' ? window.location.origin : ''}/webchat.js" data-widget="${w.id}" async></script>`}
-              </pre>
-            </li>
-          ))}
-        </ul>
-      </section>
+            )}
+          </section>
+        </div>
 
-      <ProbarSinNumero />
+        <div className={estilos.columna}>
+          <ConectarCanalesMeta onConectado={reintentar} />
+          <ConfigurarWebchat lectura={lecturaWidget} onCreado={reintentar} />
+          <ProbarSinNumero />
+        </div>
+      </div>
     </div>
   );
 }

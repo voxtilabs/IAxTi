@@ -1,9 +1,10 @@
 'use client';
 
-import { AvisoResultado } from '@iaxti/ui/react';
+import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, IconoEnviar, Input, MarcaJelly, Textarea, cn } from '@iaxti/ui/react';
+import estilos from './webchat-chat.module.css';
 
 // El chat del visitante (#46): vive en el iframe del widget, con Pulso.
 // El primero puede ser anónimo; antes del segundo, nombre + teléfono o
@@ -146,29 +147,27 @@ export function WebchatChat({
 
   if (apagado) {
     return (
-      <main className="flex h-screen items-center justify-center bg-bg p-6 text-center">
+      <main className="flex h-dvh items-center justify-center bg-bg p-6 text-center">
         <p className="text-sm text-muted">El chat no está disponible en este momento.</p>
       </main>
     );
   }
 
   return (
-    <main className="pulso-webchat flex h-screen flex-col overflow-hidden rounded-bloque border border-line bg-bg">
-      <header className="flex items-center gap-3 border-b border-line bg-raised px-4 py-3">
+    <main className="pulso-webchat flex h-dvh flex-col overflow-hidden rounded-bloque border border-line bg-bg">
+      <header className="flex shrink-0 items-center gap-3 border-b border-line bg-raised px-4 py-3">
         <MarcaJelly className="!w-10" />
-        <div>
-        <p className="font-display font-bold text-ink">Conversemos</p>
-        <p className="text-xs text-muted">Te respondemos por aquí</p>
-        </div>
+        <EncabezadoDePagina titulo="Conversemos" apoyo="Te respondemos por aquí" className={`mb-0 ${estilos.cabecera}`} />
       </header>
 
-      <div className="flex-1 overflow-y-auto px-4 py-4">
-        <ol className="flex flex-col gap-2">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+        <div role="log" aria-label="Conversación">
+          <ol className="flex flex-col gap-2">
           {mensajes.map((m, i) => (
             <li key={m.id ?? i} className={cn('flex', m.de === 'yo' ? 'justify-end' : 'justify-start')}>
               <p
                 className={cn(
-                  'max-w-[85%] whitespace-pre-wrap rounded-tarjeta px-4 py-2 text-sm',
+                  'max-w-[85%] whitespace-pre-wrap break-words rounded-tarjeta px-4 py-2 text-sm [overflow-wrap:anywhere]',
                   m.de === 'yo'
                     ? 'rounded-br-campo border border-action-soft-br bg-action-soft text-ink'
                     : 'rounded-bl-campo border border-line bg-raised text-body',
@@ -178,7 +177,8 @@ export function WebchatChat({
               </p>
             </li>
           ))}
-        </ol>
+          </ol>
+        </div>
         {pideIdentidad && (
           <div className="mt-3 flex flex-col gap-2 rounded-campo border border-line bg-raised p-3">
             <Input
@@ -205,12 +205,12 @@ export function WebchatChat({
         <div ref={finRef} />
       </div>
 
-      <form onSubmit={enviar} className="flex items-end gap-2 border-t border-line p-3">
+      <form onSubmit={enviar} className="flex shrink-0 items-end gap-2 border-t border-line p-3">
         <Textarea
           aria-label="Tu mensaje"
           placeholder="Escribe aquí…"
           rows={1}
-          className="max-h-28 text-sm"
+          className="min-w-0 flex-1 max-h-28 text-sm"
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
           onKeyDown={(e) => {
@@ -220,7 +220,7 @@ export function WebchatChat({
             }
           }}
         />
-        <Button type="submit" size="icono" aria-label="Enviar" disabled={!texto.trim() && !identidadLista} className="h-11 w-11">
+        <Button type="submit" size="icono" aria-label="Enviar" disabled={!texto.trim() && !identidadLista} className="h-11 w-11 shrink-0">
           <IconoEnviar className="h-4 w-4" />
         </Button>
       </form>
