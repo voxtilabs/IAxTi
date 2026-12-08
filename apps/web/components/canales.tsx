@@ -423,7 +423,8 @@ function ResumenCanal({ tipo, estado, abrir, integrado = false }: {
         </Badge>
       </div>
       {abrir && (
-        <Button variant={estado.conectado ? 'secundario' : 'primario'} size="chico" className={estilos.abrirCanal} onClick={abrir}>
+        <Button variant={tipo.tipo === 'whatsapp' && !estado.conectado ? 'primario' : 'secundario'}
+          size="chico" className={estilos.abrirCanal} onClick={abrir}>
           {estado.conectado ? 'Administrar' : 'Conectar'}
         </Button>
       )}

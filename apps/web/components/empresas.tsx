@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Archive, Building2, Pencil, Plus, Search } from 'lucide-react';
 import { Badge, Button, EstadoVacio, Input, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
-import { apiFetch, type EmpresaDto, mensajeDeError, ApiError } from '../lib/api';
+import { apiFetch, avisoDe, type Aviso, type EmpresaDto, mensajeDeError, ApiError } from '../lib/api';
 import { SinPermiso } from './sin-permiso';
 import estilos from './empresas.module.css';
 
@@ -39,8 +39,8 @@ function EmpresasDelNegocio({ tenant }: { tenant: string }) {
   const [verArchivadas, setVerArchivadas] = useState(false);
   const [abierta, setAbierta] = useState<{ empresa: EmpresaDto; contactos: Contacto[] } | null>(null);
   const [detalleId, setDetalleId] = useState<string | null>(null);
-  const [errorDetalle, setErrorDetalle] = useState<string | null>(null);
-  const [errorLista, setErrorLista] = useState<{ mensaje: string; sinPermiso: boolean } | null>(null);
+  const [errorDetalle, setErrorDetalle] = useState<Aviso | null>(null);
+  const [errorLista, setErrorLista] = useState<(Aviso & { sinPermiso: boolean }) | null>(null);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', rut: '' });
@@ -62,7 +62,7 @@ function EmpresasDelNegocio({ tenant }: { tenant: string }) {
     void apiFetch<EmpresaDto[]>(config, session, tenant, `/empresas${consulta.size ? `?${consulta}` : ''}`, { signal: solicitud.signal })
       .then((empresas) => { if (!solicitud.signal.aborted) setItems(empresas); })
       .catch((e: unknown) => {
-        if (!solicitud.signal.aborted) setErrorLista({ mensaje: mensajeDeError(e), sinPermiso: e instanceof ApiError && e.status === 403 });
+        if (!solicitud.signal.aborted) setErrorLista({ ...avisoDe(e), sinPermiso: e instanceof ApiError && e.status === 403 });
       });
     return () => solicitud.abort();
   }, [config, session, tenant, buscar, verArchivadas, revision]);
@@ -106,7 +106,7 @@ function EmpresasDelNegocio({ tenant }: { tenant: string }) {
       );
       if (!solicitud.signal.aborted) setAbierta(d);
     } catch (err) {
-      if (!solicitud.signal.aborted) setErrorDetalle(mensajeDeError(err));
+      if (!solicitud.signal.aborted) setErrorDetalle(avisoDe(err));
     }
   }
 
@@ -214,7 +214,10 @@ function EmpresasDelNegocio({ tenant }: { tenant: string }) {
       <section className={estilos.resultados} aria-label="Lista de empresas" aria-busy={items === null && !errorLista}>
       {errorLista ? errorLista.sinPermiso ? <SinPermiso que="Empresas" /> : (
         <div className={estilos.error}>
-          <AvisoResultado tono="error" persistente>{errorLista.mensaje}</AvisoResultado>
+          <AvisoResultado tono="error" persistente>
+            {errorLista.texto}
+            {errorLista.rastro && <p className="dato break-all text-rotulo text-muted">{errorLista.rastro}</p>}
+          </AvisoResultado>
           <Button variant="fantasma" size="chico" className={estilos.accion} onClick={recargar}>Reintentar</Button>
         </div>
       ) : items === null ? (
@@ -340,7 +343,10 @@ function EmpresasDelNegocio({ tenant }: { tenant: string }) {
                 <div id={`empresa-${e.id}`} className={estilos.detalle} aria-busy={!abierta && !errorDetalle}>
                   <p className="rotulo">Contactos de esta empresa</p>
                   {errorDetalle ? <div className={estilos.error}>
-                    <AvisoResultado tono="error" persistente>{errorDetalle}</AvisoResultado>
+                    <AvisoResultado tono="error" persistente>
+                      {errorDetalle.texto}
+                      {errorDetalle.rastro && <p className="dato break-all text-rotulo text-muted">{errorDetalle.rastro}</p>}
+                    </AvisoResultado>
                     <Button variant="fantasma" size="chico" className={estilos.accion} onClick={() => void ver(e, true)}>Reintentar</Button>
                   </div> : !abierta ? <p role="status" className="mt-2 text-sm text-muted">Cargando contactos…</p> : abierta.contactos.length === 0 ? (
                     <p className="mt-2 text-sm text-muted">

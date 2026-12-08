@@ -47,7 +47,7 @@
 }
 
 .bandeja .tituloLista { margin: 0; }
-.bandeja .tituloLista h1 { font: 600 .875rem/1.3 var(--font-body, sans-serif); }
+.bandeja .tituloLista h1 { font: 600 1.5rem/1.2 var(--font-body, sans-serif); }
 
 .busqueda { position: relative; min-width: 0; }
 .busqueda input {
@@ -81,7 +81,7 @@
   gap: 5px;
   padding: 4px 9px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--bandeja-control);
   color: var(--text);
   font-weight: 500;

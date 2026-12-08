@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarPlus } from 'lucide-react';
 import { AvisoResultado, Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Input, useSession, nombreVisible, segundaLinea } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
-import { apiFetch, mensajeDeError } from '../lib/api';
+import { apiFetch, avisoDe, type Aviso, mensajeDeError } from '../lib/api';
 import estilos from './agenda-vista.module.css';
 
 /**
@@ -42,7 +42,7 @@ export function DarUnaHora({ onAgendada }: { onAgendada: () => void }) {
   const [abierto, setAbierto] = useState(false);
   const [dia, setDia] = useState(hoy());
   const [huecos, setHuecos] = useState<Hueco[] | null>(null);
-  const [errorHuecos, setErrorHuecos] = useState<string | null>(null);
+  const [errorHuecos, setErrorHuecos] = useState<Aviso | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [contactos, setContactos] = useState<ContactoLigero[]>([]);
   const [elegido, setElegido] = useState<ContactoLigero | null>(null);
@@ -62,7 +62,7 @@ export function DarUnaHora({ onAgendada }: { onAgendada: () => void }) {
       const libres = await apiFetch<Hueco[]>(config, session, tenant, `/agenda/huecos?dia=${dia}`, { signal: solicitud.signal });
       if (!solicitud.signal.aborted) setHuecos(libres);
     } catch (err) {
-      if (!solicitud.signal.aborted) setErrorHuecos(mensajeDeError(err));
+      if (!solicitud.signal.aborted) setErrorHuecos(avisoDe(err));
     }
   }, [config, session, tenant, dia, abierto]);
   useEffect(() => {
@@ -197,10 +197,13 @@ export function DarUnaHora({ onAgendada }: { onAgendada: () => void }) {
         {!dia ? (
           <p className="text-sm text-muted">Elige una fecha para ver horas libres.</p>
         ) : errorHuecos ? (
-          <AvisoResultado tono="error">
-            {errorHuecos}
+          <div className="space-y-2">
+            <AvisoResultado tono="error" persistente>
+              {errorHuecos.texto}
+              {errorHuecos.rastro && <p className="dato break-all text-rotulo text-muted">{errorHuecos.rastro}</p>}
+            </AvisoResultado>
             <Button variant="fantasma" size="chico" onClick={() => void cargarHuecos()}>Reintentar</Button>
-          </AvisoResultado>
+          </div>
         ) : huecos === null ? (
           <p className="text-sm text-muted" role="status">Buscando horas libres…</p>
         ) : huecos.length === 0 ? (

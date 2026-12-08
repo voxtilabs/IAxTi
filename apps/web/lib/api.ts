@@ -1,7 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import type { PublicConfig } from '@iaxti/ui/react';
 import type { Quien } from '@iaxti/sdk';
-import { RegistrationError } from '@iaxti/sdk';
+import { RegistrationError, SdkError } from '@iaxti/sdk';
 
 // Cliente mínimo de la API /v1 desde el navegador: Bearer de la sesión +
 // X-Tenant-Id del selector. Los errores llegan en voz Pulso ({code, message}).
@@ -107,6 +107,7 @@ export function rastroDelError(err: unknown): string | null {
     const partes = [err.code, err.requestId].filter((p) => p && p !== 'ERROR');
     return partes.length > 0 ? partes.join(' · ') : null;
   }
+  if (err instanceof SdkError) return err.code && err.code !== 'ERROR' ? err.code : null;
   if (loEscribimosNosotros(err)) return null;
   if (err instanceof Error) return [err.name, err.message].filter(Boolean).join(' · ');
   return null;

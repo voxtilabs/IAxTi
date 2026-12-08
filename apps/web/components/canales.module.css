@@ -23,9 +23,9 @@
   color: var(--text);
   font-family: inherit;
   font-size: 24px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.25;
-  letter-spacing: -0.02em;
+  letter-spacing: normal;
 }
 
 .encabezado p {
@@ -103,7 +103,7 @@
   color: var(--text);
   font-family: inherit;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 20px;
 }
 
@@ -387,7 +387,7 @@
 .vacio h2 {
   font-family: inherit;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 20px;
 }
 

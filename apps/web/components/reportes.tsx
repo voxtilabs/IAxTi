@@ -123,7 +123,6 @@ export function Reportes() {
       }
     />
     <div className={estilos.metadatos}>
-      <p className="text-sm text-muted">Conversaciones, resultados y recursos de tu negocio.</p>
       <div className={estilos.actualizacion}>
         <span role="status">{cargando ? 'Actualizando datos…' : actualizado ? `Actualizado ${actualizado.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
         <Button variant="fantasma" size="chico" className={`${diseno.accion} ${estilos.actualizar}`} aria-label="Actualizar reportes" onClick={reintentar} disabled={cargando || !tenant}>

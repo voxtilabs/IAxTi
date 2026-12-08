@@ -1,6 +1,6 @@
 'use client';
 
-import { mensajeDeError } from '../lib/api';
+import { avisoDe, mensajeDeError, type Aviso } from '../lib/api';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Megaphone, Plus, RefreshCw } from 'lucide-react';
 import {
@@ -69,7 +69,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
   const { session, config } = useSession();
   const cliente = useMemo(() => session ? campaignClient({ apiUrl: config.apiUrl, token: session.access_token, tenantId: tenant }) : null, [config.apiUrl, session, tenant]);
   const [lista, setLista] = useState<CampaignListItem[] | null>(null);
-  const [errorLista, setErrorLista] = useState<{ mensaje: string; sinPermiso: boolean } | null>(null);
+  const [errorLista, setErrorLista] = useState<(Aviso & { sinPermiso: boolean }) | null>(null);
   const [cargandoLista, setCargandoLista] = useState(false);
   const solicitudLista = useRef(0);
   const [truncado, setTruncado] = useState(false);
@@ -137,7 +137,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
         setLista(null);
         setPuedeEscribir(false);
       }
-      setErrorLista({ mensaje: mensajeDeError(e), sinPermiso });
+      setErrorLista({ ...avisoDe(e), sinPermiso });
     } finally {
       if (solicitud === solicitudLista.current) setCargandoLista(false);
     }
@@ -332,7 +332,10 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
         </div>
         <section className={estilos.resultados} aria-label="Lista de campañas" aria-busy={cargandoLista}>
         {errorLista && (errorLista.sinPermiso ? <SinPermiso que="Campañas" /> : <div className={estilos.error}>
-          <AvisoResultado tono="error" persistente>{errorLista.mensaje}</AvisoResultado>
+          <AvisoResultado tono="error" persistente>
+            {errorLista.texto}
+            {errorLista.rastro && <p className="dato break-all text-rotulo text-muted">{errorLista.rastro}</p>}
+          </AvisoResultado>
           <Button variant="fantasma" size="chico" className={estilos.accion} disabled={cargandoLista} onClick={() => void cargar()}>Reintentar</Button>
         </div>)}
         {lista === null ? !errorLista && <div className={estilos.carga} role="status" aria-label="Cargando campañas"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div> : lista.length === 0 ?

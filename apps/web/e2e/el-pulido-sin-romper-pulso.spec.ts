@@ -119,15 +119,31 @@ for (const modo of ['dia', 'noche'] as const) {
     expect(ancho, 'hay scroll horizontal a 360 px').toBeLessThanOrEqual(360);
     await page.screenshot({ path: join(evidencias, `contactos-celular-${modo}.png`) });
 
-    await page.getByRole('button', { name: /menú/i }).first().click();
-    await expect(page.getByRole('button', { name: /^Ajustes \(/ })).toBeVisible();
-    const altos = await page
-      .locator('[data-sidebar="menu-button"]')
-      .evaluateAll((nodos) => nodos.map((n) => n.getBoundingClientRect().height));
+    const abrir = page.locator('.iaxti-cabecera-movil')
+      .getByRole('button', { name: 'Mostrar u ocultar el menú', exact: true });
+    await abrir.click();
+    const menu = page.getByRole('dialog', { name: 'Menú principal', exact: true });
+    const navegacion = menu.getByRole('navigation', { name: 'Navegación principal', exact: true });
+    const perfil = menu.getByRole('button', { name: 'Perfil', exact: true });
+    await expect(navegacion.getByRole('link', { name: 'Contactos', exact: true })).toBeVisible();
+    await expect(navegacion.getByRole('link', { name: 'Agenda', exact: true })).toBeVisible();
+    await expect(perfil).toBeVisible();
+    const altos = await navegacion.getByRole('link').evaluateAll((nodos) => nodos.map((nodo) => ({
+      nombre: nodo.getAttribute('aria-label') ?? nodo.textContent?.trim(),
+      alto: nodo.getBoundingClientRect().height,
+    })));
     expect(altos.length, 'la hoja de la barra no se abrió').toBeGreaterThan(0);
-    for (const alto of altos) {
-      expect(alto, 'en celular la entrada tiene que poder tocarse').toBeGreaterThanOrEqual(42);
+    for (const { nombre, alto } of altos) {
+      expect.soft(alto, `«${nombre}» debe medir al menos 42 px en celular`).toBeGreaterThanOrEqual(42);
     }
+    const altoPerfil = await perfil.evaluate((nodo) => nodo.getBoundingClientRect().height);
+    expect.soft(altoPerfil, 'Perfil debe medir al menos 42 px en celular').toBeGreaterThanOrEqual(42);
     await page.screenshot({ path: join(evidencias, `barra-celular-${modo}.png`) });
+
+    await perfil.click();
+    await page.getByRole('menuitem', { name: 'Configuración', exact: true }).click();
+    const configuracion = page.getByRole('dialog', { name: 'Configuración', exact: true });
+    await expect(configuracion.getByRole('searchbox', { name: 'Buscar en Configuración', exact: true })).toBeVisible();
+    await expect(configuracion.getByRole('button', { name: /^Bandeja y operación/ })).toBeVisible();
   });
 }

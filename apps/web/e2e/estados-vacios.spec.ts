@@ -34,12 +34,22 @@ test('contactos: distingue cartera vacía de búsqueda y permite limpiarla', asy
 });
 
 test('bandeja: ofrece conectar el canal, cambiar de cola y limpiar una búsqueda', async ({ page }) => {
-  await page.route('**/v1/conversations{,?*}', (r) => r.fulfill({ json: { items: [] } }));
-  await page.route('**/v1/search?*', (r) => r.fulfill({ json: [] }));
+  await page.route((url) => url.pathname === '/v1/conversations', (r) => r.fulfill({ json: { items: [] } }));
+  await page.route((url) => url.pathname === '/v1/search', (r) => r.fulfill({ json: [] }));
   await page.goto('/bandeja');
   await comprobarAccion(page, 'Todavía no te escribe nadie', 'Conectar WhatsApp', '/ajustes/canales');
-  await page.getByRole('tab', { name: 'Mi cola' }).click();
-  await page.getByRole('button', { name: 'Ver todas las conversaciones' }).click();
+  const lista = page.getByRole('region', { name: 'Conversaciones', exact: true });
+  await lista.getByRole('button', { name: 'Filtros', exact: true }).click();
+  await Promise.all([
+    page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === '/v1/conversations' && url.searchParams.get('view') === 'mi_cola';
+    }),
+    page.getByRole('menuitemradio', { name: 'Mi cola', exact: true }).click(),
+  ]);
+  await expect(lista.getByRole('button', { name: 'Mi cola', exact: true })).toBeVisible();
+  const colaVacia = lista.getByRole('region', { name: 'Esta cola está al día', exact: true });
+  await colaVacia.getByRole('button', { name: 'Ver todas las conversaciones' }).click();
   await expect(page.getByRole('heading', { name: 'Todavía no te escribe nadie' })).toBeVisible();
   const buscar = page.getByRole('searchbox', { name: 'Buscar en mensajes y notas' });
   await buscar.fill('carlos');
@@ -138,7 +148,7 @@ test('un fallo permite reintentar; el 403 conserva la bienvenida', async ({ page
   let status = 503;
   await page.route('**/v1/onboarding', (r) => r.fulfill({ status, json: {} }));
   await page.goto('/');
-  await expect(page.getByRole('status')).toContainText('No pudimos cargar tu avance');
+  await expect(page.getByRole('status').filter({ hasText: 'No pudimos cargar tu avance' })).toBeVisible();
   status = 403;
   await page.getByRole('button', { name: 'Actualizar avance' }).click();
   await expect(page.getByRole('button', { name: 'Ir a la bandeja' })).toBeVisible();
@@ -146,6 +156,7 @@ test('un fallo permite reintentar; el 403 conserva la bienvenida', async ({ page
 });
 
 test('cambiar de negocio descarta el progreso del anterior', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const segundo = '00000000-0000-4000-8000-000000000298';
   await page.route('**/v1/me', (r) => r.fulfill({ json: { tenants: [
     { tenantId: auth.tenantId, tenantName: 'Negocio inicial', roleName: 'ADMIN' },
@@ -157,9 +168,7 @@ test('cambiar de negocio descarta el progreso del anterior', async ({ page }) =>
     has: page.getByRole('link', { name: 'Hacerlo ahora', exact: true }),
   });
   await expect(siguiente.getByRole('heading')).toHaveText('Crea tu asistente');
-  await page.getByRole('button', { name: 'Mostrar u ocultar el menú' }).click();
   await elegirPorValor(page, { nombre: 'Negocio' }, segundo);
-  await page.keyboard.press('Escape');
   await expect(siguiente.getByRole('heading')).toHaveText('Conecta tu WhatsApp');
 });
 

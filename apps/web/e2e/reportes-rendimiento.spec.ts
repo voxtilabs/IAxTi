@@ -83,7 +83,7 @@ test('volver a un rango conserva la lectura, la revalida y permite recuperar err
 });
 
 test('el negocio nuevo no ve la lectura anterior, y un 403 limpia la memoria visible', async ({ page }) => {
-  const otro = '00000000-0000-4000-8000-000000000424';
+  const otro = auth.tableTenantId;
   let retener = false, denegar = false; const pendientes: Route[] = [];
   await page.route('**/v1/analytics/dashboard?*', async (r) => {
     if (denegar) { await r.fulfill({ status: 403, json: { message: 'Ya no tienes acceso a estos reportes.' } }); return; }
@@ -92,7 +92,8 @@ test('el negocio nuevo no ve la lectura anterior, y un 403 limpia la memoria vis
   });
   await page.goto('/reportes'); await expect(cifra(page)).toHaveText('300');
   retener = true;
-  await page.evaluate((id) => { localStorage.setItem('iaxti-tenant', id); window.dispatchEvent(new Event('iaxti-tenant-changed')); }, otro);
+  await page.getByRole('combobox', { name: 'Negocio', exact: true }).click();
+  await page.getByRole('option', { name: 'E2E Tablas · ADMIN', exact: true }).click();
   await expect(cifra(page)).toHaveCount(0);
   await expect.poll(() => pendientes.length).toBeGreaterThan(0);
   expect(pendientes[0].request().headers()['x-tenant-id']).toBe(otro);
@@ -157,7 +158,7 @@ test('navegar por menú, pestañas y volver no recarga el documento ni duplica l
   let documents = 0; page.on('request', (r) => { if (r.isNavigationRequest() && r.resourceType() === 'document') documents++; });
   await page.getByRole('navigation', { name: 'Ajustes de Tu negocio' }).getByRole('link', { name: 'Equipo', exact: true }).click();
   await expect(page).toHaveURL(/\/ajustes\/equipo$/);
-  await page.getByRole('link', { name: 'Contactos', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Contactos', exact: true }).click();
   await expect(page).toHaveURL(/\/contactos$/);
   await page.goBack(); await expect(page).toHaveURL(/\/ajustes\/equipo$/);
   expect(documents).toBe(0);
@@ -166,29 +167,7 @@ test('navegar por menú, pestañas y volver no recarga el documento ni duplica l
   expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__documento424)).toBe('mismo');
 });
 
-/**
- * El menú no ofrece lo que esta persona no puede abrir (#814).
- *
- * Esta prueba nace de un accidente: al filtrar el menú por el `permission` de
- * cada entrada, la prueba de arriba se puso roja porque navegaba ajustes de
- * Canales como SUPERVISOR. O sea que el e2e estaba documentando el defecto.
- * Dejarla arreglada y nada más habría tirado la evidencia, así que la
- * propiedad queda escrita como prueba.
- *
- * Y es la única capa donde se puede comprobar: las pruebas del web corren sin
- * DOM, así que «lo que se dibuja en la barra» solo se ve desde acá.
- *
- * ## Por DESTINO y no por etiqueta, que me costó dos corridas
- *
- * La primera versión afirmaba `getByRole('link', { name: 'Canales' })` y
- * recibía 1. No era que el filtro no funcionara: la barra AGRUPA las entradas
- * por sección, y el enlace que queda se llama como la sección y apunta a la
- * primera pestaña que la persona sí puede abrir. El SUPERVISOR ve `Avisos`
- * (`notifications.manage_own`), que vive en la sección Canales, así que quedaba
- * un `link "Canales"` apuntando a `/ajustes/notificaciones`.
- *
- * O sea que el nombre visible no identifica el destino. El `href` sí.
- */
+/** Verifica los permisos del SUPERVISOR tanto en la barra como en Configuración (#814). */
 test('un SUPERVISOR no ve en el menú los destinos del ADMIN (#814)', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/contactos');
@@ -198,20 +177,25 @@ test('un SUPERVISOR no ve en el menú los destinos del ADMIN (#814)', async ({ p
    * barra vacía satisfaría igual los `toHaveCount(0)` de abajo, y quedarse sin
    * menú por un error al resolver los permisos es peor que ver una puerta que
    * se va a cerrar.
-   *
-   * Las tres son del plan `base`: el candado por plan (#215) es OTRO mecanismo
-   * sobre la misma barra, y una entrada con candado no se dibuja como enlace.
-   * Por eso no está «Reportes», que el SUPERVISOR sí puede por permiso y este
-   * tenant no tiene por plan.
    */
+  const barra = page.getByRole('navigation', { name: 'Navegación principal' });
   for (const suyo of ['/bandeja', '/contactos', '/oportunidades']) {
-    await expect(page.locator(`a[href="${suyo}"]`)).toHaveCount(1);
+    await expect(barra.locator(`a[href="${suyo}"]`)).toHaveCount(1);
   }
 
   // Y los destinos que piden un permiso del ADMIN, no: `channels.manage`,
   // `whatsapp.templates.manage`, `crm.fields.manage`, `crm.pipelines.manage`.
   for (const ajeno of ['/ajustes/canales', '/ajustes/plantillas', '/ajustes/campos', '/ajustes/embudos']) {
-    await expect(page.locator(`a[href="${ajeno}"]`)).toHaveCount(0);
+    await expect(barra.locator(`a[href="${ajeno}"]`)).toHaveCount(0);
+  }
+
+  await page.getByRole('button', { name: 'Perfil', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Configuración', exact: true }).click();
+  const ajustes = page.getByRole('dialog', { name: 'Configuración', exact: true })
+    .getByRole('navigation', { name: 'Secciones de configuración', exact: true });
+  await expect(ajustes.getByRole('button', { name: /^Equipo\b/ })).toBeVisible();
+  for (const ajeno of ['Canales', 'Plantillas', 'Campos', 'Embudos']) {
+    await expect(ajustes.getByRole('button', { name: new RegExp(`^${ajeno}\\b`) })).toHaveCount(0);
   }
 });
 

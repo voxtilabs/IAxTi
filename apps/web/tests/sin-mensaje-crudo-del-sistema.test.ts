@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fuenteLimpia } from '@iaxti/core/testing';
+import { SdkError } from '@iaxti/sdk';
 import { ApiError, avisoDe, mensajeDeError, rastroDelError } from '../lib/api';
 
 /**
@@ -25,6 +26,11 @@ describe('el aviso', () => {
   it('muestra el mensaje de la API y su identificador', () => {
     const err = new ApiError('CONTACT_NOT_FOUND', 'No encontramos ese contacto.', 404, 'req_1');
     expect(avisoDe(err)).toEqual({ texto: 'No encontramos ese contacto.', rastro: 'CONTACT_NOT_FOUND · req_1' });
+  });
+
+  it('conserva el código de un error del cliente de campañas', () => {
+    const err = new SdkError('CAMPAIGN_NOT_FOUND', 'No encontramos esa campaña.', 404);
+    expect(avisoDe(err)).toEqual({ texto: 'No encontramos esa campaña.', rastro: 'CAMPAIGN_NOT_FOUND' });
   });
 
   it('muestra el mensaje que escribimos nosotros, sin rastro', () => {

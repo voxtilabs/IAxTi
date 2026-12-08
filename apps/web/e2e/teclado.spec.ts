@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { elegirPorValor } from './select';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -62,7 +61,7 @@ test('j/k recorren, escribir no dispara e y resolver por teclado pasa por la API
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
   await page.keyboard.press('e');
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Conversación resuelta' })).toBeVisible();
-  const result = await request.get(`http://127.0.0.1:4010/v1/conversations/${auth.keyConversations[1].conversationId}`, { headers: { Authorization: `Bearer ${auth.accessToken}`, 'X-Tenant-Id': auth.keyTenantId } });
+  const result = await request.get(`${auth.apiUrl}/v1/conversations/${auth.keyConversations[1].conversationId}`, { headers: { Authorization: `Bearer ${auth.accessToken}`, 'X-Tenant-Id': auth.keyTenantId } });
   expect((await result.json()).state).toBe('resolved');
 });
 
@@ -72,9 +71,10 @@ test('cambiar de negocio descarta la conversación sobre la que actúan los ataj
   await expect(page.getByRole('button', { name: /Ana Teclado/ })).toBeVisible();
   await page.keyboard.press('j');
   await expect(page.getByRole('textbox', { name: 'Mensaje', exact: true })).toBeVisible();
-  // Desde Mesón (#1346) la barra arranca abierta también en la bandeja: el
-  // selector de negocio ya está a la vista y abrirla sería cerrarla.
-  await elegirPorValor(page, { nombre: 'Negocio', exacto: true }, auth.tableTenantId);
+  await page.getByRole('button', { name: 'Perfil', exact: true }).click();
+  await page.getByRole('group', { name: 'Negocio', exact: true })
+    .getByRole('menuitem', { name: 'E2E Tablas', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('iaxti-tenant'))).toBe(auth.tableTenantId);
   await expect(page.getByRole('textbox', { name: 'Mensaje', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Ana Teclado/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Todavía no te escribe nadie' })).toBeVisible();

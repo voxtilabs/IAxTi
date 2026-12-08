@@ -45,7 +45,8 @@ test('la selección permite agregar una etiqueta por la API, sin borrar ni reemp
   await elegirPorValor(page, { nombre: 'Agregar etiqueta' }, auth.tableTagId);
   await page.getByRole('button', { name: 'Agregar etiqueta', exact: true }).click();
   await expect(page.locator('[data-sonner-toast]')).toContainText('Etiqueta agregada a');
-  const tags = await request.get(`http://127.0.0.1:4010/v1/tags/contacto/${id}`, { headers: { Authorization: `Bearer ${auth.accessToken}`, 'X-Tenant-Id': auth.tableTenantId } });
+  const tags = await request.get(`${auth.apiUrl}/v1/tags/contacto/${id}`, { headers: { Authorization: `Bearer ${auth.accessToken}`, 'X-Tenant-Id': auth.tableTenantId } });
+  expect(tags.ok()).toBe(true);
   expect((await tags.json()).some((t: { id: string }) => t.id === auth.tableTagId)).toBe(true);
   expect(methods).not.toContain('DELETE');
 });
