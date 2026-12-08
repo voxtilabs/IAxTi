@@ -1,7 +1,7 @@
 'use client';
 
 import { avisoDe, mensajeDeError, type Aviso } from '../lib/api';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Megaphone, Plus, RefreshCw } from 'lucide-react';
 import {
   campaignClient, SdkError, type Campaign, type CampaignChannel, type CampaignFilters,
@@ -38,7 +38,6 @@ const CALIDAD: Record<string, { nombre: string; rol: BadgeRole }> = {
   red: { nombre: 'Roja', rol: 'bad' }, desconocida: { nombre: 'Sin confirmar', rol: 'neutral' },
 };
 
-/** Cambiar de negocio descarta inmediatamente la selección y la vista previa anteriores. */
 /**
  * Radix no admite `value=""` en un item: la cadena vacía es lo que usa para
  * decir "sin selección". El filtro "cualquier origen" necesita ser una
@@ -57,24 +56,41 @@ export function Campanas() {
   // correcta sigue siendo una copia: el día que al hook se le agregue un
   // evento, esta no lo tiene.
   const tenant = useSelectedTenant();
-  const { session } = useSession();
+  const { session, config } = useSession();
   if (!tenant) return <section className={estilos.pagina} data-densidad="densa">
     <EncabezadoDePagina titulo="Campañas" className={estilos.cabecera} />
     <p className={estilos.nota}>Elige un negocio para ver sus campañas.</p>
   </section>;
-  return <CampanasDelNegocio key={`${tenant}/${session?.access_token ?? ''}`} tenant={tenant} />;
+  if (!session) return null;
+  return <CampanasDelNegocio key={`${session.user.id}:${tenant}`} tenant={tenant} apiUrl={config.apiUrl} token={session.access_token} />;
 }
 
-function CampanasDelNegocio({ tenant }: { tenant: string }) {
-  const { session, config } = useSession();
-  const cliente = useMemo(() => session ? campaignClient({ apiUrl: config.apiUrl, token: session.access_token, tenantId: tenant }) : null, [config.apiUrl, session, tenant]);
+function CampanasDelNegocio({ tenant, apiUrl, token }: { tenant: string; apiUrl: string; token: string }) {
+  const credenciales = useRef<{ apiUrl: string; token: string } | null>(null);
+  const solicitudLista = useRef(0);
+  useLayoutEffect(() => {
+    credenciales.current = { apiUrl, token };
+    return () => {
+      credenciales.current = null;
+      solicitudLista.current += 1;
+    };
+  }, [apiUrl, token]);
+
+  // Cada paso de una acción usa la credencial vigente, incluso tras renovar el token.
+  const cliente = useMemo(() => {
+    const conectar = () => {
+      if (!credenciales.current) throw new Error('La sesión de Campañas cambió.');
+      return credenciales.current;
+    };
+    return campaignClient({ get apiUrl() { return conectar().apiUrl; }, get token() { return conectar().token; }, tenantId: tenant });
+  }, [tenant]);
   const [lista, setLista] = useState<CampaignListItem[] | null>(null);
   const [errorLista, setErrorLista] = useState<(Aviso & { sinPermiso: boolean }) | null>(null);
   const [cargandoLista, setCargandoLista] = useState(false);
-  const solicitudLista = useRef(0);
   const [truncado, setTruncado] = useState(false);
   const [puedeEscribir, setPuedeEscribir] = useState<boolean | null>(null);
-  const [vista, setVista] = useState<'lista' | 'nueva' | 'previa' | 'resultados'>('lista');
+  const [vistaElegida, setVista] = useState<'lista' | 'nueva' | 'previa' | 'resultados'>('lista');
+  const vista = errorLista?.sinPermiso ? 'lista' : vistaElegida;
   const [plantillas, setPlantillas] = useState<CampaignTemplate[]>([]);
   // `creadoPor` (#697): `segments.created_by` se escribía al guardar y la lista
   // no lo proyectaba. Un segmento es a quién se le va a escribir; saber quién lo
@@ -121,7 +137,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
   const plantilla = plantillas.find((p) => p.id === plantillaId);
 
   const cargar = useCallback(async () => {
-    if (!cliente) return;
+    if (!credenciales.current) return;
     const solicitud = ++solicitudLista.current;
     setCargandoLista(true);
     try {
@@ -135,6 +151,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
       const sinPermiso = e instanceof SdkError && e.status === 403;
       if (sinPermiso) {
         setLista(null);
+        setTruncado(false);
         setPuedeEscribir(false);
       }
       setErrorLista({ ...avisoDe(e), sinPermiso });
@@ -144,8 +161,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
   }, [cliente]);
   useEffect(() => {
     void cargar();
-    return () => { solicitudLista.current += 1; };
-  }, [cargar]);
+  }, [apiUrl, token, cargar]);
 
   /**
    * Mientras haya una campaña saliendo, la lista se refresca sola (#609).
@@ -173,10 +189,10 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
   }, [saliendo, cargar]);
 
   async function ejecutar(accion: () => Promise<void>) {
-    if (cerrojo.current || !cliente) return;
+    if (cerrojo.current || !credenciales.current) return;
     cerrojo.current = true; setOcupado(true); setError(null); setAviso(null);
-    try { await accion(); } catch (e) { setError(mensajeDeError(e)); }
-    finally { cerrojo.current = false; setOcupado(false); }
+    try { await accion(); } catch (e) { if (credenciales.current) setError(mensajeDeError(e)); }
+    finally { cerrojo.current = false; if (credenciales.current) setOcupado(false); }
   }
 
   async function nueva() {
@@ -282,7 +298,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
    * nadie comprobó.
    */
   async function detener(c: CampaignListItem) {
-    if (!puedeEscribir || !cliente) return;
+    if (!puedeEscribir) return;
     await ejecutar(async () => {
       const res = await cliente.stop(c.id);
       setAviso(res.aviso);
@@ -291,7 +307,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
   }
 
   async function seguir(c: CampaignListItem) {
-    if (!puedeEscribir || !cliente) return;
+    if (!puedeEscribir) return;
     await ejecutar(async () => {
       await cliente.resume(c.id);
       setAviso('La campaña siguió: los que quedaban están saliendo.');
@@ -327,7 +343,7 @@ function CampanasDelNegocio({ tenant }: { tenant: string }) {
 
       {vista === 'lista' && <>
         <div className={`${estilos.herramientas} ${estilos.herramientasCampanas}`}>
-          <Button variant="fantasma" size="chico" className={estilos.accion} disabled={!cliente || ocupado || cargandoLista || errorLista?.sinPermiso}
+          <Button variant="fantasma" size="chico" className={estilos.accion} disabled={ocupado || cargandoLista || errorLista?.sinPermiso}
             onClick={() => void ejecutar(cargar)}><RefreshCw aria-hidden="true" /> Actualizar listado</Button>
         </div>
         <section className={estilos.resultados} aria-label="Lista de campañas" aria-busy={cargandoLista}>

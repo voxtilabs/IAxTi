@@ -2,7 +2,7 @@
 
 import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, CircleHelp, ListFilter, Search, Send, UserRound } from 'lucide-react';
 import {
   Button, Dialog, DialogContent, DialogTitle, DialogDescription, toast,
@@ -191,6 +191,7 @@ export function Bandeja() {
 
 function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDesdeUrl: boolean }) {
   const { supabase, session, config } = useSession();
+  const usuario = session?.user.id;
   const { arranque } = useArranque();
   const etiquetasDelArranque = usePieza('etiquetas');
   const etiquetas = (etiquetasDelArranque.dato as Array<{ id: string; name: string }> | undefined) ?? [];
@@ -209,13 +210,13 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const [errorLista, setErrorLista] = useState<{ vista: Vista; aviso: Aviso } | null>(null);
   const items = lista?.vista === vista ? lista.items : null;
   const avisoLista = errorLista?.vista === vista ? errorLista.aviso : null;
-  const solicitudLista = useRef(0);
+  const cargaLista = useRef({ enviadas: 0, aplicada: 0 });
   const vistaActual = useRef(vista);
   vistaActual.current = vista;
   const [seleccion, setSeleccion] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<ConversacionDetalle | null>(null);
   const [errorApertura, setErrorApertura] = useState<{ id: string; aviso: Aviso } | null>(null);
-  const solicitudDetalle = useRef(0);
+  const cargaDetalle = useRef({ enviadas: 0, urgente: 0, ficha: 0 });
   const [limites, setLimites] = useState<LimitesDeAdjunto | null>(null);
   const [mensajes, setMensajes] = useState<Mensaje[] | null>(null);
   // Cuántos trae cada página y si puede haber más. Si la página vino COMPLETA
@@ -276,11 +277,13 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
     const panel = pane === 'lista' ? panelLista : pane === 'chat' ? panelChat : panelFicha;
     panel.current?.focus({ preventScroll: true });
   }, [pane]);
-  useEffect(() => () => {
-    solicitudLista.current += 1;
-    solicitudDetalle.current += 1;
-    solicitudBusqueda.current += 1;
-  }, []);
+  useLayoutEffect(() => () => {
+    cargaLista.current = { enviadas: 0, aplicada: 0 };
+  }, [vista, usuario]);
+  useLayoutEffect(() => () => {
+    cargaDetalle.current = { enviadas: 0, urgente: 0, ficha: 0 };
+  }, [seleccion, usuario]);
+  useEffect(() => () => { solicitudBusqueda.current += 1; }, []);
 
   useEffect(() => {
     if (!abrirDesdeUrl) return;
@@ -322,18 +325,24 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
 
   const cargarLista = useCallback(async () => {
     if (!session || !tenant || vistaActual.current !== vista) return;
-    const solicitud = ++solicitudLista.current;
-    const sigueVigente = () => solicitudLista.current === solicitud && vistaActual.current === vista;
+    const carga = cargaLista.current;
+    const solicitud = ++carga.enviadas;
+    // Un refresco pendiente no vuelve obsoleta la última respuesta disponible.
+    const sigueVigente = () => cargaLista.current === carga
+      && vistaActual.current === vista && solicitud > carga.aplicada;
     const query = vista === 'todas' ? '' : `?view=${vista}`;
     try {
       const res = await apiFetch<{ items: ConversacionItem[] }>(
         config, session, tenant, `/conversations${query}`,
       );
       if (!sigueVigente()) return;
+      carga.aplicada = solicitud;
       setLista({ vista, items: res.items });
       setErrorLista(null);
     } catch (err) {
-      if (sigueVigente()) setErrorLista({ vista, aviso: avisoDe(err) });
+      if (!sigueVigente()) return;
+      carga.aplicada = solicitud;
+      setErrorLista({ vista, aviso: avisoDe(err) });
     }
   }, [config, session, tenant, vista]);
 
@@ -376,8 +385,9 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const cargarConversacion = useCallback(
     async (id: string) => {
       if (!session || !tenant || seleccionRef.current !== id) return;
-      const solicitud = ++solicitudDetalle.current;
-      const sigueAbierta = () => seleccionRef.current === id && solicitudDetalle.current === solicitud;
+      const carga = cargaDetalle.current;
+      const solicitud = ++carga.enviadas;
+      const sigueAbierta = () => seleccionRef.current === id && cargaDetalle.current === carga;
       try {
         /**
          * Dos llamadas en vez de seis (#761), SIN deshacer lo de #690.
@@ -401,7 +411,8 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
 
         // Lo urgente: el hilo y poder responder.
         const loUrgente = pedir<ArranqueUrgente>(`/conversations/${id}/arranque`).then((a) => {
-          if (!sigueAbierta()) return;
+          if (!sigueAbierta() || solicitud <= carga.urgente) return;
+          carga.urgente = solicitud;
           setErrorApertura(null);
           setDetalle(a.conversacion);
           const mensajes = a.mensajes.estado === 'ok' ? a.mensajes.dato : [];
@@ -414,7 +425,9 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         // que es lo que ya significaba «no está» para el panel.
         void pedir<ArranqueDeFicha>(`/conversations/${id}/arranque/ficha`)
           .then((f) => {
-            if (!sigueAbierta()) return;
+            // La ficha y el hilo avanzan por separado, incluso si hay otro refresco en curso.
+            if (!sigueAbierta() || solicitud <= carga.ficha) return;
+            carga.ficha = solicitud;
             setNotas(f.notas.estado === 'ok' ? f.notas.dato : []);
             setSugerencia(f.sugerencia.estado === 'ok' ? f.sugerencia.dato.sugerencia : null);
             setSinSugerencia(f.sugerencia.estado === 'ok' ? f.sugerencia.dato.motivo : null);
@@ -433,7 +446,9 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         // Solo se espera lo urgente: si ESO falla, la pantalla lo dice.
         await loUrgente;
       } catch (err) {
-        if (sigueAbierta()) setErrorApertura({ id, aviso: avisoDe(err) });
+        if (!sigueAbierta() || solicitud <= carga.urgente) return;
+        carga.urgente = solicitud;
+        setErrorApertura({ id, aviso: avisoDe(err) });
       }
     },
     [config, session, tenant],
