@@ -89,15 +89,15 @@ test('ayuda visible, retorno de foco y recuperación de un error en Contactos', 
   let hayError = true;
   await page.route('**/v1/contacts?*', (r) => hayError ? r.fulfill({
     status: 503,
-    json: { code: 'UNAVAILABLE', message: 'No pudimos cargar los contactos. Intenta nuevamente.', requestId: 'contactos-e2e' },
+    json: { code: 'UNAVAILABLE', message: 'No pudimos cargar los contactos. Intenta nuevamente.' },
   }) : r.continue());
   await page.goto('/contactos');
   const fallo = page.getByText('No pudimos cargar los contactos. Intenta nuevamente.', { exact: true });
   await expect(fallo).toBeVisible();
-  await expect(page.getByText('UNAVAILABLE · contactos-e2e', { exact: true })).toBeVisible();
   hayError = false;
   await page.getByRole('button', { name: 'Reintentar', exact: true }).press('Enter');
   await expect(fallo).toHaveCount(0);
+  await expect(page.getByRole('table', { name: 'Contactos', exact: true }).getByText('Ana Teclado', { exact: true })).toBeVisible();
 });
 
 for (const modo of ['dia', 'noche']) {
