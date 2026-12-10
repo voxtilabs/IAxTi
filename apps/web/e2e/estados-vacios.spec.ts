@@ -39,7 +39,7 @@ test('bandeja: ofrece conectar el canal, cambiar de cola y limpiar una búsqueda
   await page.goto('/bandeja');
   await comprobarAccion(page, 'Todavía no te escribe nadie', 'Conectar WhatsApp', '/ajustes/canales');
   const lista = page.getByRole('region', { name: 'Conversaciones', exact: true });
-  await lista.getByRole('button', { name: 'Filtros', exact: true }).click();
+  await lista.getByRole('button', { name: 'Filtros Todas', exact: true }).click();
   await Promise.all([
     page.waitForRequest((request) => {
       const url = new URL(request.url());
@@ -47,7 +47,7 @@ test('bandeja: ofrece conectar el canal, cambiar de cola y limpiar una búsqueda
     }),
     page.getByRole('menuitemradio', { name: 'Mi cola', exact: true }).click(),
   ]);
-  await expect(lista.getByRole('button', { name: 'Mi cola', exact: true })).toBeVisible();
+  await expect(lista.getByRole('button', { name: 'Filtros Mi cola', exact: true })).toBeVisible();
   const colaVacia = lista.getByRole('region', { name: 'Esta cola está al día', exact: true });
   await colaVacia.getByRole('button', { name: 'Ver todas las conversaciones' }).click();
   await expect(page.getByRole('heading', { name: 'Todavía no te escribe nadie' })).toBeVisible();

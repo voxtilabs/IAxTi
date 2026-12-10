@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Building2, ChevronRight, Lock, Search, Settings2, SunMoon, UserRound, X, type LucideIcon } from 'lucide-react';
 import { getMode, setMode } from '@iaxti/ui';
-import { Avatar, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, useSession } from '@iaxti/ui/react';
+import { Avatar, AvisosEnDialogo, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, useSession } from '@iaxti/ui/react';
 import { etiquetaDeConfiguracion, type NavItem } from '../lib/nav';
 import { useSelectedTenant, type EstadoNegocios } from './tenant-switcher';
 import styles from './configuracion-negocio.module.css';
@@ -19,6 +19,17 @@ const GRUPO_POR_RUTA: Readonly<Record<string, Grupo>> = {
   '/ajustes/auditoria': 'Organización',
   '/ajustes/canales': 'Conexiones',
   '/ajustes/pagos': 'Conexiones',
+};
+
+const ETIQUETA_POR_RUTA: Readonly<Record<string, string>> = {
+  '/ajustes/integraciones': 'Centro de integraciones',
+  '/ajustes/ia/detalle': 'IA',
+};
+
+const PRIMEROS_POR_GRUPO: Readonly<Record<string, number>> = {
+  '/ajustes/bandeja': -2,
+  '/ajustes/ia/detalle': -1,
+  '/ajustes/integraciones': -1,
 };
 
 const TERMINOS_POR_RUTA: Readonly<Record<string, string>> = {
@@ -47,7 +58,7 @@ function normalizar(texto: string) {
 
 function destinoDe(item: NavItem, iconos: ConfiguracionNegocioProps['iconos']): Opcion {
   const grupo = GRUPO_POR_RUTA[item.path] ?? (item.seccion === 'Integraciones' ? 'Conexiones' : 'Negocio');
-  const etiqueta = etiquetaDeConfiguracion(item);
+  const etiqueta = ETIQUETA_POR_RUTA[item.path] ?? etiquetaDeConfiguracion(item);
   const palabrasRuta = item.path.replace(/^\/ajustes\//, '').replace(/[-/]/g, ' ');
   return {
     destino: item.path,
@@ -169,7 +180,11 @@ export function ConfiguracionNegocio({ destino, cerrar, onCloseAutoFocus, ...pro
         }}
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        {destino !== null && <ContenidoConfiguracion {...props} destino={destino} />}
+        {destino !== null && (
+          <AvisosEnDialogo>
+            <ContenidoConfiguracion {...props} destino={destino} />
+          </AvisosEnDialogo>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -188,7 +203,9 @@ function ContenidoConfiguracion({ destino, cambiar, negocios, items, candados, i
   const liberarAncla = useRef<(() => void) | null>(null);
   const opciones: Opcion[] = [
     { destino: 'perfil', etiqueta: 'Perfil', busqueda: 'perfil cuenta preferencias tema negocio', grupo: 'Cuenta', Icono: UserRound },
-    ...items.map((item) => destinoDe(item, iconos)),
+    ...items.map((item) => destinoDe(item, iconos)).sort(
+      (a, b) => (PRIMEROS_POR_GRUPO[a.destino] ?? 0) - (PRIMEROS_POR_GRUPO[b.destino] ?? 0),
+    ),
   ];
   const activa = opciones.find((item) => item.destino === destino);
   const terminos = normalizar(consulta).split(/\s+/).filter(Boolean);

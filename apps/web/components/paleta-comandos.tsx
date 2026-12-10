@@ -145,7 +145,7 @@ export function PaletaComandos({ nav, alNavegar }: {
         <kbd className="iaxti-atajo hidden whitespace-nowrap lg:inline" aria-hidden="true">Ctrl K</kbd>
       </button>
     </DialogTrigger>
-    <DialogContent className="pulso-entrada iaxti-paleta overflow-hidden p-0"
+    <DialogContent className="pulso-entrada iaxti-paleta overflow-hidden p-0" overlayClassName="pulso-dialog-velo"
       onCloseAutoFocus={(evento) => {
         if (configuracion?.estaAbierta()) evento.preventDefault();
         else enfocarMenuSiSeOcultoElDisparador(evento, disparador.current);

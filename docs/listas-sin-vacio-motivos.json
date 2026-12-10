@@ -2,6 +2,13 @@
   "issue": 588,
   "alcance": "Motivos observados de las entradas del trinquete; no autoriza conservarlas ni reemplaza las pruebas visuales. No cambia pantallas ni resuelve la decisión pendiente sobre uniformidad.",
   "entradas": {
+    "agenda.tsx#citas": {
+      "motivo": "La lista de citas muestra un calendario vacío con título y explicación. La acción Dar una hora está en la cabecera de Agenda. La tabla compartida se monta cuando hay citas y cada día del calendario tiene su propio mensaje vacío.",
+      "evidencia": {
+        "archivo": "apps/web/components/agenda.tsx",
+        "fragmento": "Todavía no hay horas agendadas"
+      }
+    },
     "agente/conversacion.tsx#sugerencias": {
       "motivo": "Las sugerencias son botones opcionales dentro del mensaje de bienvenida. Si no llegan sugerencias, el párrafo que invita a escribir permanece; no se agrega una respuesta o sugerencia inventada. Vive en agente/conversacion.tsx desde #1129, que partió el agente en tres para que la conversación pudiera incrustarse también en «Tu asistente»; el vacío es el mismo.",
       "evidencia": {
@@ -21,20 +28,6 @@
       "evidencia": {
         "archivo": "apps/web/components/agente/conversaciones.tsx",
         "fragmento": "Todavía no hay ninguna"
-      }
-    },
-    "api-keys.tsx#keys": {
-      "motivo": "Distingue la carga con Skeleton y la ausencia de llaves con el texto «Todavía no hay llaves». El vacío está escrito en línea, sin EstadoVacio.",
-      "evidencia": {
-        "archivo": "apps/web/components/api-keys.tsx",
-        "fragmento": "Todavía no hay llaves."
-      }
-    },
-    "api-keys.tsx#scopes": {
-      "motivo": "La colección dibuja los permisos seleccionables del formulario de creación de una llave. Su map no presenta una lista de llaves ni tiene una rama local de vacío.",
-      "evidencia": {
-        "archivo": "apps/web/components/api-keys.tsx",
-        "fragmento": "scopes.map((s) => {"
       }
     },
     "app-shell.tsx#diarios": {
@@ -65,11 +58,25 @@
         "fragmento": "const mostrarFormulario = soloCrear || agentes.length === 0 || abriendoOtro;"
       }
     },
+    "asistentes/archivados.tsx#lista": {
+      "motivo": "Los archivados (#1435) solo existen cuando alguien archivó un asistente. Sin ninguno la sección no se dibuja: un vacío ahí invitaría a archivar, que no es algo que el negocio tenga que hacer. Los asistentes vigentes sí tienen su EstadoVacio en la misma pantalla.",
+      "evidencia": {
+        "archivo": "apps/web/components/asistentes/archivados.tsx",
+        "fragmento": "if (lista.length === 0 && !error) return null;"
+      }
+    },
     "bandeja/chat.tsx#herramientas": {
       "motivo": "Es el detalle de las herramientas consultadas por una respuesta, no otra bandeja. Una colección vacía se traduce explícitamente como «Respondió sin consultar nada».",
       "evidencia": {
         "archivo": "apps/web/components/bandeja/chat.tsx",
         "fragmento": "Respondió sin consultar nada"
+      }
+    },
+    "bandeja/ficha.tsx#notas": {
+      "motivo": "La ficha vacía presenta la nota de privacidad y el botón Escribir la primera. El botón enfoca el editor que permanece visible junto a la lista, con carga, error y permisos diferenciados.",
+      "evidencia": {
+        "archivo": "apps/web/components/bandeja/ficha.tsx",
+        "fragmento": "Sin notas todavía. Solo tu equipo puede verlas."
       }
     },
     "bandeja/reasignaciones.tsx#pasos": {
@@ -91,6 +98,13 @@
       "evidencia": {
         "archivo": "apps/web/components/campanas.tsx",
         "fragmento": "Valor de la variable"
+      }
+    },
+    "conocimiento.tsx#entradas": {
+      "motivo": "La revisión de lo aprendido de los chats (#1406, ADR-0039) muestra el estado vacío cuando la dueña descarta la última entrada: sin esto quedaría una tarjeta sin contenido y sin salida clara. La salida que ofrece es borrar la fuente, que es el camino de siempre (SPEC §39).",
+      "evidencia": {
+        "archivo": "apps/web/components/conocimiento.tsx",
+        "fragmento": "No quedan entradas por revisar. Si no quieres mantener la fuente, bórrala."
       }
     },
     "conocimiento.tsx#productos": {
@@ -156,13 +170,6 @@
         "fragmento": "guardados.map((g) =>"
       }
     },
-    "dar-una-hora.tsx#contactos": {
-      "motivo": "La colección son candidatos del buscador para elegir un contacto. Se dibuja solo si hay resultados y todavía no se eligió uno; no es el directorio de contactos.",
-      "evidencia": {
-        "archivo": "apps/web/components/dar-una-hora.tsx",
-        "fragmento": "contactos.length > 0 && !elegido"
-      }
-    },
     "dar-una-hora.tsx#huecos": {
       "motivo": "La búsqueda de horas distingue «Buscando horas libres…», huecos vacíos y botones disponibles. Mantiene un mensaje de vacío propio en lugar de EstadoVacio.",
       "evidencia": {
@@ -181,14 +188,14 @@
       "motivo": "La colección son filas de configuración por tipo de aviso en una tabla de preferencias. El renderer usa prefs.map sin EstadoVacio; esta entrada no afirma que el catálogo pueda quedar vacío.",
       "evidencia": {
         "archivo": "apps/web/components/preferencias-avisos.tsx",
-        "fragmento": "prefs.map((p) => ("
+        "fragmento": "prefs.map((p) => {"
       }
     },
     "roles.tsx#roles": {
-      "motivo": "La pantalla informa que existen cuatro roles base y distingue la carga con Skeleton. El listado usa roles.map sin EstadoVacio; no se añade un estado inalcanzable suponiendo que se pueden borrar los roles base.",
+      "motivo": "La pantalla distingue los roles base con permisos fijos y muestra el texto Los roles disponibles en este negocio aparecerán aquí si el catálogo llega sin filas. El listado de roles se dibuja luego de la carga.",
       "evidencia": {
         "archivo": "apps/web/components/roles.tsx",
-        "fragmento": "Los cuatro roles base no se tocan."
+        "fragmento": "Los roles disponibles en este negocio aparecerán aquí."
       }
     },
     "webchat-chat.tsx#mensajes": {
@@ -196,34 +203,6 @@
       "evidencia": {
         "archivo": "apps/web/components/webchat-chat.tsx",
         "fragmento": "setMensajes([{ de: 'equipo', body: s.welcomeMessage }]);"
-      }
-    },
-    "webhooks-salientes.tsx#eventos": {
-      "motivo": "La colección son los eventos seleccionables al configurar un webhook. Su map es parte del formulario, no la lista de webhooks creados ni un historial de entregas.",
-      "evidencia": {
-        "archivo": "apps/web/components/webhooks-salientes.tsx",
-        "fragmento": "eventos.map"
-      }
-    },
-    "webhooks-salientes.tsx#webhooks": {
-      "motivo": "La lista distingue Skeleton y «Todavía no hay webhooks». Mantiene su mensaje vacío local junto al formulario de creación.",
-      "evidencia": {
-        "archivo": "apps/web/components/webhooks-salientes.tsx",
-        "fragmento": "Todavía no hay webhooks."
-      }
-    },
-    "conocimiento.tsx#entradas": {
-      "motivo": "La revisión de lo aprendido de los chats (#1406, ADR-0039) muestra el estado vacío cuando la dueña descarta la última entrada: sin esto quedaría una tarjeta sin contenido y sin salida clara. La salida que ofrece es borrar la fuente, que es el camino de siempre (SPEC §39).",
-      "evidencia": {
-        "archivo": "apps/web/components/conocimiento.tsx",
-        "fragmento": "No quedan entradas por revisar. Si no quieres mantener la fuente, bórrala."
-      }
-    },
-    "asistentes/archivados.tsx#lista": {
-      "motivo": "Los archivados (#1435) solo existen cuando alguien archivó un asistente. Sin ninguno la sección no se dibuja: un vacío ahí invitaría a archivar, que no es algo que el negocio tenga que hacer. Los asistentes vigentes sí tienen su EstadoVacio en la misma pantalla.",
-      "evidencia": {
-        "archivo": "apps/web/components/asistentes/archivados.tsx",
-        "fragmento": "if (lista.length === 0 && !error) return null;"
       }
     }
   }

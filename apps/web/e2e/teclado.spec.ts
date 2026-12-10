@@ -80,16 +80,24 @@ test('cambiar de negocio descarta la conversación sobre la que actúan los ataj
   await expect(page.getByRole('heading', { name: 'Todavía no te escribe nadie' })).toBeVisible();
 });
 
-test('ayuda visible, foco Pulso y los avisos de error usan sonner', async ({ page }) => {
+test('ayuda visible, retorno de foco y recuperación de un error en Contactos', async ({ page }) => {
   await page.goto('/bandeja');
   await page.getByRole('button', { name: 'Ayuda de atajos (?)' }).click();
   await expect(page.getByRole('dialog')).toContainText('Resolver la conversación abierta');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Ayuda de atajos (?)' })).toBeFocused();
-  await page.route('**/v1/contacts?*', (r) => r.fulfill({ status: 503, json: { code: 'UNAVAILABLE', message: 'No pudimos cargar los contactos. Intenta nuevamente.' } }));
+  let hayError = true;
+  await page.route('**/v1/contacts?*', (r) => hayError ? r.fulfill({
+    status: 503,
+    json: { code: 'UNAVAILABLE', message: 'No pudimos cargar los contactos. Intenta nuevamente.', requestId: 'contactos-e2e' },
+  }) : r.continue());
   await page.goto('/contactos');
-  await expect(page.locator('[data-sonner-toast]')).toContainText('No pudimos cargar los contactos');
-  await expect(page.locator('main p[role="alert"]')).toHaveCount(0);
+  const fallo = page.getByText('No pudimos cargar los contactos. Intenta nuevamente.', { exact: true });
+  await expect(fallo).toBeVisible();
+  await expect(page.getByText('UNAVAILABLE · contactos-e2e', { exact: true })).toBeVisible();
+  hayError = false;
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).press('Enter');
+  await expect(fallo).toHaveCount(0);
 });
 
 for (const modo of ['dia', 'noche']) {

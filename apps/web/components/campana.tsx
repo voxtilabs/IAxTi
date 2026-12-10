@@ -8,6 +8,7 @@ import {
   EstadoVacio, Skeleton, toast, useSession,
 } from '@iaxti/ui/react';
 import { useArranque } from './arranque';
+import { useConfiguracion } from './configuracion-contexto';
 import { useSelectedTenant } from './tenant-switcher';
 import { ApiError, apiFetch, avisoDe, type Aviso } from '../lib/api';
 import { AvisoDeCarga } from './aviso-de-carga';
@@ -47,6 +48,10 @@ export function Campana() {
 }
 
 function CampanaDelNegocio({ tenant }: { tenant: string }) {
+  const disparador = useRef<HTMLButtonElement>(null);
+  const configuracion = useConfiguracion();
+  const [panelAbierto, setPanelAbierto] = useState(false);
+  const [distanciaLateral, setDistanciaLateral] = useState<number | null>(null);
   const { session, config } = useSession();
   const { arranque, error: errorDeArranque } = useArranque();
   const pieza = arranque?.avisos;
@@ -161,29 +166,57 @@ function CampanaDelNegocio({ tenant }: { tenant: string }) {
   const unread = dato?.unread ?? 0;
   const items = dato?.items ?? [];
 
+  function cambiarApertura(abierto: boolean) {
+    setPanelAbierto(abierto);
+    if (!abierto) return;
+    const boton = disparador.current;
+    const barra = boton?.closest('.iaxti-rail');
+    const espacio = barra && boton
+      ? barra.getBoundingClientRect().right - boton.getBoundingClientRect().right
+      : null;
+    setDistanciaLateral(espacio === null ? null : Math.max(0, espacio) + 8);
+  }
+
   return (
-    <DropdownMenu>
+    <DropdownMenu open={panelAbierto} onOpenChange={cambiarApertura}>
       <DropdownMenuTrigger asChild>
-        <Button variant="fantasma" size="icono" aria-label={`Avisos${unread ? `, ${unread} sin leer` : ''}`} className="relative">
-          <Bell className="size-5" aria-hidden />
-          {unread > 0 && <span className={estilos.contador} aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
+        <Button
+          ref={disparador}
+          variant="fantasma"
+          size="icono"
+          aria-label={`Avisos${unread ? `, ${unread} sin leer` : ''}`}
+          className="relative pulso-topbar-icon-btn"
+        >
+          <Bell className="size-4" aria-hidden />
+          {unread > 0 && <span className={estilos.contador} aria-hidden="true">{unread.toLocaleString('es-CL')}</span>}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className={estilos.panel} onKeyDownCapture={(e) => {
-        // Radix recorre sus items con flechas y bloquea Tab. Este panel también
-        // contiene las acciones nativas de EstadoVacio/AvisoDeCarga: Tab debe
-        // alcanzarlas sin duplicar esos componentes ni perder el foco del menú.
-        if (e.key !== 'Tab') return;
-        const controles = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)'))
-          .filter((el) => el.getAttribute('aria-disabled') !== 'true');
-        if (!controles.length) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const actual = controles.indexOf(document.activeElement as HTMLElement);
-        const siguiente = actual < 0 ? (e.shiftKey ? controles.length - 1 : 0)
-          : (actual + (e.shiftKey ? -1 : 1) + controles.length) % controles.length;
-        controles[siguiente].focus();
-      }}>
+      <DropdownMenuContent
+        side={distanciaLateral === null ? 'bottom' : 'right'}
+        align={distanciaLateral === null ? 'end' : 'start'}
+        sideOffset={distanciaLateral ?? 6}
+        collisionPadding={8}
+        className={estilos.panel}
+        onClickCapture={(evento) => {
+          if (evento.defaultPrevented && configuracion?.estaAbierta()) setPanelAbierto(false);
+        }}
+        onCloseAutoFocus={(evento) => {
+          if (configuracion?.estaAbierta()) evento.preventDefault();
+        }}
+        onKeyDownCapture={(e) => {
+          // Tab recorre también las acciones nativas que contiene el panel.
+          if (e.key !== 'Tab') return;
+          const controles = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)'))
+            .filter((el) => el.getAttribute('aria-disabled') !== 'true');
+          if (!controles.length) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const actual = controles.indexOf(document.activeElement as HTMLElement);
+          const siguiente = actual < 0 ? (e.shiftKey ? controles.length - 1 : 0)
+            : (actual + (e.shiftKey ? -1 : 1) + controles.length) % controles.length;
+          controles[siguiente].focus();
+        }}
+      >
         <div className={estilos.cabecera}>
           <DropdownMenuLabel className={estilos.titulo}><Bell aria-hidden="true" /> Avisos</DropdownMenuLabel>
           {unread > 0 && <DropdownMenuItem asChild disabled={marcando || recargando} onSelect={(e) => { e.preventDefault(); void marcar(); }}><Button variant="fantasma" size="chico" className={estilos.marcar} disabled={marcando || recargando}>{marcando ? 'Marcando…' : 'Marcar todo leído'}</Button></DropdownMenuItem>}
@@ -197,7 +230,7 @@ function CampanaDelNegocio({ tenant }: { tenant: string }) {
           {carga.estado === 'modulo-apagado' && <p className="p-3 text-sm text-muted">Los avisos están desactivados en la plataforma.</p>}
           {carga.estado !== 'modulo-apagado' && <AvisoDeCarga carga={carga} onReintentar={() => void cargar()} sinPermiso="No tienes permiso para ver los avisos. Pide acceso a quien administra tu negocio." />}
           {aviso && <AvisoResultado tono="error" persistente>{aviso.texto}{aviso.rastro && <span className="dato mt-1 block text-rotulo">{aviso.rastro}</span>}</AvisoResultado>}
-          {dato && items.length === 0 && <EstadoVacio compacto className={estilos.vacio} titulo="Nada nuevo por ahora" descripcion="Aquí aparecerán las menciones, tareas y novedades de tu negocio. Puedes elegir qué avisos recibir." accion={{ etiqueta: 'Configurar avisos', href: '/ajustes/notificaciones', icono: <Settings2 aria-hidden="true" /> }} />}
+          {dato && items.length === 0 && <EstadoVacio compacto conMarca className={estilos.vacio} titulo="Nada nuevo por ahora" descripcion="Aquí aparecerán las menciones, tareas y novedades de tu negocio. Puedes elegir qué avisos recibir." accion={{ etiqueta: 'Configurar avisos', href: '/ajustes/notificaciones', icono: <Settings2 aria-hidden="true" /> }} />}
           {dato && items.length > 0 && <ul>
             {items.map((n) => {
               const Icono = ICONO_DE_AVISO[n.type] ?? Bell;

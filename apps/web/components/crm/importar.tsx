@@ -4,11 +4,10 @@ import { AvisoResultado, EncabezadoDePagina, ElegirArchivo } from '@iaxti/ui/rea
 
 import { useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, FileSearch, Upload } from 'lucide-react';
 import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from '../tenant-switcher';
 import { apiFetch, mensajeDeError } from '../../lib/api';
-import diseno from '../encabezado-de-trabajo.module.css';
 import estilos from './ficha-y-cartera.module.css';
 
 // Importación CSV (#34, SPEC §10): mapeo de columnas, validación fila por
@@ -107,57 +106,63 @@ function ImportarDelNegocio({ tenant }: { tenant: string | null }) {
       <Link href="/contactos" className={estilos.retorno}><ArrowLeft size={15} aria-hidden="true" /> Volver a contactos</Link>
       <EncabezadoDePagina
         titulo="Importar desde una planilla"
-        className={diseno.cabecera}
+        apoyo="Sube un archivo CSV o pega su contenido. Puedes revisar las filas antes de importar."
+        className={estilos.cabeceraImportar}
       />
-      <p className="mt-2 max-w-prose text-body">
-        Antes de guardar nada te mostramos fila por fila qué entra y qué necesita arreglo. Los
-        importados nacen <strong>sin consentimiento</strong>: podrás escribirles cuando ellos
-        escriban primero o registres su opt-in.
-      </p>
 
       <section className={estilos.origenCsv} aria-label="Origen de los contactos" aria-busy={leyendo || trabajando}>
         {/* Por la primitiva (#1144). Tenía las clases `file:` —el botón con
             la piel de Pulso y el texto de al lado todavía del navegador, en
             inglés—, que es media solución y la peor de las tres que había. */}
-        <ElegirArchivo
-          acepta=".csv,text/csv"
-          etiqueta="Elegir archivo CSV"
-          aria-label="Archivo CSV"
-          deshabilitado={trabajando || !tenant}
-          className={estilos.archivo}
-          onElegir={async (archivos) => {
-            const archivo = archivos?.[0];
-            if (!archivo) return;
-            const numero = ++lectura.current;
-            setLeyendo(true);
-            try {
-              const texto = await archivo.text();
-              if (numero === lectura.current) cambiarCsv(texto);
-            } catch (err) {
-              if (numero === lectura.current) setAviso(mensajeDeError(err));
-            } finally {
-              if (numero === lectura.current) setLeyendo(false);
-            }
-          }}
-        />
-        <Textarea
-          aria-label="Contenido CSV"
-          placeholder={'nombre;telefono;rut\nMaría Paz;+56 9 1234 5678;11.111.111-1'}
-          rows={6}
-          className={`dato text-sm ${estilos.contenidoCsv}`}
-          value={csv}
-          disabled={trabajando || !tenant}
-          onChange={(e) => {
-            lectura.current += 1;
-            setLeyendo(false);
-            cambiarCsv(e.target.value);
-          }}
-        />
+        <div className={estilos.controlArchivo}>
+          <Upload className={estilos.iconoArchivo} size={15} aria-hidden="true" />
+          <ElegirArchivo
+            acepta=".csv,text/csv"
+            etiqueta="Elegir archivo CSV"
+            aria-label="Archivo CSV"
+            deshabilitado={trabajando || !tenant}
+            className={estilos.archivo}
+            onElegir={async (archivos) => {
+              const archivo = archivos?.[0];
+              if (!archivo) return;
+              const numero = ++lectura.current;
+              setLeyendo(true);
+              try {
+                const texto = await archivo.text();
+                if (numero === lectura.current) cambiarCsv(texto);
+              } catch (err) {
+                if (numero === lectura.current) setAviso(mensajeDeError(err));
+              } finally {
+                if (numero === lectura.current) setLeyendo(false);
+              }
+            }}
+          />
+        </div>
+        <label className={estilos.etiquetaCsv}>
+          Contenido CSV
+          <Textarea
+            placeholder={'nombre;telefono;rut\nMaría Paz;+56 9 1234 5678;11.111.111-1'}
+            rows={6}
+            className={`dato text-sm ${estilos.contenidoCsv}`}
+            value={csv}
+            disabled={trabajando || !tenant}
+            onChange={(e) => {
+              lectura.current += 1;
+              setLeyendo(false);
+              cambiarCsv(e.target.value);
+            }}
+          />
+        </label>
         <div>
-          <Button onClick={() => void verPrevia()} disabled={!tenant || !csv.trim() || trabajando || leyendo}>
+          <Button className={estilos.accionCsv} onClick={() => void verPrevia()} disabled={!tenant || !csv.trim() || trabajando || leyendo}>
+            <FileSearch size={16} aria-hidden="true" />
             {leyendo ? 'Leyendo archivo…' : trabajando ? 'Revisando…' : 'Ver la vista previa'}
           </Button>
         </div>
+        <p className={estilos.notaCsv}>
+          Los contactos se importan <strong>sin consentimiento</strong>. Puedes escribirles cuando te contacten primero
+          o cuando registres su autorización.
+        </p>
       </section>
 
       {aviso && (
@@ -247,7 +252,7 @@ function ImportarDelNegocio({ tenant }: { tenant: string | null }) {
             </p>
           )}
           <div className="mt-4 flex items-center gap-4">
-            <Button onClick={() => void confirmar()} disabled={preview.validas === 0 || trabajando || leyendo}>
+            <Button className={estilos.accionCsv} onClick={() => void confirmar()} disabled={preview.validas === 0 || trabajando || leyendo}>
               Importar {preview.validas} contactos
             </Button>
             <span className="text-sm text-muted">

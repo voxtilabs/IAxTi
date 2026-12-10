@@ -123,6 +123,7 @@ export function Reportes() {
       }
     />
     <div className={estilos.metadatos}>
+      <p className={estilos.descripcion}>Conversaciones, resultados y recursos.</p>
       <div className={estilos.actualizacion}>
         <span role="status">{cargando ? 'Actualizando datos…' : actualizado ? `Actualizado ${actualizado.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
         <Button variant="fantasma" size="chico" className={`${diseno.accion} ${estilos.actualizar}`} aria-label="Actualizar reportes" onClick={reintentar} disabled={cargando || !tenant}>
@@ -155,7 +156,7 @@ export function Reportes() {
             <p className={estilos.apoyoBloque}>Nuevas y resueltas, día a día. Las líneas comparten la misma escala.</p></div>
           <Badge role="neutral">{fechaReporte(rango.from)} – {fechaReporte(rango.to)}</Badge>
         </div>
-        {!movimiento ? <EstadoVacio compacto className={`mt-4 ${diseno.vacio}`} titulo="Todavía no hay movimiento en este período"
+        {!movimiento ? <EstadoVacio compacto conMarca className={`mt-4 ${diseno.vacio}`} titulo="Todavía no hay movimiento en este período"
           descripcion="Aquí verás cómo evolucionan las conversaciones y oportunidades cuando tu equipo empiece a atender. También puedes elegir un período más amplio arriba."
           accion={{ etiqueta: 'Abrir la bandeja', href: '/bandeja', icono: <Inbox /> }} /> : <>
           <GraficoSeries key={`${tenant}/${dias}`} titulo="Conversaciones nuevas y resueltas por día" etiquetas={etiquetas}
@@ -193,7 +194,7 @@ export function Reportes() {
         <section className={estilos.bloque} aria-label="Oportunidades creadas">
           <div className={estilos.encabezadoBloque}>
             <div><h2 className={estilos.tituloBloque}><ChartColumn aria-hidden="true" />Oportunidades que llegan</h2>
-              <p className={estilos.apoyoBloque}>Oportunidades creadas en cada día del período.</p></div>
+              <p className={estilos.apoyoBloque}>Oportunidades creadas por día.</p></div>
             <strong className={`${estilos.totalOportunidades} font-mono`} title={d.oportunidades_creadas}>{numero.format(m.oportunidades_creadas)}</strong>
           </div>
           <GraficoSeries key={`${tenant}/${dias}`} titulo="Oportunidades creadas por día" etiquetas={etiquetas}
@@ -216,7 +217,7 @@ export function Reportes() {
           <Cifra rotulo="Pagos" icono={CreditCard} valor={m.pagos_recibidos_clp > 0 ? fmtClp(m.pagos_recibidos_clp) : '—'} definicion={d.pagos_recibidos_clp} />
         </div>
       </section>
-      <div className={estilos.ayuda}><PreguntaALosNumeros key={tenant} /></div>
+      <div className={estilos.ayuda}><PreguntaALosNumeros key={tenant} conMarca={movimiento} /></div>
     </div>}
   </section>;
 }

@@ -149,3 +149,48 @@ test('la barra lateral sigue abierta: acá se navega, no te encerrás', async ({
   await expect(page.locator('div[data-side="left"][data-state]').first())
     .toHaveAttribute('data-state', 'expanded');
 });
+
+for (const [width, height] of [[1374, 690], [393, 740]] as const)
+test(`Día y Noche conservan el espacio del tablero a ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await page.goto('/oportunidades');
+  const titulo = page.getByRole('heading', { name: 'Oportunidades', exact: true });
+  const vistas = page.getByRole('tablist', { name: 'Vista de oportunidades' });
+  const tablero = page.getByRole('region', { name: 'Tablero por etapas' });
+  const ultimaEtapa = page.getByRole('region', { name: 'Etapa Ganado' });
+  const tema = page.getByRole('button', { name: 'Cambiar entre modo día y modo noche' });
+  const medir = async () => {
+    await expect(tablero).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const cuerpo = (await page.getByRole('main').boundingBox())!;
+    const caja = (await tablero.boundingBox())!;
+    const pestañas = (await vistas.boundingBox())!;
+    const encabezado = (await titulo.boundingBox())!;
+    const margen = width > 767 ? 32 : 16;
+    expect(caja.x - cuerpo.x).toBeCloseTo(margen, 0);
+    expect(cuerpo.x + cuerpo.width - caja.x - caja.width).toBeCloseTo(margen, 0);
+    expect(pestañas.x + pestañas.width).toBeLessThanOrEqual(caja.x + caja.width + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    return [caja.x, caja.y, caja.width, pestañas.x, pestañas.y, pestañas.width, encabezado.x, encabezado.y];
+  };
+
+  const dia = await medir();
+  await tema.click();
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'noche');
+  const noche = await medir();
+  noche.forEach((valor, i) => expect(Math.abs(valor - dia[i])).toBeLessThanOrEqual(1));
+
+  if (width > 767) {
+    await expect(ultimaEtapa).toBeInViewport({ ratio: 1 });
+  } else {
+    await tablero.focus();
+    await page.keyboard.press('End');
+    await expect(ultimaEtapa).toBeInViewport({ ratio: 1 });
+  }
+
+  const lista = vistas.getByRole('tab', { name: 'Lista' });
+  await lista.click();
+  await tema.click();
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'dia');
+  await expect(lista).toHaveAttribute('aria-selected', 'true');
+});

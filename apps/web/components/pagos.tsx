@@ -3,6 +3,7 @@
 import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
 
 import { useCallback, useEffect, useState } from 'react';
+import { CreditCard, Link2, Settings2 } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -19,6 +20,7 @@ import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, fmtClp, mensajeDeError } from '../lib/api';
 import type { Quien } from '@iaxti/sdk';
 import { QuienLoHizo } from './quien-lo-hizo';
+import estilos from './accesos-integracion.module.css';
 
 /**
  * «No mover» como valor del desplegable.
@@ -207,38 +209,84 @@ export function Pagos() {
   };
 
   return (
-    <div className="max-w-2xl">
+    <div className={estilos.pagina}>
       <EncabezadoDePagina
-        rotulo="Pagos"
         titulo="Cobra con links desde el chat"
+        apoyo="Conecta tu pasarela y configura los cobros que crea el equipo desde la conversación."
       />
-      <p className="mt-2 text-sm text-muted">
-        Conecta tu pasarela y el equipo cobra sin salir de la conversación. Las credenciales viven
-        en el servidor: aquí solo va el <span className="dato">NOMBRE</span> de la variable de
-        entorno que las guarda — nunca la credencial. En este ambiente todo corre en modo test.
-      </p>
-
-      <div className="mt-6 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Tope por cobro</span>
+      <div className={estilos.composicion}>
+        <div className="grid min-w-0 gap-4">
+      <section className={estilos.panel}>
+        <h2 className={estilos.titulo}><CreditCard aria-hidden /> Proveedores</h2>
+        {proveedores === null ? (
+          <Skeleton className="mt-3 h-16" />
+        ) : proveedores.length === 0 ? (
+          <p className="mt-2 text-sm text-muted">Sin pasarela todavía: el botón Cobrar del chat avisará.</p>
+        ) : (
+          <ul className="mt-2 flex flex-col">
+            {proveedores.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 border-t border-line py-2.5 first:border-t-0">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">{p.name}</p>
+                  <p className="dato break-words text-muted">{p.kind} · {p.credentialRef}</p>
+                </div>
+                <Badge role={p.mode === 'test' ? 'warn' : 'good'}>{p.mode === 'test' ? 'Modo test' : 'Producción'}</Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className={estilos.panel}>
+        <h3 className={estilos.titulo}>Conectar proveedor</h3>
+        <p className={estilos.ayuda}>Escribe los nombres de las variables de entorno del servidor. Las credenciales se guardan allí.</p>
+        <div className={estilos.campos + ' ' + estilos.camposLlave}>
+          <div className={estilos.campo}>
+          <span>Pasarela</span>
+          <Select value={kind} onValueChange={setKind}>
+            <SelectTrigger aria-label="Pasarela"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {KINDS.map((k) => (
+                <SelectItem key={k.value} value={k.value}>{k.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          </div>
+          <label className={estilos.campo}>
+            Nombre
+            <Input placeholder="Ej: Flow sandbox" value={nombre} onChange={(e) => setNombre(e.target.value)} />
+          </label>
+          <label className={estilos.campo}>
+            Variable de credenciales
+            <Input className="dato" placeholder="FLOW_SANDBOX_CREDENTIALS" value={credRef} onChange={(e) => setCredRef(e.target.value)} />
+          </label>
+          <label className={estilos.campo}>
+            Variable del secreto de webhook (opcional)
+            <Input className="dato" placeholder="FLOW_WEBHOOK_SECRET" value={secretRef} onChange={(e) => setSecretRef(e.target.value)} />
+          </label>
+        </div>
+        <Button className="mt-3" disabled={!nombre.trim() || !credRef.trim()} onClick={() => void conectar()}>
+          Conectar en modo test
+        </Button>
+      </section>
+        </div>
+      <section className={estilos.panel}>
+        <h2 className={estilos.titulo}><Settings2 aria-hidden /> Ajustes de cobro</h2>
         <p className="mt-2 text-sm text-body">
           Hasta cuánto puede cobrar quien atiende. Quien supervisa cobra sin tope. Déjalo vacío
           para que nadie tenga tope.
         </p>
-        <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div className="mt-3 grid min-w-0 gap-2">
           <label className="flex flex-col gap-1 text-sm font-medium text-ink">
             Monto máximo
             <Input
               aria-label="Tope por cobro en pesos"
               inputMode="numeric"
-              className="dato w-44"
+              className="dato w-full"
               placeholder="Sin tope"
               value={topeEscrito}
               onChange={(e) => setTopeEscrito(e.target.value.replace(/\D/g, ''))}
             />
           </label>
-          <Button variant="secundario" disabled={guardandoTope} onClick={() => void guardarTope()}>
-            {guardandoTope ? 'Guardando…' : 'Guardar tope'}
-          </Button>
           <span className="text-sm text-muted">
             {tope === null ? 'Hoy nadie tiene tope.' : `Hoy el tope es ${fmtClp(tope)}.`}
           </span>
@@ -251,7 +299,7 @@ export function Pagos() {
           <label className="flex flex-col gap-1 text-sm font-medium text-ink">
             Cuando pagan, mover la oportunidad a
             <Select value={etapaPagado} onValueChange={setEtapaPagado}>
-              <SelectTrigger aria-label="Etapa al pagar" className="w-64">
+              <SelectTrigger aria-label="Etapa al pagar" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -268,55 +316,18 @@ export function Pagos() {
               : 'El cambio queda a nombre del sistema y se puede deshacer moviéndola de vuelta.'}
           </p>
         </div>
-      </div>
-
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Conectar proveedor</span>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Select value={kind} onValueChange={setKind}>
-            <SelectTrigger aria-label="Pasarela"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {KINDS.map((k) => (
-                <SelectItem key={k.value} value={k.value}>{k.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Input aria-label="Nombre" placeholder="Ej: Flow sandbox" value={nombre} onChange={(e) => setNombre(e.target.value)} />
-          <Input aria-label="Variable de credenciales" className="dato" placeholder="FLOW_SANDBOX_CREDENTIALS" value={credRef} onChange={(e) => setCredRef(e.target.value)} />
-          <Input aria-label="Variable del secreto de webhook" className="dato" placeholder="FLOW_WEBHOOK_SECRET" value={secretRef} onChange={(e) => setSecretRef(e.target.value)} />
-        </div>
-        <Button className="mt-3" disabled={!nombre.trim() || !credRef.trim()} onClick={() => void conectar()}>
-          Conectar en modo test
+        <Button variant="secundario" size="chico" className="mt-3" disabled={guardandoTope} onClick={() => void guardarTope()}>
+          {guardandoTope ? 'Guardando…' : 'Guardar ajustes'}
         </Button>
-      </div>
-
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Proveedores</span>
-        {proveedores === null ? (
-          <Skeleton className="mt-3 h-16" />
-        ) : proveedores.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">Sin pasarela todavía: el botón Cobrar del chat avisará.</p>
-        ) : (
-          <ul className="mt-2 flex flex-col">
-            {proveedores.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-ink">{p.name}</p>
-                  <p className="dato text-muted">{p.kind} · {p.credentialRef}</p>
-                </div>
-                <Badge role={p.mode === 'test' ? 'warn' : 'good'}>{p.mode === 'test' ? 'Modo test' : 'Producción'}</Badge>
-              </li>
-            ))}
-          </ul>
-        )}
+      </section>
       </div>
 
       {links.length > 0 && (
-        <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-          <span className="rotulo">Links recientes</span>
+        <div className={`mt-4 ${estilos.panel}`}>
+          <h2 className={estilos.titulo}><Link2 aria-hidden /> Links recientes</h2>
           <ul className="mt-2 flex flex-col">
             {links.slice(0, 12).map((l) => (
-              <li key={l.id} className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
+              <li key={l.id} className="flex flex-wrap items-center gap-3 border-t border-line py-2.5 first:border-t-0">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-body">{l.concept}</p>
                   <p className="dato text-faint">

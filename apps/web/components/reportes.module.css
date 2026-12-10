@@ -22,6 +22,8 @@
 
 .periodos[role='tablist'] {
   display: grid;
+  inline-size: 17rem;
+  max-inline-size: 100%;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
@@ -66,9 +68,24 @@
 }
 
 .metadatos {
-  justify-content: flex-end;
+  justify-content: space-between;
   margin-block-start: 8px;
   color: var(--text-muted);
+}
+
+.descripcion {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.actualizacion {
+  margin-inline-start: auto;
+}
+
+.ayuda > :global(.pulso-empty) > :global(.pulso-jelly) {
+  width: 30px;
+  margin: 0 0 6px;
+  transform: none;
 }
 
 .metadatos .actualizar {

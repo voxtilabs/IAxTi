@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import {
-  AvisoResultado,
   Button,
   Dialog,
   DialogContent,
@@ -14,7 +13,7 @@ import {
   useSession,
 } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
-import { apiFetch } from '../lib/api';
+import { apiFetch, avisoDe, type Aviso } from '../lib/api';
 
 /**
  * Cancelar en un clic (#460, SPEC §6).
@@ -41,7 +40,7 @@ export function CancelarSuscripcion({ onCancelada }: { onCancelada?: () => void 
   const [abierto, setAbierto] = useState(false);
   const [motivo, setMotivo] = useState('');
   const [ocupado, setOcupado] = useState(false);
-  const [aviso, setAviso] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<Aviso | null>(null);
   const [hecho, setHecho] = useState<RespuestaCancelacion | null>(null);
 
   if (!tenant) return null;
@@ -70,7 +69,7 @@ export function CancelarSuscripcion({ onCancelada }: { onCancelada?: () => void 
       setAbierto(false);
       onCancelada?.();
     } catch (e) {
-      setAviso(e instanceof Error ? e.message : 'No pudimos cancelar. Inténtalo de nuevo.');
+      setAviso(avisoDe(e));
     } finally {
       setOcupado(false);
     }
@@ -97,15 +96,9 @@ export function CancelarSuscripcion({ onCancelada }: { onCancelada?: () => void 
         que ya pagaste y después pasa a solo lectura: tus conversaciones y contactos siguen ahí,
         pero no se envían mensajes.
       </p>
-      <Button className="mt-3" variant="secundario" onClick={() => setAbierto(true)}>
+      <Button className="mt-3" variant="secundario" onClick={() => { setAviso(null); setAbierto(true); }}>
         Cancelar mi suscripción
       </Button>
-
-      {aviso && (
-        <AvisoResultado tono="error" persistente>
-          {aviso}
-        </AvisoResultado>
-      )}
 
       <Dialog open={abierto} onOpenChange={setAbierto}>
         <DialogContent>
@@ -124,6 +117,12 @@ export function CancelarSuscripcion({ onCancelada }: { onCancelada?: () => void 
               placeholder="Nos sirve para mejorar"
             />
           </label>
+          {aviso && (
+            <div role="alert" className="mt-3 rounded-campo border border-bad-soft-br bg-bad-soft p-3 text-sm text-bad-text">
+              <p>{aviso.texto}</p>
+              {aviso.rastro && <p className="dato mt-1 break-words text-rotulo">{aviso.rastro}</p>}
+            </div>
+          )}
           <DialogFooter>
             <Button variant="secundario" onClick={() => setAbierto(false)}>
               Mejor no

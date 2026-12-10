@@ -1,11 +1,15 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Link2, RefreshCw, Unlink2 } from 'lucide-react';
 import { googleCalendarClient, GoogleCalendarSdkError, type GoogleCalendarState } from '@iaxti/sdk';
-import { AvisoResultado, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, EncabezadoDePagina, Skeleton, useSession , Seccion } from '@iaxti/ui/react';
+import { AvisoResultado, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, EncabezadoDePagina, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { useArranque } from './arranque';
 import { clearGooglePending, googlePkce, readGooglePending, saveGooglePending } from '../lib/google-oauth';
+import { IconoDeMarca } from './icono-de-marca';
+import estilos from './agenda.module.css';
+import vista from './agenda-vista.module.css';
 
 function errorText(error: unknown) {
   return { text: error instanceof Error ? error.message : 'No pudimos completar la conexión. Intenta otra vez.',
@@ -14,6 +18,15 @@ function errorText(error: unknown) {
 function Notice({ error }: { error: ReturnType<typeof errorText> | null }) {
   return error ? <AvisoResultado persistente tono="error">{error.text}{error.trace && <p className="mt-2 break-all font-mono text-xs">{error.trace}</p>}</AvisoResultado> : null;
 }
+
+const ESTADOS_CALENDARIO: Record<GoogleCalendarState['status'], { texto: string; rol: 'good' | 'warn' | 'neutral' }> = {
+  disconnected: { texto: 'Sin conectar', rol: 'neutral' },
+  revoked: { texto: 'Sin conectar', rol: 'neutral' },
+  active: { texto: 'Permiso conectado', rol: 'good' },
+  revoking: { texto: 'Revocación pendiente', rol: 'warn' },
+  reauth_required: { texto: 'Necesita autorización', rol: 'warn' },
+};
+
 export function GoogleCalendarConnection() {
   const { config, session } = useSession();
   const tenant = useSelectedTenant();
@@ -34,6 +47,8 @@ function Connection({ apiUrl, token, tenantId, userId, canConnect }: {
   const [attempt, setAttempt] = useState(0);
   const alive = useRef(true);
   const flight = useRef(false);
+  const botonConectar = useRef<HTMLButtonElement>(null);
+  const botonRevocar = useRef<HTMLButtonElement>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     let cancelled = false;
@@ -69,35 +84,58 @@ function Connection({ apiUrl, token, tenantId, userId, canConnect }: {
     finally { if (alive.current) { flight.current = false; setBusy(false); } }
   }
   const linked = data && !['disconnected', 'revoked'].includes(data.status);
-  // Por `Seccion` (#1122): este bloque traía su propio marco, y en /agenda
-  // convivía con otros dos que traían el suyo — dos superficies, dos radios y
-  // dos rellenos bajando por una sola columna.
-  return <Seccion
-    aria-label="Google Calendar"
-    titulo="Google Calendar"
-    apoyo="Conecta tu calendario para ofrecer horas que respeten tus compromisos. No leemos títulos ni contenidos de tus eventos."
-    className="mt-0"
-    {...{ 'aria-busy': loading || busy }}
-  >
-    <div className="mt-3"><Notice error={error} /></div>
-    {loading && !data ? <Skeleton className="mt-3 h-16 w-full" /> : data ? <>
-      <div className="mt-3"><Badge role={data.status === 'active' ? 'good' : 'neutral'}>{data.status === 'active' ? 'Permiso conectado' : data.status === 'revoking' ? 'Revocación pendiente' : data.status === 'reauth_required' ? 'Necesita autorización' : 'Sin conectar'}</Badge></div>
-      {!data.configured ? <p className="mt-3 text-sm text-body">La conexión con Google aún no está habilitada en este entorno. Pide ayuda al equipo de soporte.</p> : <>
-        {data.status === 'active' && <p className="mt-3 text-sm text-body">{data.pushActive ? 'Los cambios de tu calendario avisan a la agenda.' : 'Las notificaciones de cambios están pendientes. Seguimos consultando tu disponibilidad al ofrecer horas.'}</p>}
-        {data.status === 'reauth_required' && <p className="mt-3 text-sm text-body">Google necesita que autorices el acceso nuevamente. Mientras tanto no ofrecemos horarios de esta conexión.</p>}
-        {data.status === 'revoking' && <p className="mt-3 text-sm text-body">El acceso ya está bloqueado aquí. Reintenta la revocación para que Google la confirme.</p>}
-        {canConnect ? <div className="mt-4 flex flex-wrap gap-2">
-          {data.status !== 'revoking' && <Button variant="secundario" disabled={busy} onClick={() => void connect()}>{busy ? 'Un momento…' : linked ? 'Volver a autorizar' : 'Conectar Google Calendar'}</Button>}
-          {linked && <Button variant="fantasma" disabled={busy} onClick={() => setConfirm(true)}>Revocar permisos</Button>}
-        </div> : <p className="mt-3 text-sm text-muted">Necesitas permiso para conectar tu calendario en este negocio.</p>}
-      </>}
-    </> : <Button variant="secundario" className="mt-3" onClick={() => setAttempt((n) => n + 1)}>Reintentar</Button>}
-    <Dialog open={confirm} onOpenChange={(value) => { if (!busy) setConfirm(value); }}><DialogContent>
-      <DialogHeader><DialogTitle>Revocar permisos de Google</DialogTitle><DialogDescription>Google retirará todos los permisos de esta cuenta concedidos a IAxTi, también los usados en otros negocios o servicios de la aplicación. Para volver a usarlos tendrás que autorizar de nuevo.</DialogDescription></DialogHeader>
-      <Notice error={error} />
-      <DialogFooter className="flex-col sm:flex-row"><Button variant="fantasma" disabled={busy} onClick={() => setConfirm(false)}>Volver</Button><Button aria-label="Revocar permisos de Google" disabled={busy} onClick={() => void revoke()}>{busy ? 'Revocando…' : 'Revocar permisos'}</Button></DialogFooter>
-    </DialogContent></Dialog>
-  </Seccion>;
+  const estado = data && (data.configured ? ESTADOS_CALENDARIO[data.status] : { texto: 'No disponible', rol: 'neutral' as const });
+  return <section className={`${estilos.ajuste} ${estilos.google}`} aria-label="Google Calendar" aria-busy={loading || busy}>
+    <header className={estilos.googleCabecera}>
+      <h2 className={estilos.tituloSeccion}>
+        <IconoDeMarca servicio="google-calendar" className={estilos.logoGoogle} /> Google Calendar
+      </h2>
+      {estado ? <Badge role={estado.rol} className={estilos.estado}>
+        <span className={estilos.punto} aria-hidden="true" /> {estado.texto}
+      </Badge> : loading && <Skeleton className="h-4 w-24" />}
+      <p className={estilos.descripcion}>Usa tu disponibilidad de Google al ofrecer citas en la agenda.</p>
+    </header>
+    <div className={estilos.googleDetalle}>
+      {error && <Notice error={error} />}
+      {loading && !data ? <p role="status" className={estilos.descripcion}>Consultando el estado de la conexión…</p> : data ? (
+        <>
+          {!data.configured ? (
+            <p className={estilos.descripcion}>La conexión con Google aún no está habilitada en este entorno. Pide ayuda al equipo de soporte.</p>
+          ) : (
+            <>
+              {data.status === 'active' && <p className={estilos.descripcion}>{data.pushActive ? 'Los cambios de tu calendario avisan a la agenda.' : 'Las notificaciones de cambios están pendientes. Seguimos consultando tu disponibilidad al ofrecer horas.'}</p>}
+              {data.status === 'reauth_required' && <p className={estilos.descripcion}>Google necesita que autorices el acceso nuevamente. Mientras tanto no ofrecemos horarios de esta conexión.</p>}
+              {data.status === 'revoking' && <p className={estilos.descripcion}>El acceso ya está bloqueado aquí. Reintenta la revocación para que Google la confirme.</p>}
+              {canConnect ? <div className={`${estilos.linea} ${estilos.espacioSuperior}`}>
+                {data.status !== 'revoking' && <Button ref={botonConectar} size="chico" variant="fantasma" className={`${estilos.accion} ${estilos.accionAjuste}`} disabled={busy} onClick={() => void connect()}>
+                  <Link2 aria-hidden="true" /> {busy ? 'Un momento…' : linked ? 'Volver a autorizar' : 'Conectar Google Calendar'}
+                </Button>}
+                {linked && <Button ref={botonRevocar} size="chico" variant="fantasma" className={estilos.accion} disabled={busy} onClick={() => setConfirm(true)}>
+                  <Unlink2 aria-hidden="true" /> Revocar permisos
+                </Button>}
+              </div> : <p className={estilos.descripcion}>Necesitas permiso para conectar tu calendario en este negocio.</p>}
+            </>
+          )}
+        </>
+      ) : <Button size="chico" variant="fantasma" className={estilos.accion} onClick={() => setAttempt((n) => n + 1)}>
+        <RefreshCw aria-hidden="true" /> Reintentar
+      </Button>}
+    </div>
+    <p className={`${estilos.descripcion} ${estilos.googleNota}`}>IAxTi consulta las horas ocupadas; los títulos y contenidos de tus eventos quedan en Google.</p>
+    <Dialog open={confirm} onOpenChange={(value) => { if (!busy) setConfirm(value); }}>
+      <DialogContent className={vista.dialogo} onCloseAutoFocus={(evento) => {
+        evento.preventDefault();
+        (botonRevocar.current ?? botonConectar.current)?.focus({ preventScroll: true });
+      }}>
+        <DialogHeader><DialogTitle>Revocar permisos de Google</DialogTitle><DialogDescription>Google retirará todos los permisos de esta cuenta concedidos a IAxTi, también los usados en otros negocios o servicios de la aplicación. Para volver a usarlos tendrás que autorizar de nuevo.</DialogDescription></DialogHeader>
+        <Notice error={error} />
+        <DialogFooter className="flex-col sm:flex-row">
+          <Button size="chico" variant="fantasma" className={estilos.accion} disabled={busy} onClick={() => setConfirm(false)}><ArrowLeft aria-hidden="true" /> Volver</Button>
+          <Button aria-label="Revocar permisos de Google" disabled={busy} onClick={() => void revoke()}><Unlink2 aria-hidden="true" className="size-4" /> {busy ? 'Revocando…' : 'Revocar permisos'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </section>;
 }
 
 export function GoogleCalendarCallback() {

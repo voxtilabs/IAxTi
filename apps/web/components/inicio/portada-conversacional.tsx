@@ -77,7 +77,6 @@ function AsistenteDeInicio({ puedeDiagnosticar }: { puedeDiagnosticar: boolean }
               if (!evento.currentTarget.contains(evento.relatedTarget)) setEditando(false);
             }}
           >
-            <SenalDeLaIa />
             <form className={estilos.formulario} onSubmit={(evento) => {
               evento.preventDefault();
               enviar(texto);
@@ -107,6 +106,7 @@ function AsistenteDeInicio({ puedeDiagnosticar }: { puedeDiagnosticar: boolean }
                 <ArrowUp aria-hidden="true" />
               </button>
             </form>
+            <SenalDeLaIa compacto />
             {!iaRota && sugerencias && sugerencias.length > 0 && (
               <SugerenciaDeInicio
                 sugerencias={sugerencias}

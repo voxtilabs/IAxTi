@@ -1,33 +1,389 @@
-.agenda { min-width: 0; }
-.agenda .encabezado { margin: 0 0 10px; }
-.encabezado > div { align-items: center; gap: 8px 12px; }
-.agenda .encabezado h1 { font: 600 1.25rem/1.3 var(--font-body, sans-serif); }
-.pestanas[role='tablist'] { display: flex; width: 100%; }
-.contenido { min-width: 0; padding-block: 12px 0; }
-.contenido[hidden] { display: none; }
-.contenido > section + section { margin-block-start: 14px; }
-.agenda .contenido > section[aria-label='Por qué se cancelan las horas'] {
-  padding: 14px 0 0;
+.agenda {
+  container: agenda / inline-size;
+  min-width: 0;
+}
+
+.agenda .encabezado {
+  margin: 0 0 10px;
+}
+
+.agenda .encabezado > div {
+  align-items: center;
+  gap: 5px 12px;
+}
+
+.agenda .encabezado > div h1 {
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.nuevaHora:global(.pulso-button) {
+  height: 36px;
+  min-height: 36px;
+  gap: 6px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.nuevaHora > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke-width: 1.7;
+}
+
+.nuevaHora:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.campoDialogo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.dialogo {
+  max-block-size: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+
+.dialogo input {
+  min-inline-size: 0;
+  box-shadow: none;
+}
+
+.dialogo input:focus {
+  border-color: var(--action);
+}
+
+.dialogo input:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+
+.pieDialogo {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 8px;
+  margin-block-start: 20px;
+}
+
+.pieDialogo button {
+  white-space: nowrap;
+}
+
+.pestanas[role="tablist"] {
+  display: flex;
+  width: 100%;
+}
+
+.pestanas[role="tablist"] [role="tab"] {
+  border-start-start-radius: 5px;
+  border-start-end-radius: 5px;
+}
+
+.pestanas[role="tablist"] [role="tab"]:focus-visible,
+.vistas[role="tablist"] [role="tab"]:focus-visible,
+.contenido:focus-visible,
+.panelVista:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+
+.contenido {
+  min-width: 0;
+  padding-block: 8px 0;
+}
+
+.contenido[hidden] {
+  display: none;
+}
+
+.disponibilidad {
+  padding-block-start: 16px;
+}
+
+.contenido > section + section {
+  margin-block-start: 14px;
+}
+
+.agenda .contenido > section[aria-label="Por qué se cancelan las horas"] {
+  padding: 12px 0 0;
   border: 0;
   border-block-start: 1px solid var(--border);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
-.periodo { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-block-end: 8px; }
-.periodo > p { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: .8125rem; }
-.periodo svg { width: 15px; height: 15px; }
-.fila { border-block-end: 1px solid var(--border); padding-block: 8px; }
-.fila:hover { background: var(--bg-rest); }
-.fila .cita { color: var(--text); font-weight: 500; }
-.fila .cita:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
-.fila .acciones { display: flex; flex-wrap: wrap; gap: 2px; }
-.dia { margin-block: 12px 4px; color: var(--text-muted); font-size: .8125rem; font-weight: 500; text-transform: capitalize; }
-.vacio { padding: 24px 0; text-align: center; }
-.vacio > svg { margin: 0 auto 8px; color: var(--text-muted); width: 26px; height: 26px; }
-.vacio > h2 { color: var(--text); font-size: .9375rem; font-weight: 600; }
-.vacio > p { margin-block-start: 4px; color: var(--text-muted); font-size: .8125rem; }
-.error { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block: 8px; }
+
+.contenido > section[aria-label="Por qué se cancelan las horas"] > h2 {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.periodo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.cabeceraCitas {
+  display: flex;
+  min-width: 0;
+  min-height: 29px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-block-end: 4px;
+}
+
+.vistas[role="tablist"] {
+  border-block-end: 0;
+}
+
+.vistas[role="tablist"] [role="tab"] {
+  min-height: 28px;
+  padding: 3px 8px;
+  border-radius: 4px 4px 0 0;
+  font-size: 12px;
+}
+
+.periodo > svg,
+.opcion > svg,
+.disparador > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 1.7;
+}
+
+.tabla {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: transparent;
+  font-size: 13px;
+  text-align: start;
+}
+
+.tabla th {
+  padding: 5px 8px;
+  border-block-end: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: start;
+}
+
+.tabla td {
+  min-width: 0;
+  padding: 7px 8px;
+  border-block-end: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.tabla :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.tabla :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.tabla tbody > tr:hover {
+  background: transparent;
+}
+
+.colFecha {
+  width: 16%;
+}
+
+.colHora {
+  width: 18%;
+}
+
+.colEstado {
+  width: 16%;
+}
+
+.colAcciones {
+  width: 46px;
+}
+
+.fecha,
+.hora,
+.ayuda {
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.fecha time {
+  display: block;
+}
+
+.fecha time::first-letter {
+  text-transform: uppercase;
+}
+
+.hora time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cita > a {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cita > a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cita > :is(.ayuda, .aviso) {
+  margin: 3px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.aviso {
+  color: var(--warn-text);
+  line-height: 1.4;
+}
+
+.estado {
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.estado > span {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.acciones {
+  text-align: end;
+}
+
+.tabla .disparador:global(.pulso-button)[data-size="icono"] {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-body);
+  box-shadow: none;
+}
+
+.tabla .disparador:global(.pulso-button)[data-size="icono"]:is(:hover, [data-state="open"]) {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text);
+}
+
+.tabla .disparador:focus-visible,
+.cita > a:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+
+.menu[data-state] {
+  min-width: 138px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.menu .opcion {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+.vacio {
+  display: grid;
+  min-height: 230px;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  border-block-start: 1px solid var(--border);
+  text-align: center;
+}
+
+.vacio > svg {
+  width: 22px;
+  height: 22px;
+  margin-block-end: 2px;
+  color: var(--text-muted);
+  stroke-width: 1.6;
+}
+
+.vacio > h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.vacio > p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.esqueleto {
+  display: grid;
+  gap: 5px;
+}
+
+.error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+}
+
+.tituloDia {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.tituloDia::first-letter {
+  text-transform: uppercase;
+}
+
 .mes { display: grid; gap: 10px; width: 100%; }
 .mesCabecera { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .calendario { overflow: hidden; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
@@ -46,12 +402,92 @@ button.celda:hover { background: var(--bg-rest); }
 .celda[aria-pressed='true'] { background: var(--action-soft); box-shadow: inset 0 0 0 1px var(--action-soft-br); }
 .celda:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .diaHoy { display: inline-grid; place-items: center; min-width: 1.4rem; min-height: 1.4rem; border-radius: 50%; background: var(--action-soft); }
-.dialogo { max-block-size: calc(100dvh - 24px); overflow-y: auto; }
-.nuevaHora:global(.pulso-button) { min-height: 36px; gap: 6px; padding-inline: 12px; font-size: .8125rem; }
+
+.reservaDialogo {
+  container: agenda / inline-size;
+}
+
+@container agenda (max-width: 620px) {
+  .tabla,
+  .tabla tbody {
+    display: block;
+  }
+
+  .tabla thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tabla .fila {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 34px;
+    grid-template-areas:
+      "fecha hora acciones"
+      "cita cita acciones"
+      "estado estado acciones";
+    gap: 3px 8px;
+    padding: 8px 0;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .tabla .fila > td {
+    padding: 0;
+    border: 0;
+  }
+
+  .fecha { grid-area: fecha; }
+  .hora { grid-area: hora; }
+  .cita { grid-area: cita; }
+  .celdaEstado { grid-area: estado; }
+  .acciones {
+    grid-area: acciones;
+    align-self: center;
+  }
+}
+
+@container agenda (max-width: 380px) {
+  .agenda .encabezado > div {
+    gap: 4px 8px;
+  }
+
+  .pestanas[role="tablist"] [role="tab"] {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+
+  .vistas[role="tablist"] [role="tab"] {
+    min-height: 36px;
+    padding-inline: 5px;
+  }
+
+  .vistas[role="tablist"] svg {
+    display: none;
+  }
+
+  .celda {
+    min-height: 54px;
+  }
+}
 
 @media (max-width: 480px) {
-  .fila .acciones { flex-basis: 100%; }
-  .agenda .pestanas { flex-wrap: wrap; }
-  .agenda .pestanas [role='tab'] { min-height: 44px; }
-  .celda { min-height: 54px; }
+  .dialogo {
+    padding: 20px 16px;
+  }
+}
+
+@media (forced-colors: active) {
+  .pestanas [role="tab"]:focus-visible,
+  .vistas [role="tab"]:focus-visible,
+  .contenido:focus-visible,
+  .panelVista:focus-visible,
+  .nuevaHora:focus-visible,
+  .tabla .disparador:focus-visible,
+  .cita > a:focus-visible,
+  .dialogo input:focus-visible {
+    outline-color: Highlight;
+  }
 }

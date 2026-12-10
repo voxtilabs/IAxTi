@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BellRing } from 'lucide-react';
+import { BellRing, CalendarDays, Check, Clock3, FileText, Info, Save } from 'lucide-react';
 import {
   AvisoResultado,
   Button,
@@ -18,6 +18,7 @@ import { apiFetch, avisoDe } from '../lib/api';
 import { AvisoDeCarga } from './aviso-de-carga';
 import { PanelCargando } from './panel-cargando';
 import { useCarga } from './use-carga';
+import estilos from './agenda.module.css';
 
 // Con qué plantilla se le recuerda la hora al cliente (#59).
 //
@@ -49,17 +50,17 @@ export interface ConfigDto {
   activo: boolean;
 }
 
-const AVISOS: Array<{ id: '24h' | '2h'; titulo: string; ayuda: string }> = [
-  { id: '24h', titulo: 'Un día antes', ayuda: 'Da tiempo a reagendar si no puede.' },
-  { id: '2h', titulo: 'Dos horas antes', ayuda: 'El que más evita que la hora se pierda.' },
-];
+const AVISOS = [
+  { id: '24h', titulo: 'Un día antes', ayuda: 'Para confirmar con anticipación.', icono: CalendarDays },
+  { id: '2h', titulo: 'Dos horas antes', ayuda: 'Para recordar la hora el mismo día.', icono: Clock3 },
+] as const;
 
 const NINGUNA = 'ninguna';
 
 export function RecordatoriosDeCita() {
   const { session, config } = useSession();
   const tenant = useSelectedTenant();
-  const { carga, recargando, reintentar } = useCarga<ConfigDto>('/agenda/recordatorios');
+  const { carga, recargando, reintentar, reemplazar } = useCarga<ConfigDto>('/agenda/recordatorios');
   /**
    * Solo lo ELEGIDO a mano, y lo del servidor se lee al dibujar (#788).
    *
@@ -72,23 +73,23 @@ export function RecordatoriosDeCita() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [guardado, setGuardado] = useState(false);
 
-  // 541 px medidos a 360: el texto ocupa más líneas que a 412 (#588).
-  const marco = 'pulso-panel rounded-tarjeta border border-line bg-raised p-5 max-[399px]:min-h-[542px]';
+  const marco = `${estilos.ajuste} ${estilos.recordatorios}`;
   const titulo = 'Recordatorios de cita';
+  const encabezado = (
+    <header className={estilos.encabezadoAjuste}>
+      <h2 className={estilos.tituloSeccion}><BellRing aria-hidden="true" /> {titulo}</h2>
+      <p className={estilos.descripcion}>Elige las plantillas aprobadas que se usan para recordar una cita.</p>
+    </header>
+  );
 
   const datos = carga.estado === 'ok' ? carga.dato : null;
   const elegidas: Record<'24h' | '2h', string> = {
     '24h': escritas['24h'] ?? datos?.recordatorios['24h'] ?? NINGUNA,
     '2h': escritas['2h'] ?? datos?.recordatorios['2h'] ?? NINGUNA,
   };
-  const setElegidas = (cambio: (previas: Record<'24h' | '2h', string>) => Record<'24h' | '2h', string>) =>
-    setEscritas(cambio(elegidas));
-
-  if (carga.estado === 'nada-que-pedir') return null;
+  if (carga.estado === 'nada-que-pedir' || carga.estado === 'sin-permiso') return null;
   if (carga.estado === 'cargando') {
-    // 431 px MEDIDOS (el panel con una plantilla elegida mide 505). A ojo:
-    // 152. Las tres barras son los dos Select y su explicación.
-    return <PanelCargando etiqueta={titulo} className={marco} alto={380} filas={3} />;
+    return <PanelCargando etiqueta={titulo} className={`${marco} ${estilos.cargaRecordatorios}`} alto={190} filas={3} />;
   }
   if (carga.estado !== 'ok' || datos === null) {
     /**
@@ -101,22 +102,28 @@ export function RecordatoriosDeCita() {
      * así que la sección faltaba y nadie podía saber si era por permisos o
      * porque algo se cayó. Ahora el 403 desaparece y la caída se ve.
      */
-    return <AvisoDeCarga carga={carga} onReintentar={reintentar} />;
+    return (
+      <section aria-label={titulo} className={marco}>
+        {encabezado}
+        <div className={estilos.espacioSuperior}><AvisoDeCarga carga={carga} onReintentar={reintentar} /></div>
+      </section>
+    );
   }
 
   const guardar = async () => {
-    if (!session || !tenant) return;
+    if (!session || !tenant || guardando) return;
     setAviso(null);
     setGuardado(false);
     setGuardando(true);
     try {
-      await apiFetch(config, session, tenant, '/agenda/recordatorios', {
+      const actualizadas = await apiFetch<Omit<ConfigDto, 'plantillas'>>(config, session, tenant, '/agenda/recordatorios', {
         method: 'PUT',
         body: JSON.stringify({
           '24h': elegidas['24h'] === NINGUNA ? null : elegidas['24h'],
           '2h': elegidas['2h'] === NINGUNA ? null : elegidas['2h'],
         }),
       });
+      reemplazar({ ...datos, ...actualizadas });
       setGuardado(true);
       setEscritas({});
       reintentar();
@@ -131,39 +138,41 @@ export function RecordatoriosDeCita() {
   const sinPlantillas = datos.plantillas.length === 0;
 
   return (
-    <section aria-label={titulo} aria-busy={recargando} className={marco}>
-      <div className="flex items-center gap-2">
-        <BellRing aria-hidden className="size-4 text-action-text" />
-        <h2 className="font-display text-seccion font-semibold text-ink">Recordatorios de cita</h2>
-      </div>
-      <p className="mt-1 max-w-prose text-dato text-body">
-        Salen por plantilla aprobada: a esa altura la conversación casi siempre está fuera de la
-        ventana de 24 horas.
-      </p>
+    <section aria-label={titulo} aria-busy={recargando || guardando} className={marco}>
+      {encabezado}
 
       {sinPlantillas ? (
         // No se esconde la sección: se dice qué falta y dónde se hace.
-        <EstadoVacio compacto className="mt-4" titulo="Todavía no tienes ninguna plantilla aprobada"
-          descripcion="Crea una plantilla para recordar la hora al cliente y vuelve: la aprobación de Meta puede tardar."
-          accion={{ etiqueta: 'Ajustes → Plantillas', href: '/ajustes/plantillas' }} />
+        <EstadoVacio compacto conMarca sinMarco className={estilos.vacioRecordatorios} titulo="Todavía no tienes ninguna plantilla aprobada"
+          descripcion="Crea una plantilla de recordatorio en Ajustes. La aprobación de Meta puede tardar."
+          accion={{ etiqueta: 'Ajustes → Plantillas', href: '/ajustes/plantillas', icono: <FileText /> }} />
       ) : (
-        <>
-          <div className="mt-4 flex flex-col gap-4">
+        <div className={estilos.configRecordatorios}>
+          <div className={estilos.plantillas}>
             {AVISOS.map((a) => (
-              <label key={a.id} className="flex flex-col gap-1">
-                <span className="text-dato font-medium text-ink">{a.titulo}</span>
-                <span className="text-rotulo text-muted">{a.ayuda}</span>
+              <label key={a.id} className={`${estilos.campo} ${estilos.plantillaFila}`}>
+                <span className={estilos.plantillaEtiqueta}>
+                  <a.icono aria-hidden="true" />
+                  <span>
+                    <strong>{a.titulo}</strong>
+                    <small>{a.ayuda}</small>
+                  </span>
+                </span>
                 <Select
                   value={elegidas[a.id]}
-                  onValueChange={(v) => setElegidas((e) => ({ ...e, [a.id]: v }))}
+                  onValueChange={(v) => {
+                    setEscritas((previas) => ({ ...previas, [a.id]: v }));
+                    setGuardado(false);
+                  }}
+                  disabled={guardando}
                 >
-                  <SelectTrigger aria-label={`Plantilla para el recordatorio de ${a.titulo.toLowerCase()}`} className="mt-1 w-full sm:w-96">
+                  <SelectTrigger aria-label={`Plantilla para el recordatorio de ${a.titulo.toLowerCase()}`}>
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NINGUNA}>No mandar este recordatorio</SelectItem>
+                  <SelectContent className={estilos.menuPlantillas}>
+                    <SelectItem className={estilos.opcionPlantilla} value={NINGUNA}>No mandar este recordatorio</SelectItem>
                     {datos.plantillas.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
+                      <SelectItem key={p.id} className={estilos.opcionPlantilla} value={p.id}>
                         {p.name}
                       </SelectItem>
                     ))}
@@ -176,19 +185,21 @@ export function RecordatoriosDeCita() {
           {/* El contrato con quien escribe la plantilla. Va acá y no en la
               documentación porque una plantilla aprobada por Meta no se
               corrige: se crea otra y se espera de nuevo. */}
-          <p className="mt-4 rounded-campo border border-line bg-rest px-4 py-3 text-rotulo text-muted">
-            En la plantilla, <strong className="text-body">{'{{1}}'}</strong> es el nombre de quien
-            tiene la hora y <strong className="text-body">{'{{2}}'}</strong> es cuándo, en la hora de
-            tu negocio. Si tu plantilla usa solo una variable, recibe el nombre.
+          <p className={`${estilos.pieFormulario} ${estilos.espacioSuperior}`}>
+            <Info aria-hidden="true" />
+            <span>
+              <strong className="text-body">{'{{1}}'}</strong> recibe el nombre y <strong className="text-body">{'{{2}}'}</strong> la hora del negocio.
+              Una plantilla con una variable recibe solo el nombre.
+            </span>
           </p>
 
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button onClick={() => void guardar()} disabled={guardando}>
-              {guardando ? 'Guardando…' : 'Guardar'}
+          <div className={`${estilos.linea} ${estilos.espacioSuperior}`}>
+            <Button size="chico" variant="fantasma" className={`${estilos.accion} ${estilos.accionAjuste}`} onClick={() => void guardar()} disabled={guardando}>
+              <Save aria-hidden="true" /> {guardando ? 'Guardando…' : 'Guardar'}
             </Button>
-            {guardado && <span className="text-dato text-good-text">Listo.</span>}
+            {guardado && <span role="status" className={`${estilos.linea} text-dato text-good-text`}><Check aria-hidden="true" /> Cambios guardados.</span>}
           </div>
-        </>
+        </div>
       )}
 
       {aviso && (

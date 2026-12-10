@@ -3,14 +3,15 @@
 import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
 import { FichaOportunidad } from './ficha-oportunidad';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type SyntheticEvent } from 'react';
 import Link from 'next/link';
-import { CircleCheck, CircleX, Columns3, Inbox, List } from 'lucide-react';
+import { BookmarkPlus, ChevronLeft, ChevronRight, CircleCheck, CircleX, Columns3, Inbox, List, ListFilter, UserRound } from 'lucide-react';
 import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
@@ -19,7 +20,7 @@ import {
   type DragEndEvent,
   type KeyboardCoordinateGetter,
 } from '@dnd-kit/core';
-import { Badge, Button, DataTable, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, EstadoVacio, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, Tabs, TabsList, TabsTrigger, type ColumnDef, type RowSelectionState, type SortingState, useSession } from '@iaxti/ui/react';
+import { Badge, Button, DataTable, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, EstadoVacio, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, type ColumnDef, type RowSelectionState, type SortingState, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from '../tenant-switcher';
 import {
   apiFetch,
@@ -54,31 +55,35 @@ interface MovimientoPendiente {
   hasta: StageDto;
 }
 
-/**
- * Lo que la tarjeta MUESTRA. Va aparte del arrastre porque el `DragOverlay`
- * necesita el mismo cuerpo SIN oyentes: si la tarjeta que flota arrastrara a
- * su vez, soltarla encima de sí misma no tendría sentido.
- */
-function CuerpoTarjeta({ deal }: { deal: DealCardDto }) {
+const detenerPropagacion = (evento: SyntheticEvent) => evento.stopPropagation();
+
+/** El overlay usa el mismo contenido de la tarjeta sin botones ni enlaces. */
+function CuerpoTarjeta({ deal, onAbrir }: {
+  deal: DealCardDto;
+  onAbrir?: (evento: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  const nombre = deal.contactName ?? deal.contactPhone;
+  const monto = deal.currency === 'UF' && deal.value !== null ? `UF ${deal.value}` : fmtClp(deal.valueClp);
+  const contacto = nombre && <><UserRound aria-hidden="true" /><span>{nombre}</span></>;
+
   return (
     <>
-      {/* Dos líneas y no tres (#1155): el monto sube al lado del título. Con
-          tres, una tarjeta medía 105 px y en una ventana de 900 entraban seis;
-          el tablero es justamente la pantalla donde querés ver muchas de una.
-          El monto queda a la derecha y en mono, que es donde el ojo lo busca
-          cuando baja por una columna. */}
-      <p className="flex items-baseline justify-between gap-2">
-        <span className="truncate text-sm font-medium text-ink">{deal.title}</span>
-        <span className="dato shrink-0 text-xs text-ink">
-          {deal.currency === 'UF' && deal.value !== null ? `UF ${deal.value}` : fmtClp(deal.valueClp)}
-        </span>
-      </p>
-      <p className="mt-1 flex items-center justify-between gap-2">
-        <span className="truncate text-xs text-action-text">
-          {deal.contactName ?? deal.contactPhone}
-        </span>
+      {onAbrir ? (
+        <button type="button" className={estilos.tituloTarjeta} onClick={onAbrir}
+          onMouseDown={detenerPropagacion} onTouchStart={detenerPropagacion}>
+          {deal.title}
+        </button>
+      ) : <p className={estilos.tituloTarjeta}>{deal.title}</p>}
+      {contacto && (onAbrir ? (
+        <Link href={`/contactos/${deal.contactId}`} className={estilos.contacto}
+          onClick={detenerPropagacion} onMouseDown={detenerPropagacion} onTouchStart={detenerPropagacion}>
+          {contacto}
+        </Link>
+      ) : <p className={estilos.contacto}>{contacto}</p>)}
+      <div className={estilos.pieTarjeta}>
+        <span className={estilos.montoTarjeta}>{monto}</span>
         <QueHayQueHacer deal={deal} />
-      </p>
+      </div>
     </>
   );
 }
@@ -93,9 +98,8 @@ function CuerpoTarjeta({ deal }: { deal: DealCardDto }) {
  * teclado. dnd-kit trae el tactil y el teclado con MENOS código que el
  * `dataTransfer` a mano (ADR-0035).
  *
- * Toda la tarjeta sigue abriendo la ficha con un clic, y el sensor de
- * puntero pide 6 px de recorrido antes de arrastrar: un clic no se mueve,
- * así que las dos cosas conviven sin que una le robe la otra al usuario.
+ * El arrastre convive con el clic que abre la ficha y con el gesto táctil
+ * de desplazamiento del tablero.
  */
 function TarjetaDeal({
   deal,
@@ -106,10 +110,14 @@ function TarjetaDeal({
   onAbrir: () => void;
   abierta: boolean;
 }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: deal.id });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: deal.id });
+  const referenciar = useCallback((nodo: HTMLElement | null) => {
+    setNodeRef(nodo);
+    setActivatorNodeRef(nodo);
+  }, [setNodeRef, setActivatorNodeRef]);
   return (
     <article
-      ref={setNodeRef}
+      ref={referenciar}
       {...attributes}
       /* dnd-kit etiqueta la tarjeta como `button`, pero el título ADENTRO es
          un botón y el contacto un enlace: un botón dentro de otro botón no
@@ -119,42 +127,14 @@ function TarjetaDeal({
          interacción. */
       role={undefined}
       {...listeners}
-      /* El TÍTULO es un botón de verdad y el enlace del contacto lleva a
-         otra pantalla: ninguno de los dos puede empezar un arrastre. */
       onClick={onAbrir}
-      className={`cursor-grab ${estilos.tarjeta}${isDragging ? ' opacity-40' : ''}`}
+      className={`${estilos.tarjeta}${isDragging ? ' opacity-40' : ''}`}
       data-abierta={abierta}
     >
-      <p className="flex items-baseline justify-between gap-2">
-        <button
-          type="button"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onAbrir();
-          }}
-          className={`truncate text-left text-sm ${estilos.tituloTarjeta}`}
-        >
-          {deal.title}
-        </button>
-        <span className="dato shrink-0 text-xs text-ink">
-          {deal.currency === 'UF' && deal.value !== null ? `UF ${deal.value}` : fmtClp(deal.valueClp)}
-        </span>
-      </p>
-      <p className="mt-1 flex items-center justify-between gap-2">
-        {/* Para en seco la propagación: este enlace lleva a OTRA pantalla, y
-            abrir la ficha al mismo tiempo dejaría un panel que nadie pidió
-            sobre una página que ya cambió. */}
-        <Link
-          href={`/contactos/${deal.contactId}`}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          className={`truncate text-xs ${estilos.contacto}`}
-        >
-          {deal.contactName ?? deal.contactPhone}
-        </Link>
-        <QueHayQueHacer deal={deal} />
-      </p>
+      <CuerpoTarjeta deal={deal} onAbrir={(e) => {
+        e.stopPropagation();
+        onAbrir();
+      }} />
     </article>
   );
 }
@@ -167,15 +147,8 @@ function TarjetaDeal({
  * desde ahí». El dato estaba en `activities` desde la migración 0003 y no lo
  * leía nadie.
  *
- * ## Una sola ranura, y por qué
- *
- * #1155 midió que una tercera línea sube la tarjeta a 105 px y deja seis por
- * ventana de 900: el tablero es justamente la pantalla donde querés ver
- * muchas de una. Así que esto comparte la segunda línea con el contacto, que
- * trunca.
- *
- * Eso obliga a elegir cuando hay dos cosas que decir —atrasada Y estancada—,
- * y se elige la accionable: «atrasada» nombra algo que alguien dejó pasar
+ * Si hay algo atrasado y estancado, se muestra lo accionable.
+ * «Atrasada» nombra algo que alguien dejó pasar
  * ayer; «estancada» nombra que hace rato que no se mueve. Lo que la ranura
  * no alcanza a mostrar va entero en la ficha de la oportunidad (#1301).
  *
@@ -347,7 +320,7 @@ function CifrasDelEmbudo({
 function LecturaDelEmbudo({ embudo }: { embudo: EmbudoDto | null }) {
   if (!embudo || embudo.oportunidades === 0) return null;
   return (
-    <p className="shrink-0 px-6 pb-3 text-xs text-muted">
+    <p className={estilos.lectura}>
       Sobre <span className="dato">{embudo.oportunidades}</span>, desde que empezaste.
     </p>
   );
@@ -396,11 +369,23 @@ function LecturaDelEmbudo({ embudo }: { embudo: EmbudoDto | null }) {
 function DondeSePierde({ etapa }: { etapa: EmbudoDto['etapas'][number] | undefined }) {
   if (!etapa || etapa.type !== 'open' || etapa.perdidas === 0) return null;
   return (
-    <p className="mt-0.5 text-xs text-muted">
+    <p className={estilos.perdidas}>
       <span className="dato">{etapa.perdidas}</span> de <span className="dato">{etapa.entraron}</span>{' '}
       {etapa.perdidas === 1 ? 'se perdió acá' : 'se perdieron acá'}
     </p>
   );
+}
+
+function tonoEtapa(tipo: StageDto['type'], posicion: number) {
+  if (tipo !== 'open') return tipo;
+  if (posicion === 1) return 'intermedia';
+  return posicion > 1 ? 'avanzada' : 'open';
+}
+
+function MarcaEtapa({ tipo }: { tipo: StageDto['type'] }) {
+  if (tipo === 'won') return <CircleCheck className={estilos.marca} aria-hidden="true" />;
+  if (tipo === 'lost') return <CircleX className={estilos.marca} aria-hidden="true" />;
+  return <span className={estilos.punto} aria-hidden="true" />;
 }
 
 /**
@@ -434,40 +419,28 @@ function ColumnaEtapa({
       ref={setNodeRef}
       aria-label={`Etapa ${stage.name}`}
       className={estilos.columna}
-      data-etapa={stage.type}
+      data-etapa={tonoEtapa(stage.type, stage.position)}
+      data-id-etapa={stage.id}
       data-destino={isOver}
     >
-      {/* La señal de «acá cae» va en un anillo hijo y no en el borde de la
-          sección: `pulso-panel` pinta su `border-color` fuera de las capas de
-          Tailwind y cualquier utilidad de borde del section pierde la cascada
-          — el azul quedaba en el DOM y el borde seguía gris (cazado en la
-          captura del arrastre). El anillo no lleva `pulso-panel`, pinta
-          encima con el mismo radio y 1 px, y va con `pointer-events-none`
-          para no comerse el gesto: el patrón de la bandeja de adjuntos. */}
       {isOver && (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 rounded-tarjeta border border-action"
-        />
+        <span aria-hidden className={`border-action ${estilos.indicadorDestino}`} />
       )}
-      {/* La cabecera no scrollea con las tarjetas: `shrink-0` acá y
-          el `overflow-y` en el cuerpo. */}
       <header className={estilos.cabeceraColumna}>
         <div className={estilos.etapa}>
-          {stage.type === 'won' ? <CircleCheck size={14} aria-hidden="true" /> : stage.type === 'lost'
-            ? <CircleX size={14} aria-hidden="true" /> : <span className={estilos.punto} aria-hidden="true" />}
-          <h2 className="truncate text-sm font-semibold text-ink">{stage.name}</h2>
-          <span className="dato shrink-0 text-muted">{total?.cuantas ?? col?.items.length ?? 0}</span>
+          <MarcaEtapa tipo={stage.type} />
+          <h2>{stage.name}</h2>
+          <span className={estilos.cantidad}>{total?.cuantas ?? col?.items.length ?? 0}</span>
         </div>
         {/* El dinero de la etapa, no el de lo cargado. Sin resumen no
             se muestra nada: un total que miente es peor que ninguno,
             porque nadie lo contrasta. */}
         {total && total.cuantas > 0 && (
-          <p className="dato mt-0.5 text-xs text-body">{fmtClp(total.totalClp)}</p>
+          <p className={`dato ${estilos.montoColumna}`}>{fmtClp(total.totalClp)}</p>
         )}
         <DondeSePierde etapa={etapa} />
       </header>
-      <div className={`flex flex-col gap-2 ${estilos.cuerpoColumna}`} aria-busy={col?.cargando}>
+      <div className={estilos.cuerpoColumna} aria-busy={col?.cargando}>
         {col?.cargando && !col.items.length ? (
           <Skeleton className="h-20" />
         ) : col && !col.items.length ? (
@@ -475,7 +448,7 @@ function ColumnaEtapa({
              sigue siendo el destino de un arrastre. Lo que no puede
              ser es un tubo gris sin una palabra: dice qué la llena. */
           <p className={estilos.columnaVacia}>
-            <Inbox size={14} aria-hidden="true" /> Arrastra una oportunidad acá
+            <Inbox aria-hidden="true" /><span>Sin oportunidades</span>
           </p>
         ) : (
           col?.items.map((deal) => (
@@ -483,7 +456,8 @@ function ColumnaEtapa({
           ))
         )}
         {col?.cursor && (
-          <Button variant="fantasma" size="chico" onClick={() => onCargarMas(col.cursor!)}>
+          <Button variant="fantasma" size="chico" className={estilos.cargarMas}
+            onClick={() => onCargarMas(col.cursor!)}>
             Cargar más
           </Button>
         )}
@@ -497,24 +471,36 @@ function ColumnaEtapa({
 // elegibles, así que van con centinela y se traducen al salir.
 const TODAS = '__todas__';
 const VISIBILIDAD = '__visibilidad__';
+type Desplazamiento = 'anterior' | 'siguiente' | 'inicio' | 'fin';
+const TECLAS_TABLERO = new Map<string, Desplazamiento>([
+  ['ArrowLeft', 'anterior'],
+  ['ArrowRight', 'siguiente'],
+  ['Home', 'inicio'],
+  ['End', 'fin'],
+]);
 
 /**
  * El salto del arrastre con teclado (#1367): una columna por pulsación.
  *
- * El que trae dnd-kit mueve 25 px, que con columnas de casi 300 son doce
- * pulsaciones para cruzar una: un teclado que exige insistir no es un
- * teclado. Un salto de columna entera hace que cada flecha diga «la de al
- * lado», que es lo que una persona se proponía al apretarla.
+ * La distancia se mide en el tablero para usar el mismo recorrido con la
+ * ficha abierta, en vista estrecha o al ajustar el ancho de la ventana.
  */
-const saltoTeclado: KeyboardCoordinateGetter = (event, { currentCoordinates }) => {
-  const SALTO = 280;
-  switch (event.code) {
-    case 'ArrowRight': return { ...currentCoordinates, x: currentCoordinates.x + SALTO };
-    case 'ArrowLeft': return { ...currentCoordinates, x: currentCoordinates.x - SALTO };
-    case 'ArrowUp': return { ...currentCoordinates, y: currentCoordinates.y - SALTO };
-    case 'ArrowDown': return { ...currentCoordinates, y: currentCoordinates.y + SALTO };
-  }
-  return undefined;
+const saltoTeclado: KeyboardCoordinateGetter = (event, { context, currentCoordinates }) => {
+  const paso = event.code === 'ArrowRight' ? 1 : event.code === 'ArrowLeft' ? -1 : 0;
+  if (!paso) return;
+  event.preventDefault();
+
+  const etapaActual = context.over?.id ?? context.activeNode?.closest<HTMLElement>('[data-id-etapa]')?.dataset.idEtapa;
+  const columnas = context.droppableContainers.getEnabled()
+    .flatMap(({ id }) => {
+      const rect = context.droppableRects.get(id);
+      return rect ? [{ id, izquierda: rect.left }] : [];
+    })
+    .sort((a, b) => a.izquierda - b.izquierda);
+  const indice = columnas.findIndex(({ id }) => id === etapaActual);
+  const origen = columnas[indice];
+  const destino = columnas[indice + paso];
+  if (origen && destino) return { ...currentCoordinates, x: currentCoordinates.x + destino.izquierda - origen.izquierda };
 };
 
 export function Oportunidades() {
@@ -537,6 +523,9 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
   const [pipelines, setPipelines] = useState<PipelineDto[] | null>(null);
   const [pipelineId, setPipelineId] = useState<string>('');
   const [vista, setVista] = useState<'tablero' | 'lista'>('tablero');
+  const tablero = useRef<HTMLDivElement>(null);
+  const idTablero = useId();
+  const [navegacion, setNavegacion] = useState({ anterior: false, siguiente: false });
   const [columnas, setColumnas] = useState<Record<string, Columna>>({});
   const [motivos, setMotivos] = useState<LossReasonDto[]>([]);
   const [pendiente, setPendiente] = useState<MovimientoPendiente | null>(null);
@@ -551,6 +540,7 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
   const [version, setVersion] = useState(0);
   /** Qué oportunidad está abierta en la ficha de al lado (#1301). */
   const [abierta, setAbierta] = useState<string | null>(null);
+  const cerrarFicha = useCallback(() => setAbierta(null), []);
   const [motivo, setMotivo] = useState('');
   const [motivoPerdidaId, setMotivoPerdidaId] = useState('');
   const [aviso, setAviso] = useState<string | null>(null);
@@ -607,6 +597,47 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
   }, [api, session, tenant]);
 
   const pipeline = pipelines?.find((p) => p.id === pipelineId) ?? null;
+  const tableroVacio = pipeline?.stages.every((s) => columnas[s.id] && !columnas[s.id].cargando && columnas[s.id].items.length === 0);
+  const hayDesplazamiento = vista === 'tablero' && !tableroVacio && (navegacion.anterior || navegacion.siguiente);
+  const medirTablero = useCallback((elemento: HTMLDivElement) => {
+    const anterior = elemento.scrollLeft > 1;
+    const siguiente = elemento.scrollWidth - elemento.clientWidth - elemento.scrollLeft > 1;
+    setNavegacion((estado) => estado.anterior === anterior && estado.siguiente === siguiente
+      ? estado
+      : { anterior, siguiente });
+  }, []);
+
+  useEffect(() => {
+    const elemento = tablero.current;
+    if (!elemento || vista !== 'tablero' || tableroVacio) return;
+    const medir = () => medirTablero(elemento);
+    medir();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', medir);
+      return () => window.removeEventListener('resize', medir);
+    }
+    const observador = new ResizeObserver(medir);
+    observador.observe(elemento);
+    return () => observador.disconnect();
+  }, [medirTablero, pipeline, tableroVacio, vista]);
+
+  function desplazarTablero(paso: Desplazamiento) {
+    const elemento = tablero.current;
+    if (!elemento) return;
+    const actual = elemento.scrollLeft;
+    const fin = elemento.scrollWidth - elemento.clientWidth;
+    let destino = paso === 'inicio' ? 0 : fin;
+    if (paso === 'anterior' || paso === 'siguiente') {
+      const borde = elemento.getBoundingClientRect().left;
+      const posiciones = Array.from(elemento.children, (etapa) => etapa.getBoundingClientRect().left - borde + actual);
+      destino = paso === 'anterior'
+        ? posiciones.reverse().find((izquierda) => izquierda < actual - 1) ?? 0
+        : posiciones.find((izquierda) => izquierda > actual + 1) ?? fin;
+    }
+    const reducirMovimiento = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    elemento.scrollTo({ left: Math.min(fin, Math.max(0, destino)), behavior: reducirMovimiento ? 'auto' : 'smooth' });
+  }
+
   /** Todas las tarjetas cargadas, para resolver un id al soltar o anunciar. */
   const todas = useMemo(() => Object.values(columnas).flatMap((c) => c.items), [columnas]);
   const etapaDe = useCallback(
@@ -614,10 +645,10 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
     [pipeline],
   );
   const sensores = useSensors(
-    // 6 px de recorrido antes de arrastrar: un clic no se mueve, así que abrir
-    // la ficha y arrastrar no se pisan (#1367).
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: saltoTeclado }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // Deslizar sigue desplazando el tablero. Mantener pulsado toma la tarjeta.
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: saltoTeclado, scrollBehavior: 'auto' }),
   );
   /** Lo que oye quien usa lector de pantalla, en la voz del producto. */
   const anuncios: Announcements = {
@@ -707,14 +738,36 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
     return () => { serialLista.current++; };
   }, [vista, pipelineId, cargarLista, session, tenant]);
 
+  function etiquetaEtapa(deal: DealCardDto) {
+    const etapa = etapaDe(deal.stageId);
+    const tipo = etapa?.type ?? deal.status;
+    return (
+      <span className={estilos.etiquetaEtapa} data-etapa={tonoEtapa(tipo, etapa?.position ?? 0)}>
+        <MarcaEtapa tipo={tipo} /><span>{deal.stageName}</span>
+      </span>
+    );
+  }
+
   const columnasLista: ColumnDef<DealCardDto, unknown>[] = [
-    { id: 'title', accessorKey: 'title', header: 'Oportunidad', enableHiding: false, cell: ({ row }) => <div>
-      <a href={`/contactos/${row.original.contactId}`} className="block min-h-control text-action-text"><span className="block font-medium text-ink">{row.original.title}</span><span>{row.original.contactName ?? row.original.contactPhone ?? 'Ver contacto'}</span></a>
+    { id: 'title', accessorKey: 'title', header: 'Oportunidad', enableHiding: false, cell: ({ row }) => <div className={estilos.filaOportunidad}>
+      <a href={`/contactos/${row.original.contactId}`} className={estilos.contactoLista}>
+        <span>
+          <span className={estilos.tituloFila}>{row.original.title}</span>
+          <span>{row.original.contactName ?? row.original.contactPhone ?? 'Ver contacto'}</span>
+        </span>
+        <ChevronRight className={estilos.flechitaFicha} size={15} aria-hidden="true" />
+      </a>
       {row.original.stalled && row.original.status === 'open' && <Badge role="warn">Estancada</Badge>}
-      <span className="block font-mono sm:hidden">{fmtClp(row.original.valueClp)}</span>
+      <div className={estilos.resumenMovil}>
+        {etiquetaEtapa(row.original)}
+        <span className={`dato ${estilos.montoLista}`}>{fmtClp(row.original.valueClp)}</span>
+      </div>
     </div> },
-    { id: 'stage', accessorKey: 'stageName', header: 'Etapa' },
-    { id: 'value', accessorKey: 'valueClp', header: 'Monto CLP', cell: ({ row }) => <span className="font-mono">{fmtClp(row.original.valueClp)}{row.original.currency === 'UF' && row.original.value !== null && <span className="block text-muted">UF {row.original.value}</span>}</span> },
+    { id: 'stage', accessorKey: 'stageName', header: 'Etapa', cell: ({ row }) => etiquetaEtapa(row.original) },
+    { id: 'value', accessorKey: 'valueClp', header: 'Monto CLP', cell: ({ row }) => <span className="font-mono">
+      <span className={estilos.montoLista}>{fmtClp(row.original.valueClp)}</span>
+      {row.original.currency === 'UF' && row.original.value !== null && <span className="block text-muted">UF {row.original.value}</span>}
+    </span> },
     { id: 'created', header: 'Creada', accessorKey: 'createdAt', cell: ({ row }) => <time className="font-mono" dateTime={row.original.createdAt}>{new Date(row.original.createdAt).toLocaleDateString('es-CL')}</time> },
   ];
 
@@ -784,40 +837,43 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
        lleva su ancho y las columnas se comprimen, en vez de taparlas. Mirar
        una oportunidad sin perder de vista en qué etapa estaba es justamente
        para lo que sirve un panel y no una página. */
-    <div className="flex h-full min-h-0">
+    <div className={estilos.marco}>
     {/* `min-w-0` y no solo `flex-1`: un hijo de flex no baja de su ancho de
         contenido salvo que se le diga, así que el tablero —que scrollea de
         lado a propósito— empujaba la PÁGINA. Medido a 360 px: 936 px de
         `scrollWidth` contra 360 de ventana. */}
-    <div className={`flex h-full min-h-0 flex-1 flex-col ${estilos.pagina}`}>
+    <Tabs value={vista} onValueChange={(v) => setVista(v as typeof vista)} className={estilos.pagina}>
       <div className={estilos.cabecera}>
-        <EncabezadoDePagina titulo="Oportunidades" className={estilos.titulo} />
-        {pipelines.length > 1 && (
-          <Select
-            value={pipelineId}
-            onValueChange={(valor) => { setPipelineId(valor); primeraLista(); }}
-          >
-            <SelectTrigger className="h-9 bg-field text-sm" aria-label="Pipeline"><SelectValue /></SelectTrigger>
-            <SelectContent>
-            {pipelines.map((p) => (
-              <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-            ))}
-          </SelectContent>
+        <EncabezadoDePagina titulo="Oportunidades" apoyo={pipelines.length === 1 ? pipeline.name : undefined} className={estilos.titulo} />
+        <div className={estilos.vistas}>
+          {pipelines.length > 1 && (
+            <Select
+              value={pipelineId}
+              onValueChange={(valor) => { setPipelineId(valor); primeraLista(); }}
+            >
+              <SelectTrigger className={estilos.selectorEmbudo} aria-label="Pipeline"><SelectValue /></SelectTrigger>
+              <SelectContent className={estilos.menu}>
+                {pipelines.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+              </SelectContent>
             </Select>
-        )}
-        {/* Sin botón de IA acá: el topbar ya tiene «Pídeselo a IAxTi» en todas
-            las pantallas, y dos botones con las mismas palabras a seis
-            centímetros es lo que se lee como inacabado. Lo que el tablero sí
-            necesitaba era que la capacidad exista, y existe: el Agente General
-            tiene las operaciones del CRM entre sus herramientas —listar, mover
-            de etapa, crear, renombrar el embudo, reordenar las etapas—, porque
-            el catálogo se genera del OpenAPI de la API. */}
-        <Tabs value={vista} onValueChange={(v) => setVista(v as typeof vista)} className="ml-auto">
+          )}
           <TabsList aria-label="Vista de oportunidades" className={estilos.pestanas}>
-            <TabsTrigger value="tablero"><Columns3 size={15} aria-hidden="true" /> Tablero</TabsTrigger>
-            <TabsTrigger value="lista"><List size={15} aria-hidden="true" /> Lista</TabsTrigger>
+            <TabsTrigger value="tablero"><Columns3 aria-hidden="true" /> Tablero</TabsTrigger>
+            <TabsTrigger value="lista"><List aria-hidden="true" /> Lista</TabsTrigger>
           </TabsList>
-        </Tabs>
+          {hayDesplazamiento && (
+            <div className={estilos.navegacion} role="group" aria-label="Navegación por etapas">
+              <button type="button" aria-label="Etapas anteriores" aria-controls={idTablero} aria-disabled={!navegacion.anterior}
+                onClick={() => { if (navegacion.anterior) desplazarTablero('anterior'); }}>
+                <ChevronLeft aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Etapas siguientes" aria-controls={idTablero} aria-disabled={!navegacion.siguiente}
+                onClick={() => { if (navegacion.siguiente) desplazarTablero('siguiente'); }}>
+                <ChevronRight aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {aviso && (
@@ -828,17 +884,12 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
         </div>
       )}
 
-      {vista === 'tablero' && pipeline.stages.every((s) => columnas[s.id] && !columnas[s.id].cargando && columnas[s.id].items.length === 0) ? (
-        <EstadoVacio className="m-6" titulo="Sin oportunidades abiertas"
+      <TabsContent value="tablero" tabIndex={-1} className={estilos.vistaTablero}>
+      {tableroVacio ? (
+        <EstadoVacio titulo="Sin oportunidades abiertas"
           descripcion="Aquí verás cada venta en su etapa. Desde una conversación puedes crear la primera oportunidad y seguirla en este embudo."
           accion={{ etiqueta: 'Ir a una conversación', href: '/bandeja' }} />
-      ) : vista === 'tablero' ? (
-        /* Columnas deslizables: al Kanban se entra desde 360 px (§29). */
-        /* `scroll-px-6` y no solo `px-6`: `snap-start` alinea la columna con el
-             inicio del área de scroll, que NO incluye el relleno, así que al
-             cargar el tablero se desplazaba 24 px solo y la primera columna
-             quedaba pegada al borde izquierdo. Se vio en la captura de
-             celular. */
+      ) : (
         <DndContext
           sensors={sensores}
           accessibility={{
@@ -855,7 +906,27 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
         >
           <CifrasDelEmbudo etapas={pipeline.stages} resumen={resumen} ganadoMes={ganadoMes} />
           <LecturaDelEmbudo embudo={embudo} />
-          <div className={`flex min-h-0 flex-1 snap-x overflow-x-auto ${estilos.tablero}`} tabIndex={0} role="region" aria-label="Tablero por etapas">
+          <div
+            key={pipelineId}
+            ref={tablero}
+            id={idTablero}
+            className={estilos.tablero}
+            style={{ '--total-etapas': pipeline.stages.length } as CSSProperties}
+            data-arrastrando={arrastrando !== null}
+            tabIndex={hayDesplazamiento ? 0 : -1}
+            role="region"
+            aria-label="Tablero por etapas"
+            aria-keyshortcuts={hayDesplazamiento ? 'ArrowLeft ArrowRight Home End' : undefined}
+            onScroll={(e) => medirTablero(e.currentTarget)}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget || !hayDesplazamiento) return;
+              const paso = TECLAS_TABLERO.get(e.key);
+              if (paso) {
+                e.preventDefault();
+                desplazarTablero(paso);
+              }
+            }}
+          >
             {pipeline.stages.map((stage) => (
               <ColumnaEtapa
                 key={stage.id}
@@ -874,24 +945,25 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
               girada, para que el ojo la siga por encima del tablero. */}
           <DragOverlay>
             {arrastrando ? (
-              <div className="w-72 rotate-1 rounded-campo border border-action bg-bg p-3 shadow-flotante">
+              <div aria-hidden="true" className={`rotate-1 shadow-flotante ${estilos.tarjeta} ${estilos.tarjetaFlotante}`}>
                 <CuerpoTarjeta deal={arrastrando} />
               </div>
             ) : null}
           </DragOverlay>
         </DndContext>
-      ) : (
-        <div className={`min-h-0 flex-1 overflow-y-auto ${estilos.lista}`}>
-          {/* Filtros + guardados por usuario. */}
-          <div className={`flex flex-wrap items-end gap-3 ${estilos.filtros}`}>
-            <label className="text-sm text-muted">
+      )}
+      </TabsContent>
+      <TabsContent value="lista" tabIndex={-1} className={estilos.lista}>
+        <section className={estilos.panelFiltros} aria-label="Filtros de oportunidades">
+          <div className={estilos.filtros}>
+            <label className={estilos.campo}>
               Etapa
               <Select
                 value={filtros.stageId ?? TODAS}
                 onValueChange={(valor) => setFiltros({ ...filtros, stageId: valor === TODAS ? '' : valor })}
               >
-                <SelectTrigger className="mt-1 h-9 w-full bg-field text-sm"><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent className={estilos.menu}>
                 <SelectItem value={TODAS}>Todas</SelectItem>
                 {pipeline.stages.map((s) => (
                   <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
@@ -899,78 +971,81 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
               </SelectContent>
             </Select>
             </label>
-            <label className="text-sm text-muted">
+            <label className={estilos.campo}>
               Dueño
               <Select
                 value={filtros.owner || VISIBILIDAD}
                 onValueChange={(valor) => setFiltros({ ...filtros, owner: valor === VISIBILIDAD ? '' : valor })}
               >
-                <SelectTrigger className="mt-1 h-9 w-full bg-field text-sm"><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent className={estilos.menu}>
                   <SelectItem value={VISIBILIDAD}>Según mi visibilidad</SelectItem>
                   <SelectItem value="me">Solo las mías</SelectItem>
                 </SelectContent>
               </Select>
             </label>
-            <label className="text-sm text-muted">
+            <label className={estilos.campo}>
               Valor desde (CLP)
               <Input
                 type="number"
-                className="dato mt-1 h-9 w-32 text-sm"
+                placeholder="Sin mínimo"
+                className="dato"
                 value={filtros.valueClpMin ?? ''}
                 onChange={(e) => setFiltros({ ...filtros, valueClpMin: e.target.value })}
               />
             </label>
-            <label className="text-sm text-muted">
-              hasta
+            <label className={estilos.campo}>
+              Valor hasta (CLP)
               <Input
                 type="number"
-                className="dato mt-1 h-9 w-32 text-sm"
+                placeholder="Sin máximo"
+                className="dato"
                 value={filtros.valueClpMax ?? ''}
                 onChange={(e) => setFiltros({ ...filtros, valueClpMax: e.target.value })}
               />
             </label>
-            <label className="text-sm text-muted">
+            <label className={estilos.campo}>
               Etiqueta
               <Input
-                className="mt-1 h-9 w-32 text-sm"
                 value={filtros.tag ?? ''}
                 onChange={(e) => setFiltros({ ...filtros, tag: e.target.value })}
               />
             </label>
-            <Button variant="secundario" size="chico" onClick={() => void cargarLista()}>
-              Filtrar
+            <Button variant="primario" size="chico" className={estilos.aplicarFiltro} onClick={() => void cargarLista()}>
+              <ListFilter aria-hidden="true" /> Filtrar
             </Button>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className={estilos.filtrosGuardados}>
+            {guardados.length > 0 && <div className={estilos.chips}>
             {guardados.map((g) => (
-              <Badge key={g.id} role="action">
+              <Badge key={g.id} role="action" className={estilos.chip}>
                 <button type="button" onClick={() => { setFiltros(g.filters); }}>
                   {g.name}
                 </button>
                 <button
                   type="button"
                   aria-label={`Borrar filtro ${g.name}`}
-                  className="ml-1 opacity-60 hover:opacity-100"
                   onClick={() => {
                     void api(`/saved-filters/${g.id}`, { method: 'DELETE' }).then(() =>
                       setGuardados((prev) => prev.filter((x) => x.id !== g.id)),
                     );
                   }}
                 >
-                  ×
+                  <span aria-hidden="true">×</span>
                 </button>
               </Badge>
             ))}
+            </div>}
+            <div className={estilos.guardarFiltro}>
             <Input
-              placeholder="Guardar filtro como"
-              className="h-9 w-44 text-sm"
+              placeholder="Guardar filtro como..."
+              aria-label="Guardar filtro como"
               value={nombreFiltro}
               onChange={(e) => setNombreFiltro(e.target.value)}
             />
             <Button
-              variant="fantasma"
+              variant="secundario"
               size="chico"
               disabled={!nombreFiltro.trim()}
               onClick={() => {
@@ -983,10 +1058,13 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
                 });
               }}
             >
-              Guardar
+              <BookmarkPlus aria-hidden="true" /> Guardar
             </Button>
+            </div>
           </div>
+        </section>
 
+        <div className={estilos.tabla}>
           <DataTable label="Oportunidades" columns={columnasLista} rows={lista} sorting={sorting}
             onSort={(sort) => { setSorting(sort); primeraLista(); }} selection={selection} onSelection={setSelection}
             nextCursor={listaCursor} loading={cargandoLista} mobileColumns={['title']} canPrevious={historialLista.length > 0}
@@ -994,13 +1072,12 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
             onPrevious={() => { setListaActual(historialLista.at(-1)); setHistorialLista((h) => h.slice(0, -1)); setSelection({}); }}>
             <EtiquetarSeleccion tenant={tenant} contactIds={lista.filter((d) => selection[d.id]).map((d) => d.contactId)} onDone={() => setSelection({})} />
           </DataTable>
+        </div>
           {lista.length === 0 && <EstadoVacio className="mt-4"
             titulo={Object.values(filtros).some(Boolean) ? 'Ninguna oportunidad coincide' : 'Sin oportunidades abiertas'}
             descripcion={Object.values(filtros).some(Boolean) ? 'Quita los filtros para volver a ver las oportunidades del embudo.' : 'Crea una oportunidad desde una conversación para seguir la venta por sus etapas.'}
             accion={Object.values(filtros).some(Boolean) ? { etiqueta: 'Limpiar filtros', onClick: () => { setFiltros({}); primeraLista(); } } : { etiqueta: 'Ir a una conversación', href: '/bandeja' }} />}
-
-        </div>
-      )}
+      </TabsContent>
 
       {/* Motivo al retroceder o al perder (§10). */}
       <Dialog open={pendiente !== null} onOpenChange={(abierto) => !abierto && setPendiente(null)}>
@@ -1052,14 +1129,14 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
     {abierta && (
       <FichaOportunidad
         /* `version` en la key: al mover, la ficha se re-pide y no sigue
            mostrando la etapa de la que ya se fue (#1367). */
         key={`${abierta}-${version}`}
         dealId={abierta}
-        onCerrar={() => setAbierta(null)}
+        onCerrar={cerrarFicha}
         stages={pipeline?.stages ?? []}
         stageIdActual={todas.find((d) => d.id === abierta)?.stageId ?? null}
         onMover={(hasta) => {

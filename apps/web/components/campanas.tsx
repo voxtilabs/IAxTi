@@ -320,11 +320,10 @@ function CampanasDelNegocio({ tenant, apiUrl, token }: { tenant: string; apiUrl:
     <section className={estilos.pagina} data-densidad="densa">
       <EncabezadoDePagina
         titulo="Campañas"
+        apoyo={vista === 'lista' ? 'Una plantilla aprobada para un grupo de tus contactos.' : undefined}
         className={estilos.cabecera}
         accion={
-          vista === 'lista' ? (
-            <Button size="chico" className={estilos.crear} onClick={() => void nueva()} disabled={ocupado || !puedeEscribir}><Plus aria-hidden="true" /> Crear campaña</Button>
-          ) : (
+          vista !== 'lista' && (
             <Button
               variant="fantasma"
               size="chico"
@@ -345,6 +344,8 @@ function CampanasDelNegocio({ tenant, apiUrl, token }: { tenant: string; apiUrl:
         <div className={`${estilos.herramientas} ${estilos.herramientasCampanas}`}>
           <Button variant="fantasma" size="chico" className={estilos.accion} disabled={ocupado || cargandoLista || errorLista?.sinPermiso}
             onClick={() => void ejecutar(cargar)}><RefreshCw aria-hidden="true" /> Actualizar listado</Button>
+          <Button size="chico" className={estilos.crear} onClick={() => void nueva()}
+            disabled={ocupado || !puedeEscribir}><Plus aria-hidden="true" /> Crear campaña</Button>
         </div>
         <section className={estilos.resultados} aria-label="Lista de campañas" aria-busy={cargandoLista}>
         {errorLista && (errorLista.sinPermiso ? <SinPermiso que="Campañas" /> : <div className={estilos.error}>
@@ -360,6 +361,7 @@ function CampanasDelNegocio({ tenant, apiUrl, token }: { tenant: string; apiUrl:
           // llevaría a un formulario que no puede enviar.
           <EstadoVacio
             compacto
+            conMarca
             className={estilos.vacio}
             titulo="Todavía no has creado una campaña"
             descripcion="Acá vas a ver cada envío: a cuántos llegó, cuántos respondieron y cuánto costó. Antes de mandar nada revisas a quién le va a llegar."

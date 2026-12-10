@@ -1,19 +1,20 @@
 'use client';
 
-import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
-
-import { useCallback, useEffect, useState } from 'react';
-import { Badge, Skeleton, useSession } from '@iaxti/ui/react';
+import { useEffect, useRef, useState } from 'react';
+import { CalendarDays, CreditCard, MessagesSquare, Receipt, RefreshCw, Settings2 } from 'lucide-react';
+import { Badge, Button, EncabezadoDePagina, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { LlevarseLosDatos } from './llevarse-los-datos';
 import { CancelarSuscripcion } from './cancelar-suscripcion';
-import { apiFetch, fmtClp, mensajeDeError } from '../lib/api';
+import { apiFetch, avisoDe, fmtClp, type Aviso } from '../lib/api';
+import { diaLegible } from '../lib/dia';
+import styles from './facturacion.module.css';
 
 // Facturación (#67, SPEC §20): el plan, el próximo cobro y las facturas
 // con los TRES costos separados — montos en mono, nada de totales mágicos.
 
 interface FacturacionDto {
-  subscription: { plan: string; status: string; nextChargeAt: string };
+  subscription: { plan: string; status: string; nextChargeAt?: string | null };
   invoices: Array<{
     id: string;
     periodStart: string;
@@ -59,117 +60,193 @@ const ESTADO: Record<string, { label: string; role: 'good' | 'warn' | 'bad' | 'n
   cancelled: { label: 'Cancelada', role: 'neutral' },
 };
 
+const mes = new Intl.DateTimeFormat('es-CL', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const numero = new Intl.NumberFormat('es-CL');
+
+type EstadoFacturacion =
+  | { tipo: 'cargando' }
+  | { tipo: 'error'; aviso: Aviso }
+  | { tipo: 'lista'; datos: FacturacionDto };
+
 export function Facturacion() {
-  const { session, config } = useSession();
   const tenant = useSelectedTenant();
-  const [datos, setDatos] = useState<FacturacionDto | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
+  const { config, session } = useSession();
 
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      setDatos(await apiFetch<FacturacionDto>(config, session, tenant, '/billing'));
-    } catch (err) {
-      setAviso(mensajeDeError(err));
-    }
-  }, [config, session, tenant]);
-  useEffect(() => void cargar(), [cargar]);
+  return (
+    <div className={styles.vista}>
+      <EncabezadoDePagina titulo="Tu plan y tus facturas" />
+      {tenant ? (
+        <FacturacionDelNegocio
+          key={`${tenant}:${session?.user.id ?? ''}`}
+          tenant={tenant}
+          config={config}
+          session={session}
+        />
+      ) : <p className="text-sm text-muted">Elige un negocio en el selector.</p>}
+    </div>
+  );
+}
 
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
-  if (aviso) {
-    return (
-      <AvisoResultado persistente>
-        {aviso}
-      </AvisoResultado>
-    );
-  }
-  if (!datos) return <div className="max-w-xl"><Skeleton className="h-48" /></div>;
+function FacturacionDelNegocio({ tenant, config, session }: { tenant: string } & Pick<ReturnType<typeof useSession>, 'config' | 'session'>) {
+  const [estado, setEstado] = useState<EstadoFacturacion>({ tipo: 'cargando' });
+  const [revision, setRevision] = useState(0);
+  const panel = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!session) return;
+    const controller = new AbortController();
+    void apiFetch<FacturacionDto | null>(config, session, tenant, '/billing', { signal: controller.signal })
+      .then((datos) => {
+        if (controller.signal.aborted) return;
+        if (!datos?.subscription) throw new Error('No pudimos leer la suscripción de este negocio.');
+        setEstado({ tipo: 'lista', datos });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setEstado({ tipo: 'error', aviso: avisoDe(error) });
+      });
+    return () => controller.abort();
+  }, [config, session, tenant, revision]);
+
+  const recargar = () => setRevision((actual) => actual + 1);
+  const reintentar = () => {
+    panel.current?.focus({ preventScroll: true });
+    setEstado({ tipo: 'cargando' });
+    recargar();
+  };
+
+  return (
+    <div ref={panel} role="region" aria-label="Datos de facturación" tabIndex={-1}>
+      {estado.tipo === 'error' ? (
+        <div className="rounded-campo border border-warn-soft-br bg-warn-soft p-4 text-sm text-warn-text">
+          <p role="alert">
+            {estado.aviso.texto}
+            {estado.aviso.rastro && <span className="dato mt-1 block break-all text-rotulo">{estado.aviso.rastro}</span>}
+          </p>
+          <Button type="button" variant="secundario" className="mt-3" onClick={reintentar}>
+            <RefreshCw className="size-4" aria-hidden="true" /> Reintentar
+          </Button>
+        </div>
+      ) : estado.tipo === 'cargando' ? (
+        <>
+          <p className="sr-only" role="status">Cargando facturación…</p>
+          <div className={styles.resumen} aria-hidden="true">
+            <Skeleton className="h-28" />
+            <Skeleton className="h-28" />
+          </div>
+        </>
+      ) : <FacturacionCargada datos={estado.datos} recargar={recargar} />}
+    </div>
+  );
+}
+
+function FacturacionCargada({ datos, recargar }: { datos: FacturacionDto; recargar: () => void }) {
   const sub = datos.subscription;
   return (
-    <div className="max-w-xl">
-      <EncabezadoDePagina
-        rotulo="Facturación"
-        titulo="Tus facturas"
-      />
+    <>
+      <div className={styles.resumen}>
+        <section className={styles.panel} aria-labelledby="facturacion-plan">
+          <h2 id="facturacion-plan" className={styles.titulo}><CreditCard aria-hidden="true" /> Plan actual</h2>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <strong className="text-seccion font-semibold text-ink">IAxTi completo</strong>
+            <Badge role={ESTADO[sub.status]?.role ?? 'neutral'}>{ESTADO[sub.status]?.label ?? sub.status}</Badge>
+          </div>
+          {sub.nextChargeAt && (
+            <dl className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line pt-2 text-sm">
+              <dt className="flex items-center gap-2 text-muted">
+                <CalendarDays className="size-[15px] shrink-0" aria-hidden="true" />
+                {sub.status === 'cancelled' ? 'Fin del período' : 'Próximo cobro'}
+              </dt>
+              <dd className="dato text-ink"><time dateTime={sub.nextChargeAt}>{diaLegible(sub.nextChargeAt)}</time></dd>
+            </dl>
+          )}
+        </section>
 
-      <div className="mt-6 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <div className="flex items-baseline justify-between gap-4">
-          {/* Un solo plan con todo (#1377): el rótulo dice IAxTi, no un
-              nombre de plan que invite a buscar otro. */}
-          <span className="rotulo">IAxTi completo</span>
-          <Badge role={ESTADO[sub.status]?.role ?? 'neutral'}>{ESTADO[sub.status]?.label ?? sub.status}</Badge>
-        </div>
-        <p className="mt-2 text-sm text-muted">
-          Próximo cobro: <span className="dato text-body">{sub.nextChargeAt}</span>. La factura llega
-          con los tres costos separados: la suscripción, el exceso de WhatsApp y la ampliación de IA. La boleta se
-          emite con estos mismos datos.
-        </p>
+        <section className={styles.panel} aria-labelledby="facturacion-consumo">
+          <h2 id="facturacion-consumo" className={styles.titulo}><MessagesSquare aria-hidden="true" /> Conversaciones por ciclo</h2>
+          <p className={styles.ayuda}>Cada conversación cuenta una vez, cuando entra su primer mensaje del ciclo.</p>
+          {datos.consumo.length === 0 ? (
+            <p className="mt-2 text-sm text-muted">Todavía no hay consumo registrado.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-line">
+              {datos.consumo.map((c) => {
+                const periodo = mes.format(new Date(c.periodo));
+                const tope = c.tope !== null && c.tope > 0 ? c.tope : null;
+                return (
+                  <li key={c.periodo} className="py-2 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+                      <time className="dato text-body" dateTime={c.periodo.slice(0, 7)}>{periodo}</time>
+                      <span className="text-muted">
+                        <strong className="dato font-semibold text-ink">{numero.format(c.conversaciones)}</strong>
+                        {tope !== null && <> de <span className="dato">{numero.format(tope)}</span> del ciclo</>}
+                      </span>
+                    </div>
+                    {tope !== null && (
+                      <meter
+                        className={styles.medidor}
+                        min={0}
+                        max={tope}
+                        value={Math.min(c.conversaciones, tope)}
+                        aria-label={`Uso de conversaciones en ${periodo}`}
+                        aria-valuetext={`${numero.format(c.conversaciones)} de ${numero.format(tope)}`}
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       </div>
 
-      {/* El consumo que sostiene el cobro (#702). Va ANTES de las facturas
-          porque es lo que está pasando ahora; las facturas son historia. */}
-      {datos.consumo.length > 0 && (
-        <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-          <span className="rotulo">Conversaciones por ciclo</span>
-          <p className="mt-1 text-sm text-muted">
-            Cada conversación se cuenta una sola vez por ciclo, la primera vez que entra un mensaje.
-            Este desglose sale de las conversaciones mismas: el número se puede reconstruir.
-          </p>
-          <ul className="mt-3 flex flex-col gap-2">
-            {datos.consumo.map((c) => (
-              <li key={c.periodo} className="flex items-baseline justify-between gap-3 text-sm">
-                {/* El período llega como AAAA-MM-01 porque es la llave del
-                    medidor; acá se lee como mes, que es lo que significa. */}
-                <span className="dato text-body">{c.periodo.slice(0, 7)}</span>
-                <span className="min-w-0 flex-1 text-right">
-                  <span className="dato font-semibold text-ink">{c.conversaciones}</span>
-                  {c.tope !== null && c.tope > 0 && (
-                    <span className="text-muted"> de {c.tope} del ciclo</span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <div className={styles.detalle}>
+        <section className={styles.panel} aria-labelledby="facturacion-facturas">
+          <h2 id="facturacion-facturas" className={styles.titulo}><Receipt aria-hidden="true" /> Facturas</h2>
+          <p className={styles.ayuda}>La factura y la boleta detallan por separado la suscripción, el exceso de WhatsApp y la ampliación de IA.</p>
+          {datos.invoices.length === 0 ? (
+            <div className="mt-2 border-t border-line pt-2 text-sm text-muted">
+              <p className="font-medium text-ink">Todavía no hay facturas emitidas.</p>
+              <p>Cuando se emita una factura, verás aquí el período, el detalle y el total.</p>
+            </div>
+          ) : (
+            <ul className="mt-2 divide-y divide-line border-t border-line">
+              {datos.invoices.map((f) => (
+                <li key={f.id} className="py-2 last:pb-0">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <p className="dato text-sm text-body">
+                      <time dateTime={f.periodStart}>{diaLegible(f.periodStart)}</time>
+                      {' a '}
+                      <time dateTime={f.periodEnd}>{diaLegible(f.periodEnd)}</time>
+                    </p>
+                    <Badge role={ESTADO[f.status].role}>{ESTADO[f.status].label}</Badge>
+                  </div>
+                  {/* El plan histórico identifica qué se cobró en esa factura (#702). */}
+                  {f.plan && <p className="mt-1 text-xs text-muted">Plan {f.plan} en este período.</p>}
+                  <dl className="mt-2 space-y-1">
+                    {f.lines.map((l, i) => (
+                      <div key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                        <dt className="text-muted [overflow-wrap:anywhere]">{l.detalle}</dt>
+                        <dd className="dato ml-auto text-body">{fmtClp(l.amountClp)}</dd>
+                      </div>
+                    ))}
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-line pt-1">
+                      <dt className="text-sm font-medium text-ink">Total</dt>
+                      <dd className="dato ml-auto font-semibold text-ink">{fmtClp(f.totalClp)}</dd>
+                    </div>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
-      {datos.invoices.length > 0 && (
-        <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-          <span className="rotulo">Facturas</span>
-          <ul className="mt-2 flex flex-col gap-3">
-            {datos.invoices.map((f) => (
-              <li key={f.id} className="rounded-campo border border-line bg-bg p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="dato text-sm text-body">{f.periodStart} → {f.periodEnd}</span>
-                  <Badge role={ESTADO[f.status].role}>{ESTADO[f.status].label}</Badge>
-                </div>
-                {/* Con qué plan se cobró ESTE ciclo (#702): si la suscripción
-                    cambió después, la factura vieja sigue diciendo lo que
-                    cobró, que es lo que alguien viene a revisar. */}
-                {f.plan && <p className="mt-1 text-xs text-muted">Plan {f.plan} en este período.</p>}
-                <ul className="mt-2 flex flex-col gap-1">
-                  {f.lines.map((l, i) => (
-                    <li key={i} className="flex items-baseline justify-between gap-3 text-sm">
-                      <span className="text-muted">{l.detalle}</span>
-                      <span className="dato shrink-0 text-body">{fmtClp(l.amountClp)}</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-2 flex items-baseline justify-between border-t border-line pt-2">
-                  <span className="rotulo">Total</span>
-                  <span className="dato font-semibold text-ink">{fmtClp(f.totalClp)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <LlevarseLosDatos />
-      {/* Cancelar va DESPUÉS de la exportación, y no porque sea menos
-          importante: quien está por irse debería ver primero que sus datos
-          son suyos. La ruta igual genera la exportación antes de cerrar. */}
-      {sub.status !== 'cancelled' && <CancelarSuscripcion onCancelada={() => void cargar()} />}
-    </div>
+        <section className={`${styles.panel} ${styles.gestion}`} aria-labelledby="facturacion-cuenta">
+          <h2 id="facturacion-cuenta" className={styles.titulo}><Settings2 aria-hidden="true" /> Gestión de la cuenta</h2>
+          <div className={styles.acciones}>
+            <LlevarseLosDatos />
+            {sub.status !== 'cancelled' && <CancelarSuscripcion onCancelada={recargar} />}
+          </div>
+        </section>
+      </div>
+    </>
   );
 }

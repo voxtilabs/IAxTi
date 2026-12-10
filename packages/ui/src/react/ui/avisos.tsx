@@ -1,9 +1,15 @@
 'use client';
 
-import { useEffect, useId, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, type ReactNode } from 'react';
 import { Toaster, toast } from 'sonner';
 
 export { toast } from 'sonner';
+
+const DestinoAvisos = createContext<string | undefined>(undefined);
+
+export function useDestinoAvisos() {
+  return useContext(DestinoAvisos);
+}
 
 /**
  * Cómo se ven los avisos (#650).
@@ -30,8 +36,15 @@ export { toast } from 'sonner';
  *    con dos, quedaba flotando al medio en vez de al lado de la primera. Ahora
  *    se alinea arriba y se achica al tamaño del texto.
  */
-export function Avisos() {
-  return <Toaster containerAriaLabel="Avisos de resultado" position="bottom-right" closeButton duration={6000} gap={12} toastOptions={{
+export function Avisos({ panel }: { panel?: string } = {}) {
+  return <Toaster
+    id={panel}
+    containerAriaLabel="Avisos de resultado"
+    position={panel ? 'top-right' : 'bottom-right'}
+    offset={panel ? { top: 58, right: 12, left: 12 } : undefined}
+    mobileOffset={panel ? { top: 58, right: 12, left: 12 } : undefined}
+    style={panel ? { position: 'absolute', width: 'min(356px, calc(100% - 24px))' } : undefined}
+    closeButton duration={6000} gap={12} toastOptions={{
     unstyled: true,
     closeButtonAriaLabel: 'Cerrar aviso',
     classNames: {
@@ -53,13 +66,26 @@ export function Avisos() {
   }} />;
 }
 
+/** El diálogo limita el foco. Los avisos de su contenido se cierran dentro de él. */
+export function AvisosEnDialogo({ children }: { children: ReactNode }) {
+  const destino = useId();
+  return (
+    <DestinoAvisos.Provider value={destino}>
+      <Avisos panel={destino} />
+      {children}
+    </DestinoAvisos.Provider>
+  );
+}
+
 /** Puente para las pantallas que conservan su último resultado en estado React. */
 export function AvisoResultado({ children, persistente = false, tono = 'warning' }: { children: ReactNode; persistente?: boolean; tono?: 'success' | 'error' | 'warning' }) {
   const id = useId();
+  const toasterId = useDestinoAvisos();
   useEffect(() => {
-    toast[tono](children, { id });
+    if (toasterId && persistente) return;
+    toast[tono](children, { id, toasterId });
     return () => { toast.dismiss(id); };
-  }, [children, id, tono]);
+  }, [children, id, persistente, toasterId, tono]);
   // Un error que sustituye la pantalla necesita conservar una explicación.
   return persistente ? <section role="status" className="rounded-campo border border-warn-soft-br bg-warn-soft p-4 text-dato text-warn-text">{children}</section> : null;
 }

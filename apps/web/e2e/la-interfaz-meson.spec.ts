@@ -9,7 +9,7 @@ import { join } from 'node:path';
  * Los tokens cambiaron de valor y no de nombre, así que una guarda de fuente no
  * distingue «Mesón aplicado» de «Mesón escrito y pisado por una regla vieja».
  * Lo que se afirma acá es lo PINTADO: la familia, el azul de VoxTi en el botón
- * principal, que el marco no tenga ambiente degradado y que nada sea píldora.
+ * principal, el fondo del marco y los botones redondeados del diseño aprobado.
  */
 interface Auth {
   accessToken: string;
@@ -21,6 +21,13 @@ interface Auth {
 const auth: Auth = JSON.parse(readFileSync(join(__dirname, '.auth.json'), 'utf8'));
 const evidencias = join(__dirname, '../../..', 'docs/evidencias/1346');
 const AZUL_VOXTI = 'rgb(61, 90, 254)';
+const PILDORAS_DE_LA_PANTALLA: Readonly<Record<string, readonly string[]>> = {
+  '/bandeja': ['FiltrosTodas', 'OrdenarOrden original'],
+  '/contactos': ['Nuevo contacto'],
+  '/agenda': ['Dar una hora'],
+  '/empresas': ['Crear empresa'],
+  '/campanas': ['Crear campaña'],
+};
 
 test.beforeEach(async ({ page }) => {
   const sesion = {
@@ -77,7 +84,7 @@ for (const modo of ['dia', 'noche'] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/bandeja');
     await page.waitForLoadState('networkidle');
-    await page.locator('.pulso-conversation').first().click();
+    await page.locator('button[data-conversacion]').first().click();
     // La ficha parte oculta en escritorio (#1443).
     await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
     const boleta = page.getByRole('group', { name: 'Lo que hizo el asistente' });
@@ -91,7 +98,9 @@ for (const modo of ['dia', 'noche'] as const) {
     }));
     expect(papel.token, 'falta el token --paper').not.toBe('');
     // La activa no se pinta de azul (ADR-0034).
-    const activa = await page.locator('.pulso-conversation[aria-current="true"]').evaluate((n) => getComputedStyle(n).backgroundColor);
+    const filaActiva = page.locator('button[data-conversacion][aria-current="true"]');
+    await expect(filaActiva).toBeVisible();
+    const activa = await filaActiva.evaluate((n) => getComputedStyle(n).backgroundColor);
     expect(activa).not.toBe('rgb(61, 90, 254)');
     // La boleta vive abajo en la ficha: se trae a la vista para la captura.
     await boleta.scrollIntoViewIfNeeded();
@@ -143,7 +152,8 @@ for (const modo of ['dia', 'noche'] as const) {
       const m = await page.evaluate(() => {
         const main = document.querySelector('main');
         const antes = main ? getComputedStyle(main, '::before').backgroundImage : 'none';
-        const botones = [...document.querySelectorAll<HTMLElement>('main button:not([role="checkbox"]):not([role="switch"]), main a[role="button"]')]
+        const superficie = document.querySelector('[data-configuracion-negocio][data-state="open"]') ?? main;
+        const botones = [...(superficie?.querySelectorAll<HTMLElement>('button:not([role="checkbox"]):not([role="switch"]), a[role="button"]') ?? [])]
           .filter((b) => b.getBoundingClientRect().height > 0);
         return {
           familia: getComputedStyle(document.body).fontFamily,
@@ -161,12 +171,13 @@ for (const modo of ['dia', 'noche'] as const) {
         };
       });
 
-      const fuente = modo === 'dia' ? 'Instrument Sans' : 'Geist';
+      const fuente = 'Geist';
       expect(m.familia, `la familia en modo ${modo} debe ser ${fuente}`).toMatch(new RegExp(`^"?${fuente}"?(?:,|$)`));
       // El ambiente de Pulso Vivo quedó transparente: o no hay imagen, o solo
       // degradados a transparente que no pintan nada.
       expect(m.ambiente.replace(/rgba\(0, 0, 0, 0\)|transparent/g, ''), 'el marco volvió a tener ambiente').not.toMatch(/rgb/);
-      expect(m.pildoras, 'botones en forma de píldora').toEqual([]);
+      const permitidas = PILDORAS_DE_LA_PANTALLA[ruta] ?? [];
+      expect(m.pildoras.filter((texto) => !permitidas.includes(texto)), 'botones redondeados fuera del diseño de la pantalla').toEqual([]);
       if (m.azules.some((c) => c === AZUL_VOXTI)) {
         expect(m.azules.filter((c) => c === AZUL_VOXTI).length, 'más de un botón principal').toBeLessThanOrEqual(1);
       }

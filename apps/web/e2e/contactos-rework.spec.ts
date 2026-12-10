@@ -42,7 +42,7 @@ for (const [modo, ancho, alto] of [['dia', 1280, 900], ['noche', 1280, 900], ['d
     await page.getByRole('option', { name: 'Sin permiso' }).click();
     const fila = page.getByRole('row').filter({ hasText: nombre });
     await expect(fila).toBeVisible();
-    if (ancho > 600) await expect(fila.getByText('Agregado a mano')).toBeVisible();
+    if (ancho > 600) await expect(fila.getByRole('cell', { name: 'Agregado a mano', exact: true })).toBeVisible();
     if (process.env.CAPTURAS) {
       mkdirSync(DESTINO, { recursive: true });
       await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));

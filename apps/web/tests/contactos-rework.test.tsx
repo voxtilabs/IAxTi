@@ -100,21 +100,18 @@ beforeEach(() => {
 });
 
 describe('la lista de contactos', () => {
-  it('«Nuevo contacto» es el único primario, y el menú trae las tres opciones', async () => {
+  it('«Nuevo contacto» es el único primario, con un enlace para importar y dos formatos para exportar', async () => {
     render(<Contactos />);
     await screen.findByText('Ana Pérez');
     const primarios = document.querySelectorAll('button[data-variant="primario"]');
     expect(primarios).toHaveLength(1);
     expect(primarios[0]!.textContent).toBe('Nuevo contacto');
-    // El menú es secundario, no otro primario que compita.
-    expect(screen.getByRole('button', { name: 'Importar o exportar' }).getAttribute('data-variant')).toBe('secundario');
-    await userEvent.click(screen.getByRole('button', { name: 'Importar o exportar' }));
-    const menu = await screen.findByRole('menu');
-    // Radix le pone role menuitem también al enlace: lo que lo distingue es
-    // que navega, y eso se ve en el href.
-    const importar = within(menu).getByRole('menuitem', { name: 'Importar desde una planilla' });
-    expect(importar.tagName).toBe('A');
+    const importar = screen.getByRole('link', { name: 'Importar CSV' });
     expect(importar.getAttribute('href')).toBe('/contactos/importar');
+    const exportar = screen.getByRole('button', { name: /^Exportar$/ });
+    expect(exportar.getAttribute('data-variant')).toBe('secundario');
+    await userEvent.click(exportar);
+    const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Exportar a Excel' })).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: 'Exportar en CSV' })).toBeTruthy();
   }, 15000);
@@ -182,17 +179,62 @@ describe('la lista de contactos', () => {
     await waitFor(() => expect(contexto.contacts.mock.calls.at(-1)![0].get('filter[origen]')).toBe('whatsapp'));
   }, 15000);
 
-  it('la columna de canal muestra el logo de la marca y la etiqueta de cada origen', async () => {
-    const { container } = render(<Contactos />);
+  it('la columna de canal muestra marcas con nombre accesible y rotula los demás orígenes', async () => {
+    render(<Contactos />);
     await screen.findByText('Ana Pérez');
-    expect(container.querySelector('img[src="/marca/whatsapp-icon.svg"]')).toBeTruthy();
-    expect(screen.getByText('WhatsApp')).toBeTruthy();
-    expect(screen.getByText('Agregado a mano')).toBeTruthy();
-    // El teléfono se lee separado y el RUT dejó de ocupar columna.
+    const tabla = screen.getByRole('table', { name: 'Contactos' });
+    const canales = tabla.querySelectorAll('td[data-column="origin"]');
+    expect(canales[0]?.querySelector('img[src="/marca/whatsapp-icon.svg"]')).toBeTruthy();
+    expect(canales[0]?.querySelector('[title="WhatsApp"]')?.textContent).toBe('WhatsApp');
+    expect(canales[1]?.textContent).toBe('Agregado a mano');
     expect(screen.getByText('+56 9 1234 5678')).toBeTruthy();
     expect(screen.getByText('+56 2 2123 4567')).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'RUT' })).toBeNull();
   });
+
+  it('buscar por el teléfono mostrado y volver desde un resultado vacío conserva la columna de RUT y el foco', async () => {
+    contexto.contacts.mockImplementation(async (query: URLSearchParams) => ({
+      items: query.get('q') === 'Sin coincidencias' ? [] : [ANA], nextCursor: null,
+    }));
+    render(<Contactos />);
+    await screen.findByText('Ana Pérez');
+    const usuario = userEvent.setup();
+    await usuario.click(screen.getByRole('button', { name: 'Columnas' }));
+    await usuario.click(within(screen.getByRole('menu')).getByRole('menuitemcheckbox', { name: 'RUT' }));
+    await usuario.keyboard('{Escape}');
+    expect(screen.getByRole('columnheader', { name: 'RUT' })).toBeTruthy();
+    const buscar = screen.getByRole('searchbox', { name: 'Buscar contactos' });
+    buscar.focus();
+    escribir(buscar, '+56 9 1234 5678');
+    await waitFor(() => expect(contexto.contacts.mock.calls.at(-1)![0].get('q')).toBe('+56912345678'));
+    escribir(buscar, '123 456');
+    await waitFor(() => expect(contexto.contacts.mock.calls.at(-1)![0].get('q')).toBe('123 456'));
+    escribir(buscar, 'Sin coincidencias');
+    await screen.findByText('Nada con “Sin coincidencias”');
+    expect(document.activeElement).toBe(buscar);
+    await usuario.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }));
+    expect(await screen.findByRole('columnheader', { name: 'RUT' })).toBeTruthy();
+    expect(document.activeElement).toBe(buscar);
+    expect(screen.getByText('12.345.678-5')).toBeTruthy();
+  }, 15000);
+
+  it('permite reintentar con el mismo cursor si falla la página siguiente', async () => {
+    let fallar = true;
+    contexto.contacts.mockImplementation(async (query: URLSearchParams) => {
+      if (!query.has('cursor')) return { items: [ANA], nextCursor: 'cursor-2' };
+      if (fallar) { fallar = false; throw new Error('Lectura interrumpida'); }
+      return { items: [JUAN], nextCursor: null };
+    });
+    render(<Contactos />);
+    await screen.findByText('Ana Pérez');
+    const usuario = userEvent.setup();
+    await usuario.click(screen.getByRole('button', { name: 'Siguiente' }));
+    const reintentar = await screen.findByRole('button', { name: 'Reintentar' });
+    expect(screen.queryByText('Ana Pérez')).toBeNull();
+    await usuario.click(reintentar);
+    await screen.findByText('Juan Soto');
+    expect(contexto.contacts.mock.calls.at(-1)![0].get('cursor')).toBe('cursor-2');
+  }, 15000);
 });
 
 describe('el teléfono legible', () => {

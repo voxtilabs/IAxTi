@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { ChartNoAxesColumn, ChevronRight, CircleCheck, Clock3, Inbox, MessagesSquare, type LucideIcon } from 'lucide-react';
 import { Badge, Skeleton, nombreVisible, useSession } from '@iaxti/ui/react';
 import { apiFetch, fmtClp, type DealCardDto } from '../../lib/api';
 import { useSelectedTenant } from '../tenant-switcher';
 import type { WidgetItem } from '../../lib/nav';
+import estilos from './portada-conversacional.module.css';
 
 /**
  * Los widgets del inicio (#517).
@@ -51,13 +53,13 @@ function useDatos<T>(ruta: string) {
   return { datos, cargando };
 }
 
-function Tarjeta({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+function Tarjeta({ titulo, icono: Icono, children }: { titulo: string; icono: LucideIcon; children: React.ReactNode }) {
   return (
     <section
       aria-label={titulo}
-      className="pulso-panel flex flex-col gap-3 rounded-tarjeta border border-line bg-raised p-5"
+      className={estilos.widget}
     >
-      <span className="rotulo">{titulo}</span>
+      <h3 className={estilos.widgetTitulo}><Icono aria-hidden="true" />{titulo}</h3>
       {children}
     </section>
   );
@@ -97,32 +99,39 @@ function SinResponder() {
   if (!datos) return null;
   const items = datos.items ?? [];
   return (
-    <Tarjeta titulo="Esperando respuesta">
+    <Tarjeta titulo="Esperando respuesta" icono={MessagesSquare}>
       {items.length === 0 ? (
         <p className="text-sm text-body">Nadie esperando. Al día.</p>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {items.map((c) => (
+        <ul>
+          {items.map((c) => {
+            const nombre = nombreVisible({ name: c.contactName, phone: c.contactPhone, channel: c.channel });
+            const iniciales = nombre.split(/\s+/).slice(0, 2).map((parte) => parte[0]).join('').toUpperCase();
+            return (
             <li key={c.id}>
               <Link
                 href={`/bandeja?conversacion=${c.id}`}
-                className="flex items-center justify-between gap-3 rounded-campo border border-line px-3 py-2 hover:bg-rest"
+                className={estilos.widgetFila}
               >
+                <span aria-hidden="true" className={estilos.avatarWidget}>{iniciales}</span>
                 <span className="min-w-0 truncate text-sm text-ink">
-                  {nombreVisible({ name: c.contactName, phone: c.contactPhone, channel: c.channel })}
+                  {nombre}
                 </span>
                 {c.lastMessageAt && (
-                  <span className="dato shrink-0 text-rotulo text-muted">
+                  <span className={estilos.tiempoWidget}>
+                    <Clock3 aria-hidden="true" />
                     {haceCuanto(c.lastMessageAt)}
                   </span>
                 )}
+                <ChevronRight className={estilos.flechaWidget} aria-hidden="true" />
               </Link>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
-      <Link href="/bandeja?view=sin_responder" className="text-sm text-action-text">
-        Ver la bandeja
+      <Link href="/bandeja?view=sin_responder" className={estilos.widgetEnlace}>
+        <Inbox aria-hidden="true" /> Ver conversaciones sin responder <ChevronRight className={estilos.flechaWidget} aria-hidden="true" />
       </Link>
     </Tarjeta>
   );
@@ -148,22 +157,21 @@ function ResumenDelEmbudo() {
   const detenidas = abiertas.filter((d) => d.stalled);
   const monto = abiertas.reduce((a, d) => a + (d.valueClp ?? 0), 0);
   return (
-    <Tarjeta titulo="Tu embudo">
-      <p className="text-sm text-body">
-        <span className="font-display text-titulo text-ink">{abiertas.length}</span>{' '}
-        {abiertas.length === 1 ? 'oportunidad abierta' : 'oportunidades abiertas'}
-        {monto > 0 && <> por {fmtClp(monto)}</>}.
-      </p>
+    <Tarjeta titulo="Tu embudo" icono={ChartNoAxesColumn}>
+      <dl className={estilos.widgetMetricas}>
+        <div><dt>Oportunidades abiertas</dt><dd>{abiertas.length}</dd></div>
+        <div><dt>Monto total</dt><dd>{fmtClp(monto)}</dd></div>
+      </dl>
       {detenidas.length > 0 ? (
         <p className="flex items-center gap-2 text-sm text-body">
           <Badge role="warn">{detenidas.length} detenidas</Badge>
           <span>llevan tiempo sin moverse.</span>
         </p>
       ) : (
-        <p className="text-sm text-body">Ninguna detenida.</p>
+        <p className={estilos.widgetAlDia}><CircleCheck aria-hidden="true" /> Ninguna detenida</p>
       )}
-      <Link href="/oportunidades" className="text-sm text-action-text">
-        Ver el embudo
+      <Link href="/oportunidades" className={estilos.widgetEnlace}>
+        <ChartNoAxesColumn aria-hidden="true" /> Ver el embudo <ChevronRight className={estilos.flechaWidget} aria-hidden="true" />
       </Link>
     </Tarjeta>
   );
@@ -182,14 +190,12 @@ export const WIDGETS: Record<string, () => React.ReactElement | null> = {
 };
 
 export function WidgetsDelInicio({ widgets }: { widgets: WidgetItem[] }) {
-  const conocidos = widgets.filter((w) => w.id in WIDGETS);
+  const disponibles = new Set(widgets.map(({ id }) => id));
+  const conocidos = Object.entries(WIDGETS).filter(([id]) => disponibles.has(id));
   if (conocidos.length === 0) return null;
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      {conocidos.map((w) => {
-        const Componente = WIDGETS[w.id];
-        return <Componente key={w.id} />;
-      })}
+    <div className={estilos.widgets}>
+      {conocidos.map(([id, Componente]) => <Componente key={id} />)}
     </div>
   );
 }

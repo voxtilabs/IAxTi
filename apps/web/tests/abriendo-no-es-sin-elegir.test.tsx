@@ -47,7 +47,7 @@ const base = {
 describe('el panel del chat sin detalle', () => {
   it('sin selección invita a elegir, sin enseñar atajos de teclado', () => {
     render(<Chat {...base} />);
-    expect(screen.getByText(/Elige una conversación de la lista/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Selecciona una conversación' })).toBeTruthy();
     // La chuleta salió de acá en #1165. Estaba porque «el espacio que queda
     // es la mitad de la pantalla: que sirva de algo», y era cierto mientras
     // la bandeja abría sin nada elegido. Ahora abre con la primera puesta, y
@@ -61,7 +61,7 @@ describe('el panel del chat sin detalle', () => {
     render(<Chat {...base} abriendo />);
     expect(screen.getByText('Estamos trayendo la conversación.')).toBeTruthy();
     // Lo que NO puede decir: que no elegiste nada.
-    expect(screen.queryByText(/Elige una conversación/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Selecciona una conversación' })).toBeNull();
     // Y no deja los atajos puestos encima de algo que ya está en camino.
     expect(screen.queryByText('Para ir más rápido')).toBeNull();
   });

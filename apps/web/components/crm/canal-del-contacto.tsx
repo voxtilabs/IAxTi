@@ -30,17 +30,19 @@ export function etiquetaDelCanal(canal: string): string {
 }
 
 /** Logo o ícono + etiqueta. El texto lleva el significado; la marca, el reconocimiento. */
-export function CanalDelContacto({ canal }: { canal: string }) {
+export function CanalDelContacto({ canal, soloIconoDeMarca = false }: { canal: string; soloIconoDeMarca?: boolean }) {
   const vista = COMO_SE_VE[canal];
   const Icono = vista?.icono ?? MessageSquare;
+  const etiqueta = etiquetaDelCanal(canal);
+  const soloIcono = soloIconoDeMarca && !!vista?.logo;
   return (
-    <span className="inline-flex items-center gap-2 text-body">
+    <span className="inline-flex max-w-full items-center gap-1.5 text-body" title={soloIcono ? etiqueta : undefined}>
       {vista?.logo ? (
-        <img src={vista.logo} alt="" className="size-4" />
-      ) : (
-        <Icono className="size-4 text-muted" strokeWidth={1.5} aria-hidden />
+        <img src={vista.logo} alt="" className="size-4 shrink-0" />
+      ) : !soloIconoDeMarca && (
+        <Icono className="size-4 shrink-0 text-muted" strokeWidth={1.5} aria-hidden />
       )}
-      <span>{etiquetaDelCanal(canal)}</span>
+      <span className={soloIcono ? 'sr-only' : 'min-w-0'}>{etiqueta}</span>
     </span>
   );
 }

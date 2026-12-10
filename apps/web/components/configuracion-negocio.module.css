@@ -41,14 +41,14 @@
   --config-activo: color-mix(in srgb, var(--action) 12%, var(--config-navegacion));
 }
 
-.velo:global(.pulso-dialog-velo)[data-state] {
+.velo[data-state] {
   /* El historial puede volver a montar el velo después del panel. */
   z-index: 49;
   background: rgb(0 0 0 / 46%);
   backdrop-filter: blur(3px);
 }
 
-:global([data-mode='dia']) .velo:global(.pulso-dialog-velo)[data-state] {
+:global([data-mode='dia']) .velo[data-state] {
   background: var(--overlay);
 }
 
@@ -169,6 +169,10 @@
   font-size: 13px;
 }
 
+.busqueda input:placeholder-shown {
+  padding-inline-end: 11px;
+}
+
 .busqueda input::placeholder {
   color: var(--text-muted);
   opacity: 1;
@@ -245,9 +249,8 @@
 
 .opcion span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 .opcion[aria-current='page'] {
@@ -309,6 +312,10 @@
   scroll-padding-block: 16px;
   scrollbar-width: thin;
   scrollbar-color: var(--config-borde-control) transparent;
+}
+
+.contenido > :is(:global(.max-w-xl), :global(.max-w-2xl), :global(.max-w-3xl)) {
+  max-width: none;
 }
 
 .contenido header:has(h1) {
@@ -459,6 +466,7 @@
 
 .perfil .avatarPerfil {
   border-color: var(--config-borde-control);
+  border-radius: 50%;
   background: var(--config-hover);
   color: var(--text);
   box-shadow: none;
@@ -498,6 +506,7 @@
 }
 
 .tarjetaPerfil .controlTema {
+  inline-size: 5.5rem;
   min-height: var(--ajuste-control);
   flex: none;
   gap: 7px;
@@ -546,6 +555,20 @@
   .volver {
     display: grid;
     margin-inline-start: -6px;
+  }
+
+  .cabecera {
+    gap: 6px;
+    padding-inline-end: 46px;
+  }
+
+  .seccionActual {
+    gap: 4px;
+    line-height: 1.2;
+  }
+
+  .seccionActual > svg {
+    width: 10px;
   }
 
   .cabecera[data-vista-movil='contenido'] .iconoCabecera,

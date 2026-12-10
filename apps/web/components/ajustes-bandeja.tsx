@@ -3,9 +3,11 @@
 import { AvisoResultado, EncabezadoDePagina, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@iaxti/ui/react';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import { Button, Input, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, mensajeDeError } from '../lib/api';
+import estilos from './ajustes-de-operacion.module.css';
 
 // Pantalla del ADMIN (#38, según Pulso §39): campos de 46 px con el número
 // en mono, ayuda en --text-muted, UN solo botón primario, aviso al guardar.
@@ -87,165 +89,160 @@ export function AjustesBandeja() {
   if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
   if (!ajustes) {
     return (
-      <div className="max-w-xl">
+      <div className={estilos.panel} aria-busy={!aviso}>
         {aviso ? (
           <AvisoResultado persistente>
             {aviso.texto}
           </AvisoResultado>
         ) : (
-          <div className="flex flex-col gap-4"><Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
+          <div className={estilos.campos} aria-label="Cargando ajustes de la bandeja">
+            <Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" />
+          </div>
         )}
       </div>
     );
   }
 
-  const modo = MODOS.find((m) => m.value === ajustes.assignmentMode)!;
+  const modo = MODOS.find((m) => m.value === ajustes.assignmentMode);
 
   return (
-    <form onSubmit={guardar} className="max-w-xl">
-      {/* La pantalla se presenta como todas (#1323): era la única de ajustes
-          sin título de página — su encabezado era un rótulo suelto seguido de
-          un `h2` más chico que el de cualquier vecina. */}
+    <div className={estilos.bandeja}>
       <EncabezadoDePagina
         titulo="Ajustes de la bandeja"
-        apoyo="Cómo se reparten las conversaciones y en cuánto tiempo se responden."
+        apoyo="Organiza quién recibe las conversaciones, los tiempos de atención y el cierre automático."
       />
 
-      <div className="mt-8 flex flex-col gap-8">
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
-            ¿Quién recibe las conversaciones nuevas?
-          </span>
-          <Select
-            value={ajustes.assignmentMode}
-            onValueChange={(valor) =>
-              setAjustes({ ...ajustes, assignmentMode: valor as Ajustes['assignmentMode'] })
-            }
-          >
-            <SelectTrigger className="h-control w-full bg-field text-cuerpo">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MODOS.map((m) => (
-                <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span className="mt-2 block text-sm text-muted">{modo.ayuda}</span>
-        </label>
-
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
-            Avisar al supervisor si una conversación nueva queda sin dueño después de
-          </span>
-          <span className="flex items-center gap-3">
-            <Input
-              type="number"
-              min={1}
-              className="dato w-28 text-base"
-              value={ajustes.alertaSinDuenoMinutos}
-              onChange={(e) => setAjustes({ ...ajustes, alertaSinDuenoMinutos: Number(e.target.value) })}
-            />
-            <span className="text-body">minutos</span>
-          </span>
-        </label>
-
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
-            Tiempo máximo para la primera respuesta (SLA)
-          </span>
-          <span className="flex items-center gap-3">
-            <Input
-              type="number"
-              min={1}
-              className="dato w-28 text-base"
-              value={ajustes.slaPrimeraRespuestaMinutos}
-              onChange={(e) =>
-                setAjustes({ ...ajustes, slaPrimeraRespuestaMinutos: Number(e.target.value) })
+      <form onSubmit={guardar} className={`${estilos.panel} ${estilos.grupo}`} aria-busy={guardando}>
+        <h2 className={estilos.titulo}><SlidersHorizontal aria-hidden="true" /> Asignación y tiempos de respuesta</h2>
+        <div className={estilos.campos}>
+          <label className={estilos.campo}>
+            <span id="asignacion-bandeja">¿Quién recibe las conversaciones nuevas?</span>
+            <Select
+              value={ajustes.assignmentMode}
+              onValueChange={(valor) =>
+                setAjustes({ ...ajustes, assignmentMode: valor as Ajustes['assignmentMode'] })
               }
-            />
-            <span className="text-body">minutos hábiles</span>
-          </span>
-          <span className="mt-2 block text-sm text-muted">
-            El reloj corre solo dentro del horario hábil del negocio.
-          </span>
-        </label>
+            >
+              <SelectTrigger aria-labelledby="asignacion-bandeja" className="h-control w-full bg-field text-cuerpo">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {MODOS.map((m) => (
+                  <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {modo && <span className={estilos.ayuda}>{modo.ayuda}</span>}
+          </label>
 
-        <fieldset>
-          <legend className="mb-2 block text-sm font-medium text-ink">Horario hábil (lunes a viernes)</legend>
-          <span className="flex items-center gap-3">
-            <Input
-              type="time"
-              className="dato w-32 text-base"
-              value={ajustes.horario.desde}
-              onChange={(e) => setAjustes({ ...ajustes, horario: { ...ajustes.horario, desde: e.target.value } })}
-            />
-            <span className="text-body">a</span>
-            <Input
-              type="time"
-              className="dato w-32 text-base"
-              value={ajustes.horario.hasta}
-              onChange={(e) => setAjustes({ ...ajustes, horario: { ...ajustes.horario, hasta: e.target.value } })}
-            />
-            <span className="text-muted text-sm">hora de Chile</span>
-          </span>
-        </fieldset>
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
-            Cerrar conversaciones sin respuesta del cliente después de
-          </span>
-          <span className="flex items-center gap-3">
-            <Input
-              type="number"
-              min={1}
-              className="dato w-28 text-base"
-              value={ajustes.autoResolveDays}
-              onChange={(e) => setAjustes({ ...ajustes, autoResolveDays: Number(e.target.value) })}
-            />
-            <span className="text-body">días</span>
-          </span>
-          <span className="mt-2 block text-sm text-muted">
-            La próxima corrida es a la hora en punto. Cerrar no borra nada: la historia queda.
-          </span>
-        </label>
+          <label className={estilos.campo}>
+            <span>Aviso por conversación sin dueño</span>
+            <span className={estilos.opciones}>
+              <Input
+                type="number"
+                min={1}
+                className="dato w-28 text-base"
+                value={ajustes.alertaSinDuenoMinutos}
+                onChange={(e) => setAjustes({ ...ajustes, alertaSinDuenoMinutos: Number(e.target.value) })}
+              />
+              <span className="text-body">minutos</span>
+            </span>
+            <span className={estilos.ayuda}>Se avisa al supervisor si una conversación nueva sigue sin asignar.</span>
+          </label>
 
-        <label className="block">
-          <span className="mb-2 block text-sm font-medium text-ink">
-            Archivar conversaciones resueltas después de
-          </span>
-          <span className="flex items-center gap-3">
-            <Input
-              type="number"
-              min={0}
-              className="dato w-28 text-base"
-              value={ajustes.archiveAfterMonths ?? 0}
-              onChange={(e) =>
-                setAjustes({
-                  ...ajustes,
-                  archiveAfterMonths: Number(e.target.value) === 0 ? null : Number(e.target.value),
-                })
-              }
-            />
-            <span className="text-body">meses</span>
-          </span>
-          <span className="mt-2 block text-sm text-muted">
-            La próxima corrida es a las 03:00, hora de Chile. Con 0 no se archiva. Las archivadas
-            salen de la bandeja pero siguen en la búsqueda y en la ficha.
-          </span>
-        </label>
-      </div>
+          <label className={estilos.campo}>
+            <span>Tiempo máximo para la primera respuesta (SLA)</span>
+            <span className={estilos.opciones}>
+              <Input
+                type="number"
+                min={1}
+                className="dato w-28 text-base"
+                value={ajustes.slaPrimeraRespuestaMinutos}
+                onChange={(e) =>
+                  setAjustes({ ...ajustes, slaPrimeraRespuestaMinutos: Number(e.target.value) })
+                }
+              />
+              <span className="text-body">minutos hábiles</span>
+            </span>
+            <span className={estilos.ayuda}>
+              El reloj corre solo dentro del horario hábil del negocio.
+            </span>
+          </label>
 
-      {aviso && (
-        <AvisoResultado tono={aviso.tono === 'ok' ? 'success' : 'warning'}>
-          {aviso.texto}
-        </AvisoResultado>
-      )}
+          <fieldset className={estilos.campo}>
+            <legend>Horario hábil (lunes a viernes)</legend>
+            <span className={estilos.horario}>
+              <Input
+                type="time"
+                aria-label="Inicio del horario hábil"
+                className="dato text-base"
+                value={ajustes.horario.desde}
+                onChange={(e) => setAjustes({ ...ajustes, horario: { ...ajustes.horario, desde: e.target.value } })}
+              />
+              <span aria-hidden="true" className="text-body">a</span>
+              <Input
+                type="time"
+                aria-label="Fin del horario hábil"
+                className="dato text-base"
+                value={ajustes.horario.hasta}
+                onChange={(e) => setAjustes({ ...ajustes, horario: { ...ajustes.horario, hasta: e.target.value } })}
+              />
+            </span>
+            <span className={estilos.ayuda}>Hora de Chile</span>
+          </fieldset>
+          <label className={estilos.campo}>
+            <span>Cerrar conversaciones sin respuesta del cliente después de</span>
+            <span className={estilos.opciones}>
+              <Input
+                type="number"
+                min={1}
+                className="dato w-28 text-base"
+                value={ajustes.autoResolveDays}
+                onChange={(e) => setAjustes({ ...ajustes, autoResolveDays: Number(e.target.value) })}
+              />
+              <span className="text-body">días</span>
+            </span>
+            <span className={estilos.ayuda}>
+              La próxima corrida es a la hora en punto. Cerrar no borra nada: la historia queda.
+            </span>
+          </label>
 
-      <div className="mt-8">
-        <Button type="submit" disabled={guardando}>
-          {guardando ? 'Guardando…' : 'Guardar'}
-        </Button>
-      </div>
-    </form>
+          <label className={estilos.campo}>
+            <span>Archivar conversaciones resueltas después de</span>
+            <span className={estilos.opciones}>
+              <Input
+                type="number"
+                min={0}
+                className="dato w-28 text-base"
+                value={ajustes.archiveAfterMonths ?? 0}
+                onChange={(e) =>
+                  setAjustes({
+                    ...ajustes,
+                    archiveAfterMonths: Number(e.target.value) === 0 ? null : Number(e.target.value),
+                  })
+                }
+              />
+              <span className="text-body">meses</span>
+            </span>
+            <span className={estilos.ayuda}>
+              La próxima corrida es a las 03:00, hora de Chile. Con 0 no se archiva. Las archivadas
+              salen de la bandeja pero siguen en la búsqueda y en la ficha.
+            </span>
+          </label>
+        </div>
+
+        {aviso && (
+          <AvisoResultado tono={aviso.tono === 'ok' ? 'success' : 'warning'}>
+            {aviso.texto}
+          </AvisoResultado>
+        )}
+
+        <div>
+          <Button type="submit" disabled={guardando}>
+            {guardando ? 'Guardando…' : 'Guardar'}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }

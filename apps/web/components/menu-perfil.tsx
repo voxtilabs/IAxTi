@@ -1,7 +1,9 @@
 'use client';
 
 import { useId, useRef } from 'react';
-import { Building2, Check, ChevronsUpDown, LogOut, Settings, Users } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { Building2, Check, ChevronsUpDown, IdCard, LogOut, Settings, Users } from 'lucide-react';
 import {
   Avatar, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
   DropdownMenuTrigger, iniciales, useSession,
@@ -10,16 +12,18 @@ import { useConfiguracion } from './configuracion-contexto';
 import { selectTenant, type EstadoNegocios } from './tenant-switcher';
 import styles from './menu-perfil.module.css';
 
-export function MenuPerfil({ negocios, tenant, plegada, movil, puedeVerEquipo, alAbrirAjuste }: {
+export function MenuPerfil({ negocios, tenant, plegada, movil, puedeVerEquipo, asistentes, alAbrirAjuste }: {
   negocios: EstadoNegocios;
   tenant: string | null;
   plegada: boolean;
   movil: boolean;
   puedeVerEquipo: boolean;
+  asistentes?: { path: string; label: string };
   alAbrirAjuste: () => void;
 }) {
   const { session, supabase } = useSession();
   const configuracion = useConfiguracion();
+  const ruta = usePathname();
   const disparador = useRef<HTMLButtonElement>(null);
   const focoDelegado = useRef(false);
   const idIdentidad = useId();
@@ -116,6 +120,17 @@ export function MenuPerfil({ negocios, tenant, plegada, movil, puedeVerEquipo, a
         {configuracion && puedeVerEquipo && (
           <DropdownMenuItem className={styles.accion} aria-haspopup="dialog" onSelect={() => abrirAjuste('/ajustes/equipo')}>
             <Users size={16} aria-hidden="true" /> Equipo
+          </DropdownMenuItem>
+        )}
+        {asistentes && (
+          <DropdownMenuItem asChild className={styles.accion} onSelect={alAbrirAjuste}>
+            <Link
+              href={asistentes.path}
+              prefetch={false}
+              aria-current={ruta === asistentes.path ? 'page' : ruta?.startsWith(`${asistentes.path}/`) ? 'location' : undefined}
+            >
+              <IdCard size={16} aria-hidden="true" /> {asistentes.label}
+            </Link>
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator className={styles.separador} />

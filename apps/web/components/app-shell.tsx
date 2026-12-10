@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -10,9 +10,9 @@ import {
   useSession, useSidebar, type PublicConfig,
 } from '@iaxti/ui/react';
 import {
-  BookOpen, Bot, Building2, CalendarDays, ChartNoAxesColumn, CreditCard, FileText, Home, IdCard, Inbox,
-  KeyRound, ListTodo, Lock, Megaphone, MessageSquare, Plug, Puzzle, ScrollText, Settings, SlidersHorizontal,
-  Tag, Target, Users, Webhook, Workflow, type LucideIcon,
+  BookOpen, Bot, Braces, Building2, CalendarDays, ChartColumnIncreasing, Columns3, ContactRound, CreditCard,
+  FileText, Home, IdCard, Inbox, KeyRound, ListChecks, Lock, Megaphone, MessageSquare, Plug, Puzzle,
+  ScrollText, Settings, SlidersHorizontal, Tag, Users, Webhook, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { AgenteGeneral } from './agente-general';
 import { ProveedorAgente } from './agente/estado';
@@ -37,6 +37,7 @@ export type { NavItem } from '../lib/nav';
 interface ShellProps {
   config: PublicConfig;
   nav: NavItem[] | null;
+  demoLocal: boolean;
   children: ReactNode;
 }
 
@@ -45,11 +46,11 @@ const ICONOS: Record<string, LucideIcon> = {
   '/bandeja': Inbox,
   '/agenda': CalendarDays,
   '/campanas': Megaphone,
-  '/reportes': ChartNoAxesColumn,
-  '/contactos': Users,
+  '/reportes': ChartColumnIncreasing,
+  '/contactos': ContactRound,
   '/empresas': Building2,
-  '/oportunidades': Target,
-  '/pendientes': ListTodo,
+  '/oportunidades': Columns3,
+  '/pendientes': ListChecks,
   '/ajustes/bandeja': SlidersHorizontal,
   '/ajustes/canales': Plug,
   '/ajustes/plantillas': FileText,
@@ -60,7 +61,7 @@ const ICONOS: Record<string, LucideIcon> = {
   '/ajustes/conocimiento': BookOpen,
   '/ajustes/equipo': Users,
   '/ajustes/roles': KeyRound,
-  '/ajustes/api': KeyRound,
+  '/ajustes/api': Braces,
   '/ajustes/webhooks': Webhook,
   '/ajustes/integraciones': Puzzle,
   '/ajustes/campos': SlidersHorizontal,
@@ -78,12 +79,14 @@ const ICONOS_SECCION: Record<string, LucideIcon> = {
   Integraciones: Puzzle,
   Cuenta: CreditCard,
 };
-const ORDEN_GESTION = ['/contactos', '/empresas', '/reportes', '/ajustes/ia', '/ajustes/asistentes', '/ajustes/integraciones'];
+const RUTA_CAMPANAS = '/campanas';
+const RUTA_AUTOMATIZACIONES = '/ajustes/automatizaciones';
+const ORDEN_GESTION = ['/contactos', '/reportes', '/ajustes/integraciones'];
 const ORDEN_AJUSTES = ['Canales', 'Tu negocio', 'Integraciones', 'Cuenta'];
-const ORDEN_ASISTENTE = ['Asistente', 'Tus asistentes'];
-const RUTAS_DE_TRABAJO = ['/pendientes', '/oportunidades', '/empresas', '/campanas'];
+const RUTAS_DE_TRABAJO = ['/pendientes', '/oportunidades', '/empresas', RUTA_CAMPANAS];
 const RUTAS_DIARIAS = ['/bandeja', '/agenda'];
 const RUTA_DETALLE_IA = '/ajustes/ia/detalle';
+const ANCLAS_DE_IA = new Set(['#estado-ia', '#configuracion-ia', '#resultados-ia']);
 const RUTA_ASISTENTES = '/ajustes/asistentes';
 const PERFIL = 'perfil';
 const SIN_DESTINOS: NavItem[] = [];
@@ -114,7 +117,9 @@ function useModulosConCandado() {
   const acceso = usePieza('acceso');
   return useMemo(() => {
     if (!arranque || !acceso.puedeVerla || !acceso.dato) return new Set<string>();
-    return rutasConCandado(arranque.modulos, acceso.dato);
+    const rutas = rutasConCandado(arranque.modulos, acceso.dato);
+    if (rutas.has(RUTA_AUTOMATIZACIONES)) rutas.add(RUTA_CAMPANAS);
+    return rutas;
   }, [arranque, acceso.puedeVerla, acceso.dato]);
 }
 
@@ -129,9 +134,9 @@ function MarcaDeNavegacion({ alNavegar }: { alNavegar?: () => void }) {
 
 function AccionesDeMarca() {
   return (
-    <div className="iaxti-acciones-marca [&>button]:min-w-[var(--tamano-accion-marca,36px)] [&>button]:px-0" role="group" aria-label="Avisos y tema">
+    <div className="iaxti-acciones-marca" role="group" aria-label="Avisos y tema">
       <Campana />
-      <ModeToggle compacto />
+      <ModeToggle compacto className="pulso-topbar-icon-btn" />
     </div>
   );
 }
@@ -141,24 +146,24 @@ function CabeceraMovil({ nav, disparador }: { nav: NavItem[]; disparador: Ref<HT
   const configuracion = useConfiguracion();
 
   return (
-    <header className="pulso-topbar iaxti-cabecera-movil flex shrink-0 items-center gap-1 px-3 md:hidden">
+    <header className="pulso-topbar iaxti-cabecera-movil flex shrink-0 items-center md:hidden">
       <SidebarTrigger ref={disparador} aria-expanded={openMobile} />
       {isMobile && !openMobile && (
         <>
           <div className="iaxti-marca-movil">
-            <div className="hidden min-[560px]:block"><MarcaDeNavegacion /></div>
+            <div className="hidden min-[360px]:block"><MarcaDeNavegacion /></div>
             <AccionesDeMarca />
           </div>
           <div className="min-w-0 flex-1">
             <TenantSwitcher compacto />
           </div>
-          <div className="iaxti-acciones-moviles flex shrink-0 items-center gap-1">
+          <div className="iaxti-acciones-moviles flex shrink-0 items-center gap-0.5">
             <AgenteGeneral soloDisparador />
             <PaletaComandos nav={nav} />
             {configuracion && (
               <button
                 type="button"
-                className="pulso-topbar-pill hidden size-9 shrink-0 items-center justify-center rounded-md text-muted hover:bg-rest hover:text-ink min-[400px]:flex"
+                className="pulso-topbar-pill hidden size-9 shrink-0 items-center justify-center rounded-md text-muted hover:bg-rest hover:text-ink min-[390px]:flex"
                 aria-label="Abrir configuración"
                 title="Configuración"
                 aria-haspopup="dialog"
@@ -224,19 +229,11 @@ function Barra({ nav, navPaleta, candados, negocios, tenant, puedeVerEquipo, alC
     const principales = nav.filter((item) => !esAjuste(item) && item.grupo !== 'Asistente');
     const ordenar = (orden: string[]) => principales.filter(({ path }) => orden.includes(path))
       .sort((a, b) => prioridad(orden, a.path) - prioridad(orden, b.path));
-    const asistentes = porSeccion(nav.filter(({ grupo }) => grupo === 'Asistente'), ORDEN_ASISTENTE)
-      .map(([, items]) => ({
-        entrada: items.find(({ path }) => path === '/ajustes/ia') ?? items[0],
-        rutas: items,
-      }));
     const portada = ajustes.find(({ path }) => path === INTEGRACIONES_NAV.path);
     const gestion = [
-      ...principales
-        .filter(({ path }) => !RUTAS_DE_TRABAJO.includes(path) && !RUTAS_DIARIAS.includes(path))
-        .map((entrada) => ({ entrada, rutas: [entrada] })),
-      ...asistentes,
-      ...(portada ? [{ entrada: portada, rutas: [portada] }] : []),
-    ].sort((a, b) => prioridad(ORDEN_GESTION, a.entrada.path) - prioridad(ORDEN_GESTION, b.entrada.path));
+      ...principales.filter(({ path }) => !RUTAS_DE_TRABAJO.includes(path) && !RUTAS_DIARIAS.includes(path)),
+      ...(portada ? [portada] : []),
+    ].sort((a, b) => prioridad(ORDEN_GESTION, a.path) - prioridad(ORDEN_GESTION, b.path));
     return {
       trabajo: ordenar(RUTAS_DE_TRABAJO),
       diarios: ordenar(RUTAS_DIARIAS),
@@ -266,12 +263,12 @@ function Barra({ nav, navPaleta, candados, negocios, tenant, puedeVerEquipo, alC
 
   const activa = destinoQueCubre(nav, ruta)?.path;
   const enAjustes = activa !== INTEGRACIONES_NAV.path && gruposAjustes.some(([, rutas]) => rutas.some(({ path }) => path === activa));
-  const gestionVisible = enAjustes ? gestion.filter(({ entrada }) => entrada.path !== INTEGRACIONES_NAV.path) : gestion;
-  const enlace = (entrada: NavItem, rutas = [entrada]) => (
+  const gestionVisible = enAjustes ? gestion.filter(({ path }) => path !== INTEGRACIONES_NAV.path) : gestion;
+  const enlace = (entrada: NavItem) => (
     <EnlaceLateral key={entrada.path} path={entrada.path} label={entrada.label}
       Icono={ICONOS[entrada.path] ?? Settings}
-      activa={rutas.some(({ path }) => path === activa)}
-      bloqueada={rutas.every(({ path }) => candados.has(path))}
+      activa={entrada.path === activa}
+      bloqueada={candados.has(entrada.path)}
       alNavegar={cerrarMenuMovil}
     />
   );
@@ -286,17 +283,14 @@ function Barra({ nav, navPaleta, candados, negocios, tenant, puedeVerEquipo, alC
         </div>
         {(!isMobile || openMobile) && (
           <div className="iaxti-nav-acciones">
-            <AgenteGeneral enBarra soloDisparador alAbrir={cerrarMenuMovil} />
             <PaletaComandos nav={navPaleta} alNavegar={cerrarMenuMovil} />
             {plegada && (
               <>
                 <Campana />
-                <div className="flex size-9 items-center justify-center [&>button]:min-w-9 [&>button]:px-0">
-                  <ModeToggle compacto />
-                </div>
                 <SidebarSeparator className="iaxti-nav-separador" />
               </>
             )}
+            <AgenteGeneral enBarra soloDisparador alAbrir={cerrarMenuMovil} />
           </div>
         )}
       </SidebarHeader>
@@ -322,7 +316,7 @@ function Barra({ nav, navPaleta, candados, negocios, tenant, puedeVerEquipo, alC
               <>
                 {!plegada && <SidebarGroupLabel className="iaxti-nav-gestion-titulo">Gestión</SidebarGroupLabel>}
                 <SidebarMenu aria-label="Gestión">
-                  {gestionVisible.map(({ entrada, rutas }) => enlace(entrada, rutas))}
+                  {gestionVisible.map(enlace)}
                 </SidebarMenu>
               </>
             )}
@@ -330,8 +324,8 @@ function Barra({ nav, navPaleta, candados, negocios, tenant, puedeVerEquipo, alC
         )}
         {enAjustes && (
           <SidebarGroup>
-            <SidebarGroupLabel>Ajustes</SidebarGroupLabel>
-            <SidebarMenu aria-label="Ajustes">
+            <SidebarGroupLabel>Configuración</SidebarGroupLabel>
+            <SidebarMenu aria-label="Configuración">
               {gruposAjustes.map(([seccion, rutas]) => {
                 const entrada = rutas.find(({ path }) => path === INTEGRACIONES_NAV.path) ?? rutas[0];
                 return (
@@ -353,7 +347,9 @@ function Barra({ nav, navPaleta, candados, negocios, tenant, puedeVerEquipo, alC
         <SidebarMenu>
           <SidebarMenuItem>
             <MenuPerfil negocios={negocios} tenant={tenant} plegada={plegada} movil={isMobile}
-              puedeVerEquipo={puedeVerEquipo} alAbrirAjuste={cerrarMenuMovil}
+              puedeVerEquipo={puedeVerEquipo}
+              asistentes={navPaleta.find(({ path }) => path === RUTA_ASISTENTES)}
+              alAbrirAjuste={cerrarMenuMovil}
             />
           </SidebarMenuItem>
         </SidebarMenu>
@@ -363,14 +359,14 @@ function Barra({ nav, navPaleta, candados, negocios, tenant, puedeVerEquipo, alC
   );
 }
 
-export function AppShell({ config, nav, children }: ShellProps) {
+export function AppShell({ config, nav, demoLocal, children }: ShellProps) {
   return (
     <SessionProvider config={config}>
       <RequireSession>
         <ProveedorDeNegocios>
           <ProveedorDeArranque>
             <ProveedorAgente>
-              <ContenidoShell nav={nav}>{children}</ContenidoShell>
+              <ContenidoShell nav={nav} demoLocal={demoLocal}>{children}</ContenidoShell>
             </ProveedorAgente>
           </ProveedorDeArranque>
         </ProveedorDeNegocios>
@@ -418,7 +414,7 @@ function useNavActualizada(faltaCatalogo: boolean, ruta: string | null) {
   return { nav, fallo, reintentar };
 }
 
-function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'config'>) {
+function ContenidoShell({ nav: navDelServidor, demoLocal, children }: Omit<ShellProps, 'config'>) {
   const ruta = usePathname();
   const router = useRouter();
   const tenant = useSelectedTenant();
@@ -431,15 +427,21 @@ function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'con
   const disparadorMenuMovil = useRef<HTMLButtonElement>(null);
   const retornoDeConfiguracion = useRef<HTMLElement | null>(null);
   const configuracionAbierta = useRef(false);
-  const focoDelegadoAlAsistente = useRef(false);
   const [eleccion, setEleccion] = useState<{ destino: string; ruta: string | null; tenant: string | null } | null>(null);
-  const destinoConfiguracion = eleccion && eleccion.ruta === ruta && eleccion.tenant === tenant ? eleccion.destino : null;
+  const [cierreDirecto, setCierreDirecto] = useState<{ ruta: string; tenant: string | null } | null>(null);
+  const ajusteDeRuta = ruta && esRutaDeConfiguracion(ruta) ? ruta : null;
+  const cierreActivo = cierreDirecto && cierreDirecto.ruta === ajusteDeRuta && cierreDirecto.tenant === tenant ? cierreDirecto : null;
+  const destinoElegido = eleccion && eleccion.ruta === ruta && eleccion.tenant === tenant ? eleccion.destino : null;
+  const destinoConfiguracion = destinoElegido ?? (cierreActivo ? null : ajusteDeRuta);
   useLayoutEffect(() => {
     configuracionAbierta.current = destinoConfiguracion !== null;
   }, [destinoConfiguracion]);
   const estaAbierta = useCallback(() => configuracionAbierta.current, []);
-  const sinMargen = ruta === '/bandeja' || ruta === '/oportunidades';
+  const enBandeja = ruta === '/bandeja';
+  const sinMargen = enBandeja || ruta === '/oportunidades';
   const altoCompleto = ruta === '/ajustes/ia';
+  const modoBarra = enBandeja ? 'bandeja' : 'general';
+  const [barraAbierta, setBarraAbierta] = useState<Partial<Record<typeof modoBarra, boolean>>>({});
 
   const rutaDelArranque = useRef(ruta);
   useEffect(() => {
@@ -449,7 +451,18 @@ function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'con
   }, [ruta, errorDeArranque, recargarArranque]);
   useEffect(() => {
     setEleccion((anterior) => anterior?.ruta === ruta && anterior.tenant === tenant ? anterior : null);
+    setCierreDirecto((anterior) => anterior?.ruta === ruta && anterior.tenant === tenant ? anterior : null);
   }, [ruta, tenant]);
+  useEffect(() => {
+    if (ruta !== '/ajustes/ia') return;
+    function abrirMarcadorDeIa() {
+      const hash = window.location.hash;
+      if (ANCLAS_DE_IA.has(hash)) router.replace(`${RUTA_DETALLE_IA}${hash}`);
+    }
+    abrirMarcadorDeIa();
+    window.addEventListener('hashchange', abrirMarcadorDeIa);
+    return () => window.removeEventListener('hashchange', abrirMarcadorDeIa);
+  }, [ruta, router]);
 
   const permisos = arranque?.permisos ?? null;
   const modulosDelArranque = arranque?.modulos;
@@ -461,22 +474,26 @@ function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'con
       falloElNavegador: catalogo.fallo,
     });
   }, [catalogo.nav, catalogo.fallo, modulosDelArranque, navDelServidor]);
-  const todosLosDestinos = useMemo(() => [
-    ...navegacion.items.filter(({ path }) => path !== INTEGRACIONES_NAV.path),
-    INTEGRACIONES_NAV,
-  ], [navegacion.items]);
-  const nav = useMemo(() => destinosQuePuedeAbrir(todosLosDestinos, permisos).filter(
-    (item) => item.path !== INTEGRACIONES_NAV.path || permisos?.includes(INTEGRACIONES_NAV.permission),
-  ), [permisos, todosLosDestinos]);
-  const navPaleta = permisos === null ? SIN_DESTINOS : nav;
-  const ajustesDisponibles = useMemo(() => {
-    const opciones = navPaleta.filter((item) => esAjuste(item) || esRutaDeConfiguracion(item.path));
-    const asistente = navPaleta.find(({ path }) => path === '/ajustes/ia');
-    if (asistente && esRutaDeConfiguracion(RUTA_DETALLE_IA)) {
-      opciones.push({ ...asistente, path: RUTA_DETALLE_IA, label: 'Configuración de IA' });
+  const todosLosDestinos = useMemo(() => {
+    const destinos = navegacion.items.filter(({ path }) => path !== INTEGRACIONES_NAV.path);
+    // La demo local conserva el acceso que tenía antes de traer staging.
+    // El catálogo sigue indicando si Automatizaciones está habilitado.
+    if (demoLocal
+      && destinos.some(({ path }) => path === RUTA_AUTOMATIZACIONES)
+      && !destinos.some(({ path }) => path === RUTA_CAMPANAS)) {
+      destinos.push({ path: RUTA_CAMPANAS, label: 'Campañas', permission: 'automations.manage', grupo: 'Trabajo' });
     }
-    return opciones;
-  }, [navPaleta]);
+    return [...destinos, INTEGRACIONES_NAV];
+  }, [demoLocal, navegacion.items]);
+  const nav = useMemo(() => destinosQuePuedeAbrir(todosLosDestinos, permisos).filter(
+    ({ path, permission }) => (path !== INTEGRACIONES_NAV.path && path !== RUTA_CAMPANAS) || permisos?.includes(permission),
+  ), [permisos, todosLosDestinos]);
+  const navPaleta = useMemo(() => {
+    if (permisos === null) return SIN_DESTINOS;
+    const asistente = nav.find(({ path }) => path === '/ajustes/ia');
+    return asistente ? [...nav, { ...asistente, path: RUTA_DETALLE_IA, label: 'Configuración de IA' }] : nav;
+  }, [nav, permisos]);
+  const ajustesDisponibles = useMemo(() => navPaleta.filter(({ path }) => esRutaDeConfiguracion(path)), [navPaleta]);
 
   // La guarda compara la ruta con el catálogo completo, antes de filtrar el menú.
   const puerta = puedeAbrirLaRuta({ destinos: todosLosDestinos, ruta, permisos });
@@ -489,36 +506,25 @@ function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'con
 
   function abrirConfiguracion(destino = PERFIL, desde?: HTMLElement | null) {
     if (destino !== PERFIL && !ajustesDisponibles.some(({ path }) => path === destino)) return false;
-    if (destino !== PERFIL && !esRutaDeConfiguracion(destino)) return false;
-    if (destino === ruta) {
-      cerrarConfiguracion();
-      return true;
-    }
     if (!configuracionAbierta.current) retornoDeConfiguracion.current = desde ?? null;
     configuracionAbierta.current = true;
     setEleccion({ destino, ruta, tenant });
     return true;
   }
 
-  function cerrarConfiguracion() {
+  function cerrarConfiguracion(motivo: 'cerrar' | 'navegar' = 'cerrar') {
     configuracionAbierta.current = false;
     setEleccion(null);
-  }
-
-  function cambiarConfiguracion(destino: string) {
-    if (abrirConfiguracion(destino) || !ajustesDisponibles.some(({ path }) => path === destino)) return;
-    cerrarConfiguracion();
-    router.push(destino);
+    if (ajusteDeRuta) {
+      setCierreDirecto({ ruta: ajusteDeRuta, tenant });
+      if (motivo === 'cerrar') router.replace('/');
+    }
   }
 
   function devolverFocoDeConfiguracion(evento: Event) {
     evento.preventDefault();
     const origen = retornoDeConfiguracion.current;
     retornoDeConfiguracion.current = null;
-    if (focoDelegadoAlAsistente.current) {
-      focoDelegadoAlAsistente.current = false;
-      return;
-    }
     if (origen?.getClientRects().length && !origen.closest('[data-mobile="true"][data-state="closed"]')) {
       origen.focus({ preventScroll: true });
       return;
@@ -540,14 +546,16 @@ function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'con
     boton.focus({ preventScroll: true });
   }
 
-  function abrirEnlacesDelModal(evento: MouseEvent<HTMLDivElement>) {
+  function abrirEnlacesDeConfiguracion(evento: MouseEvent<HTMLDivElement>) {
     if (evento.defaultPrevented || evento.button !== 0 || evento.altKey || evento.ctrlKey || evento.metaKey || evento.shiftKey) return;
     const enlace = evento.target instanceof Element ? evento.target.closest<HTMLAnchorElement>('a[href]') : null;
-    const dialogo = enlace?.closest('[data-configuracion-negocio]');
-    if (!enlace || !dialogo || enlace.hasAttribute('download') || (enlace.target && enlace.target !== '_self')) return;
+    if (!enlace || enlace.hasAttribute('download') || (enlace.target && enlace.target !== '_self')) return;
+    // Los avisos sin leer y la ventana del asistente tienen su propia salida.
+    if (enlace.dataset.noLeido === 'true' || enlace.closest('[data-ventana-flotante="asistente"]')) return;
+    const dialogo = enlace.closest('[data-configuracion-negocio]');
     const href = enlace.getAttribute('href');
     if (href?.startsWith('#')) {
-      const seccion = Array.from(dialogo.querySelectorAll<HTMLElement>('[id]')).find(({ id }) => id === href.slice(1));
+      const seccion = dialogo && Array.from(dialogo.querySelectorAll<HTMLElement>('[id]')).find(({ id }) => id === href.slice(1));
       if (seccion) {
         evento.preventDefault();
         seccion.scrollIntoView({ block: 'start' });
@@ -557,19 +565,25 @@ function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'con
     }
     const destino = new URL(enlace.href);
     if (destino.origin !== window.location.origin) return;
-    if (!destino.search && !destino.hash && abrirConfiguracion(destino.pathname, enlace)) evento.preventDefault();
-    else cerrarConfiguracion();
+    const idDisparador = enlace.closest('[role="menu"]')?.getAttribute('aria-labelledby');
+    const origen = idDisparador ? document.getElementById(idDisparador) ?? enlace : enlace;
+    if (!destino.search && !destino.hash && abrirConfiguracion(destino.pathname, origen)) {
+      evento.preventDefault();
+    } else if (dialogo && (destino.pathname !== ruta || !esRutaDeConfiguracion(destino.pathname))) {
+      if (destino.href === window.location.href) evento.preventDefault();
+      cerrarConfiguracion('navegar');
+    }
   }
 
   function mostrarEsperaDeAcceso() {
     if (negocios.estado === 'error' || errorDeArranque || (arranque && permisos === null)) {
       return (
-        <AvisoResultado persistente tono="warning">
+        <div role="status" className="text-sm text-muted">
           No pudimos comprobar el acceso a esta pantalla.{' '}
           <button type="button" className="underline" onClick={negocios.estado === 'error' ? negocios.reintentar : recargarArranque}>
             Reintentar
           </button>
-        </AvisoResultado>
+        </div>
       );
     }
     if (negocios.estado === 'cargando' || (tenant && !arranque)) {
@@ -580,8 +594,12 @@ function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'con
 
   const contenidoConfiguracion = !destinoConfiguracion || destinoConfiguracion === PERFIL ? null
     : !puertaDeAjustes.puede ? <SinPermiso que={puertaDeAjustes.destino.label} />
-    : permisos === null ? <p role="status" className="text-sm text-muted">Comprobando el acceso a Configuración…</p>
+    : !negocioConfirmado || permisos === null ? mostrarEsperaDeAcceso()
+    : destinoConfiguracion === ajusteDeRuta ? <Fragment key={tenant}>{children}</Fragment>
     : <ContenidoConfiguracion key={tenant} ruta={destinoConfiguracion} />;
+  const mostrarPagina = !ajusteDeRuta;
+  const pantallaDelAsistente = nav.find(({ path }) => path === ruta)
+    ?? nav.find(({ path }) => path !== '/' && ruta?.startsWith(`${path}/`));
 
   const claseContenido = sinMargen ? 'iaxti-contenido-bandeja min-h-0 min-w-0 flex-1'
     : altoCompleto ? 'pulso-content iaxti-contenido-web iaxti-contenido-vista mx-auto flex min-h-0 w-full max-w-contenido flex-1 flex-col'
@@ -596,19 +614,13 @@ function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'con
     );
 
   return (
-    <ContextoConfiguracion.Provider value={{
-      destino: destinoConfiguracion, abrir: abrirConfiguracion, estaAbierta,
-      cederAlAsistente: () => {
-        if (!configuracionAbierta.current) return;
-        focoDelegadoAlAsistente.current = true;
-        cerrarConfiguracion();
-      },
-    }}>
+    <ContextoConfiguracion.Provider value={{ destino: destinoConfiguracion, abrir: abrirConfiguracion, estaAbierta }}>
       <SidebarProvider
         ref={espacio}
-        defaultOpen
+        open={barraAbierta[modoBarra] ?? !enBandeja}
+        onOpenChange={(abierta) => setBarraAbierta((previa) => ({ ...previa, [modoBarra]: abierta }))}
         className={`pulso-workspace iaxti-espacio ${sinMargen ? 'pulso-workspace-inbox' : altoCompleto ? 'pulso-workspace-alto' : ''}`}
-        onClickCapture={abrirEnlacesDelModal}
+        onClickCapture={abrirEnlacesDeConfiguracion}
         style={{ '--sidebar-width': '15rem', '--sidebar-width-icon': '3.25rem' } as CSSProperties}
       >
         <Barra nav={nav} navPaleta={navPaleta} candados={candados}
@@ -628,18 +640,18 @@ function ContenidoShell({ nav: navDelServidor, children }: Omit<ShellProps, 'con
             </div>
           )}
           <div className={claseContenido}>
-            {puerta.puede ? contenido : (
+            {mostrarPagina && (puerta.puede ? contenido : (
               <div className={sinMargen ? 'p-6' : undefined}><SinPermiso que={puerta.destino.label} /></div>
-            )}
+            ))}
           </div>
         </SidebarInset>
-        <ConfiguracionNegocio destino={destinoConfiguracion} cambiar={cambiarConfiguracion}
+        <ConfiguracionNegocio destino={destinoConfiguracion} cambiar={abrirConfiguracion}
           cerrar={cerrarConfiguracion} negocios={negocios} items={ajustesDisponibles}
           candados={candados} iconos={ICONOS} onCloseAutoFocus={devolverFocoDeConfiguracion}
         >
           {contenidoConfiguracion}
         </ConfiguracionNegocio>
-        <AgenteGeneral soloDialogo />
+        <AgenteGeneral soloDialogo nombrePantalla={pantallaDelAsistente?.label ?? 'Inicio'} />
       </SidebarProvider>
     </ContextoConfiguracion.Provider>
   );

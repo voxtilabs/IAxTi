@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { Bot } from 'lucide-react';
-import { Button } from '@iaxti/ui/react';
+import { Bot, UserRoundCheck } from 'lucide-react';
+import { Button, cn } from '@iaxti/ui/react';
+import styles from './chat-detalles.module.css';
 import type { AnalisisDto } from '../../lib/api';
 
 type Modo = AnalisisDto['mode'];
@@ -23,14 +24,19 @@ export function PilotoAutomatico({
   marcaManual,
   onModo,
   testId,
+  variante,
+  pendiente = false,
 }: {
   modo: Modo | null;
   marcaManual: AnalisisDto['marcaManual'] | undefined;
   onModo: (modo: 'assist' | 'autonomous') => Promise<void>;
   testId: string;
+  variante?: 'cabecera' | 'detalles' | 'agente';
+  pendiente?: boolean;
 }) {
   if (modo === null) return null;
 
+  const clase = variante === 'agente' ? styles.controlAgente : variante ? styles.modoChat : undefined;
   if (modo === 'off') {
     if (marcaManual?.mode === 'off') {
       return (
@@ -38,6 +44,8 @@ export function PilotoAutomatico({
           variant="secundario"
           size="chico"
           data-testid={testId}
+          className={clase}
+          disabled={pendiente}
           title="La IA está apagada en esta conversación. Toca para que vuelva a sugerir."
           onClick={() => void onModo('assist')}
         >
@@ -50,7 +58,7 @@ export function PilotoAutomatico({
         href="/ajustes/asistentes"
         data-testid={testId}
         title="Ningún asistente atiende a tus clientes. Elige uno en Tus asistentes."
-        className="inline-flex min-h-11 items-center gap-2 rounded-boton border border-line px-4 text-sm text-muted transition-colors hover:bg-rest sm:min-h-0 sm:py-2"
+        className={cn("inline-flex items-center gap-2 rounded-boton border border-line px-4 text-sm text-muted transition-colors hover:bg-rest", variante ? clase : "min-h-11 sm:min-h-0 sm:py-2")}
       >
         <Bot className="size-3.5" aria-hidden /> Ningún asistente atiende
       </Link>
@@ -62,12 +70,13 @@ export function PilotoAutomatico({
     <Button
       // Un interruptor, no la acción de la vista (Mesón): encendido se marca
       // con el suave del acento, y el azul lleno queda para Enviar.
-      variant="secundario"
-      className={encendido ? 'border-action-soft-br bg-action-soft text-action-text hover:bg-action-soft' : undefined}
+      variant={variante ? 'fantasma' : 'secundario'}
+      className={cn(clase, !variante && encendido && 'border-action-soft-br bg-action-soft text-action-text hover:bg-action-soft')}
+      disabled={pendiente}
       size="chico"
       data-testid={testId}
       aria-pressed={encendido}
-      aria-label={`Piloto automático ${encendido ? 'encendido' : 'apagado'}`}
+      aria-label={variante !== 'agente' ? `Piloto automático ${encendido ? 'encendido' : 'apagado'}` : undefined}
       title={
         encendido
           ? 'La IA responde sola en esta conversación. Toca para retomar el control.'
@@ -75,10 +84,14 @@ export function PilotoAutomatico({
       }
       onClick={() => void onModo(encendido ? 'assist' : 'autonomous')}
     >
-      <Bot className="size-3.5" aria-hidden />
-      <span>
-        Piloto<span className="hidden sm:inline"> automático</span>: {encendido ? 'sí' : 'no'}
-      </span>
+      {variante === 'agente' && encendido
+        ? <UserRoundCheck className={styles.iconoAccion} aria-hidden />
+        : variante !== 'detalles' && <Bot className={styles.iconoDato} aria-hidden />}
+      <span>{pendiente ? 'Cambiando…' : variante === 'agente'
+        ? (encendido ? 'Tomar el control' : 'Activar piloto automático')
+        : variante ? 'Piloto automático'
+        : `Piloto automático: ${encendido ? 'sí' : 'no'}`}</span>
+      {variante === 'detalles' && <span className={styles.indicadorPiloto} aria-hidden />}
     </Button>
   );
 }

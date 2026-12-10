@@ -108,7 +108,7 @@ describe('el menú tiene grupos', () => {
  */
 describe('los grupos por sección declaran su sección', () => {
   const porSeccion = destinos().filter((d) => d.grupo && GRUPOS_POR_SECCION.includes(d.grupo));
-  const conocidas = [...seccionesDelShell('ORDEN_ASISTENTE'), ...seccionesDelShell('ORDEN_AJUSTES')];
+  const conocidas = ['Asistente', 'Tus asistentes', ...seccionesDelShell('ORDEN_AJUSTES')];
 
   it('hay pantallas que mirar', () => {
     expect(porSeccion.length).toBeGreaterThanOrEqual(10);
@@ -124,11 +124,11 @@ describe('los grupos por sección declaran su sección', () => {
     ).toEqual([]);
   });
 
-  it('las secciones usadas son de las que el shell ordena', () => {
+  it('cada sección usada tiene una ubicación en la interfaz', () => {
     const raras = [...new Set(porSeccion.map((d) => d.seccion!))].filter((s) => !conocidas.includes(s));
     expect(
       raras,
-      `Secciones que el shell no sabe dónde poner: ${raras.join(', ')}.\n` +
+      `Secciones sin ubicación: ${raras.join(', ')}.\n` +
         `Secciones conocidas: ${conocidas.join(', ')}.`,
     ).toEqual([]);
   });
@@ -141,7 +141,7 @@ describe('los grupos por sección declaran su sección', () => {
     'Tus asistentes':
       'El gestor de asistentes (#1429). Como pestaña del chat con IAxTi (entonces «Tu asistente») ' +
       'quedaban lado a lado y se leían como lo mismo (lo dijo el dueño del producto); va como ' +
-      'entrada propia del menú.',
+      'entrada propia en Perfil.',
   };
 
   it('ninguna sección se anuncia vacía, y ninguna queda con una sola', () => {

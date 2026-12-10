@@ -2,7 +2,7 @@
 
 import { AvisoResultado, EncabezadoDePagina, EstadoVacio, Formulario } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input, Skeleton, useSession } from '@iaxti/ui/react';
 import { CircleHelp, Code, FlaskConical, Link2, MessageSquare, PanelsTopLeft, Send, Unplug } from 'lucide-react';
 import type { BadgeRole } from '@iaxti/ui/react';
@@ -410,10 +410,11 @@ function Logo({ tipo }: { tipo: Tipo }) {
   );
 }
 
-function ResumenCanal({ tipo, estado, abrir, integrado = false }: {
+function ResumenCanal({ tipo, estado, abrir, referencia, integrado = false }: {
   tipo: Tipo;
   estado: ReturnType<typeof estadoDelTipo>;
-  abrir?: () => void;
+  abrir?: (evento: MouseEvent<HTMLButtonElement>) => void;
+  referencia?: Ref<HTMLButtonElement>;
   integrado?: boolean;
 }) {
   return (
@@ -431,7 +432,7 @@ function ResumenCanal({ tipo, estado, abrir, integrado = false }: {
         </Badge>
       </div>
       {abrir && (
-        <Button variant={tipo.tipo === 'whatsapp' && !estado.conectado ? 'primario' : 'secundario'}
+        <Button ref={referencia} variant={tipo.tipo === 'whatsapp' && !estado.conectado ? 'primario' : 'secundario'}
           size="chico" className={estilos.abrirCanal} onClick={abrir}>
           {estado.conectado ? 'Administrar' : 'Conectar'}
         </Button>
@@ -524,6 +525,13 @@ function CanalesDelNegocio() {
   const [widgets, setWidgets] = useState<WidgetDto[] | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [abierto, setAbierto] = useState<TipoDeCanal | 'simulador' | null>(null);
+  const retornoDetalle = useRef<HTMLButtonElement | null>(null);
+  const accesoWhatsApp = useRef<HTMLButtonElement>(null);
+
+  function abrirDetalle(tipo: TipoDeCanal | 'simulador', disparador: HTMLButtonElement) {
+    retornoDetalle.current = disparador;
+    setAbierto(tipo);
+  }
 
   const cargar = useCallback(async () => {
     if (!session || !tenant) return;
@@ -560,9 +568,11 @@ function CanalesDelNegocio() {
 
   if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
   const tipoAbierto = TIPOS.find((t) => t.tipo === abierto) ?? null;
-  // Los canales del simulador no son un tipo que el negocio conecte: son la
-  // demo. Su detalle se abre desde el enlace de abajo, no desde la grilla.
   const simulados = (canales ?? []).filter((c) => !TIPOS.some((t) => t.tipo === c.kind));
+  const cuentasDelSitio = (canales ?? []).filter((c) => c.kind === 'webchat');
+  const cuentasWhatsApp = (canales ?? []).filter((c) => c.kind === 'whatsapp' && c.state !== 'disconnected');
+  const cuentasDeAtencion = [...simulados, ...cuentasDelSitio, ...cuentasWhatsApp];
+  const avisoDeDetalle = aviso && <AvisoResultado persistente>{aviso}</AvisoResultado>;
 
   return (
     <div className={estilos.vista}>
@@ -572,7 +582,7 @@ function CanalesDelNegocio() {
         apoyo="Revisa el estado de tus canales y configura el chat que recibe mensajes de tu sitio."
       />
 
-      {aviso && <AvisoResultado>{aviso}</AvisoResultado>}
+      {aviso && !abierto && <AvisoResultado>{aviso}</AvisoResultado>}
 
       {canales === null ? (
         <div className={estilos.columnas} role="status" aria-label="Cargando canales">
@@ -585,20 +595,19 @@ function CanalesDelNegocio() {
             <h2 id="canales-cuentas" className={`${estilos.titulo} ${estilos.rotuloColumna}`}>
               <MessageSquare aria-hidden /> Canales de atención
             </h2>
+            <DetalleDeCanales canales={cuentasDeAtencion} historiales={historiales} onCambio={cargar} onAviso={setAviso} />
             <ul className={estilos.lista} aria-label="Conexión de WhatsApp">
               <ResumenCanal
                 tipo={TIPOS[0]}
                 estado={estadoDelTipo(canales, widgets ?? [], 'whatsapp')}
-                abrir={() => setAbierto('whatsapp')}
+                abrir={(evento) => abrirDetalle('whatsapp', evento.currentTarget)}
+                referencia={accesoWhatsApp}
               />
             </ul>
-            <DetalleDeCanales canales={[...simulados, ...canales.filter((canal) =>
-              canal.kind === 'whatsapp' && canal.state !== 'disconnected',
-            )]} historiales={historiales} onCambio={cargar} onAviso={setAviso} />
             {canales.length === 0 && !widgets?.length && (
               <div className={estilos.bloque}>
                 <EstadoVacio
-                  compacto className={estilos.vacio} titulo="Todavía no hay canales"
+                  compacto conMarca className={estilos.vacio} titulo="Todavía no hay canales"
                   descripcion="Empieza por WhatsApp: es donde te escriben tus clientes. La puesta en marcha te va guiando paso a paso."
                   accion={{ etiqueta: 'Ir a la puesta en marcha', href: '/' }}
                   pideleAIAxTi="Quiero conectar mi WhatsApp, ¿qué necesito?"
@@ -621,10 +630,16 @@ function CanalesDelNegocio() {
               <DetalleDelWebchat
                 widgets={widgets} onCambio={cargar} onAviso={setAviso}
                 cabecera={(
-                  <ul aria-label="Conexión del chat web">
-                    <ResumenCanal tipo={TIPOS[3]} estado={estadoDelTipo(canales, widgets, 'webchat')}
-                      abrir={() => setAbierto('webchat')} integrado />
-                  </ul>
+                  <>
+                    <header className={estilos.cabeceraPanel}>
+                      <h2 className={estilos.titulo}><PanelsTopLeft aria-hidden /> Webchat</h2>
+                      <p className={estilos.apoyo}>Recibe los mensajes de tu sitio en la misma bandeja.</p>
+                    </header>
+                    <ul aria-label="Conexión del chat web">
+                      <ResumenCanal tipo={TIPOS[3]} estado={estadoDelTipo(canales, widgets, 'webchat')}
+                        abrir={(evento) => abrirDetalle('webchat', evento.currentTarget)} integrado />
+                    </ul>
+                  </>
                 )}
               />
             ) : (
@@ -640,7 +655,7 @@ function CanalesDelNegocio() {
               <section className={estilos.panel} aria-label="Simulador">
                 <ProbarSinNumero />
                 <Button size="chico" variant="fantasma" className={estilos.abrirCanal}
-                  onClick={() => setAbierto('simulador')}>
+                  onClick={(evento) => abrirDetalle('simulador', evento.currentTarget)}>
                   Abrir el simulador
                 </Button>
               </section>
@@ -649,14 +664,30 @@ function CanalesDelNegocio() {
         </div>
       )}
 
-      <Dialog open={abierto !== null} onOpenChange={(v: boolean) => !v && setAbierto(null)}>
-        <DialogContent className="max-h-[88vh] w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-xl">
+      <Dialog open={abierto !== null} onOpenChange={(visible) => {
+        if (visible) return;
+        setAbierto(null);
+        setAviso(null);
+      }}>
+        <DialogContent
+          className="max-h-[88vh] w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-xl"
+          overlayClassName="pulso-dialog-velo"
+          onCloseAutoFocus={(evento) => {
+            const disparadorOriginal = retornoDetalle.current;
+            const disparador = disparadorOriginal ?? accesoWhatsApp.current;
+            retornoDetalle.current = null;
+            if (!disparador?.getClientRects().length) return;
+            evento.preventDefault();
+            disparador.focus({ preventScroll: Boolean(disparadorOriginal) });
+          }}
+        >
           {abierto === 'simulador' ? (
             <>
               <DialogHeader>
                 <DialogTitle>Canales de demostración</DialogTitle>
                 <DialogDescription>Para ver el producto funcionando antes de conectar un número.</DialogDescription>
               </DialogHeader>
+              {avisoDeDetalle}
               <DetalleDeCanales canales={simulados} historiales={historiales} onCambio={cargar} onAviso={setAviso} />
               <ProbarSinNumero />
             </>
@@ -671,6 +702,7 @@ function CanalesDelNegocio() {
                   </span>
                 </div>
               </DialogHeader>
+              {avisoDeDetalle}
               {tipoAbierto.tipo === 'webchat' ? (
                 <DetalleDelWebchat widgets={widgets ?? []} onCambio={cargar} onAviso={setAviso} />
               ) : (
@@ -1108,15 +1140,20 @@ function DetalleDeCanales({
           <li key={canal.id} className={`${estilos.bloque} ${estilos.panel}`}>
             <div className={estilos.fila}>
               <div className={estilos.identidad}>
-                {canal.kind === 'whatsapp'
-                  ? <img src="/marca/whatsapp-icon.svg" alt="" className={estilos.iconoCanal} />
-                  : <FlaskConical className={estilos.iconoCanal} aria-hidden />}
-                <h3 className={estilos.subtitulo}>{canal.name}</h3>
+                {canal.kind === 'whatsapp' ? (
+                  <img src="/marca/whatsapp-icon.svg" alt="" className={estilos.iconoCanal} />
+                ) : canal.kind === 'webchat' ? (
+                  <PanelsTopLeft className={estilos.iconoCanal} aria-hidden />
+                ) : (
+                  <FlaskConical className={estilos.iconoCanal} aria-hidden />
+                )}
+                <div className="min-w-0">
+                  <h3 className={estilos.subtitulo}>{canal.name}</h3>
+                  <p className={estilos.metadato}>{estado.ayuda}</p>
+                </div>
               </div>
               <Badge role={estado.role} className={estilos.estado}>{estado.label}</Badge>
             </div>
-            <p className="mt-1 text-sm text-muted">{estado.ayuda}</p>
-
             {canal.numbers.map((n) => {
               const calidad = n.quality ? CALIDAD[n.quality] : null;
               return (

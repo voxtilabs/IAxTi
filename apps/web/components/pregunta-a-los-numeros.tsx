@@ -48,7 +48,7 @@ const DE_DONDE: Record<string, string> = {
   'analytics.comparar': 'tus reportes (dos periodos)',
 };
 
-export function PreguntaALosNumeros() {
+export function PreguntaALosNumeros({ conMarca = false }: { conMarca?: boolean }) {
   const { session, config } = useSession();
   const tenant = useSelectedTenant();
   const [agente, setAgente] = useState<AgenteDto | null>(null);
@@ -79,6 +79,7 @@ export function PreguntaALosNumeros() {
     return (
       <EstadoVacio
         compacto
+        conMarca={conMarca}
         titulo="Pregúntale a tus números"
         descripcion="Te explica estos mismos números en palabras. No calcula nada por su cuenta."
         accion={{ etiqueta: 'Crear el asistente', href: '/ajustes/ia' }}

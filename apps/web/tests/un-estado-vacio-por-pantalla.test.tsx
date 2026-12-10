@@ -105,7 +105,7 @@ describe('la bandeja vacía no pide elegir de una lista que no tiene nada (#1326
     // Lo que dice: el estado real.
     expect(screen.getByText('Cuando un cliente escriba, su conversación abre acá.')).toBeInTheDocument();
     // Lo que NO puede volver a decir: la instrucción imposible.
-    expect(screen.queryByText('Elige una conversación de la lista para atenderla aquí.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Selecciona una conversación' })).not.toBeInTheDocument();
   });
 
   it('con lista con contenido y nada elegido, la instrucción sigue siendo la de siempre', () => {
@@ -139,7 +139,7 @@ describe('la bandeja vacía no pide elegir de una lista que no tiene nada (#1326
         onAbrirAdjunto={() => {}}
       />,
     );
-    expect(screen.getByText('Elige una conversación de la lista para atenderla aquí.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Selecciona una conversación' })).toBeInTheDocument();
   });
 });
 

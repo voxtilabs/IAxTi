@@ -75,6 +75,7 @@ for (const modo of ['dia', 'noche'] as const) {
               tamano: parseFloat(c.fontSize),
               peso: Number(c.fontWeight),
               alto: r.height,
+              enConfiguracion: Boolean(n.closest('[data-configuracion-negocio]')),
               // `sr-only` mide 1 px: no se ve, así que su tracking no importa.
               visible: r.width > 1 && r.height > 1,
             };
@@ -101,10 +102,12 @@ for (const modo of ['dia', 'noche'] as const) {
       for (const t of medido.titulos.filter((x) => x.visible)) {
         // El tracking negativo es para letra grande: bajo 24 px se come el
         // espacio entre palabras de Outfit.
-        if (t.tamano < 24) {
+        if (t.tamano < 24 && !t.enConfiguracion) {
           expect(t.tracking, `el título «${t.texto}» (${t.tamano} px) va apretado`).toBeGreaterThanOrEqual(0);
         }
-        expect(t.peso, `el título «${t.texto}» pasa de 600`).toBeLessThanOrEqual(600);
+        // En el diálogo se conserva la jerarquía compacta de Configuración.
+        const pesoMaximo = t.enConfiguracion ? 650 : 600;
+        expect(t.peso, `el título «${t.texto}» pasa de ${pesoMaximo}`).toBeLessThanOrEqual(pesoMaximo);
       }
       await page.screenshot({ path: join(evidencias, `${nombre}-${modo}.png`) });
     });

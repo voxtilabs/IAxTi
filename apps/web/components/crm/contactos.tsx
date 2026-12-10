@@ -1,11 +1,11 @@
 'use client';
 
-import { AvisoResultado, EncabezadoDePagina, EstadoVacio } from '@iaxti/ui/react';
-
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import Link from 'next/link';
-import { ChevronDown, Download, Plus, Search, Upload } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, FileSpreadsheet, FileText, Plus, Search, Upload } from 'lucide-react';
 import {
+  AvisoResultado,
+  Avatar,
   Badge,
   Button,
   DataTable,
@@ -13,8 +13,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  IconoPersona,
-  iniciales,
+  EncabezadoDePagina,
+  EstadoVacio,
   Input,
   Select,
   SelectContent,
@@ -34,7 +34,8 @@ import { Permiso } from './permiso';
 import { CanalDelContacto } from './canal-del-contacto';
 import { UltimaActividad } from './ultima-actividad';
 import { DialogoNuevoContacto } from './nuevo-contacto';
-import { apiDescargar, apiDescargarBinario, mensajeDeError } from '../../lib/api';
+import { AccionesDeFila, BotonDeAcciones, MenuDeContacto, type AnclajeDeMenu } from './menu-contacto';
+import { apiDescargar, apiDescargarBinario, avisoDe, type Aviso } from '../../lib/api';
 import { telefonoLegible } from '../../lib/telefono';
 import estilos from './contactos.module.css';
 
@@ -51,6 +52,53 @@ interface ContactoItem {
   permiso?: 'baja' | 'opt_in' | 'escribio_primero' | 'sin_permiso';
 }
 
+const COLUMNAS_INICIALES = { rut: false };
+const FILAS_VACIAS: ContactoItem[] = [];
+const COLUMNAS_COMPACTAS = ['name'];
+
+function debajoDe(elemento: HTMLElement) {
+  const { left, bottom } = elemento.getBoundingClientRect();
+  return { x: left, y: bottom };
+}
+
+const COLUMNAS: ColumnDef<ContactoItem, unknown>[] = [
+  { id: 'name', accessorKey: 'name', header: 'Contacto', enableHiding: false, cell: ({ row: { original: contacto } }) => {
+    const nombre = contacto.name?.trim() || 'Sin nombre aún';
+    const dato = contacto.phone ? telefonoLegible(contacto.phone) : contacto.email;
+    return (
+      <div className={estilos.filaConAcciones}>
+        <Link className={estilos.contacto} href={`/contactos/${contacto.id}`}>
+          <Avatar nombre={contacto.name} size="chico" className={estilos.avatar} />
+          <span className={estilos.identidad}>
+            <span className={estilos.nombre}>{nombre}</span>
+            <span className={estilos.datosIdentidad}>
+              {dato && <span className={estilos.dato}>{dato}</span>}
+              <span className={estilos.datosCompactos}>
+                <CanalDelContacto canal={contacto.origin} soloIconoDeMarca />
+                {!contacto.optedOutAt && <Permiso valor={contacto.permiso} />}
+                <span>
+                  <span className="sr-only">Última actividad: </span>
+                  <UltimaActividad iso={contacto.lastActivityAt} />
+                </span>
+              </span>
+            </span>
+            {contacto.optedOutAt && <Badge role="bad" className={estilos.noContactar}>No contactar</Badge>}
+          </span>
+          <ChevronRight className={estilos.indicadorFicha} size={15} aria-hidden="true" />
+        </Link>
+        <BotonDeAcciones id={contacto.id} nombre={nombre} />
+      </div>
+    );
+  } },
+  { id: 'origin', accessorKey: 'origin', header: 'Canal',
+    cell: ({ row }) => <CanalDelContacto canal={row.original.origin} soloIconoDeMarca /> },
+  { id: 'permiso', accessorKey: 'permiso', header: 'Permiso', enableSorting: false,
+    cell: ({ row }) => <span className={estilos.permiso}><Permiso valor={row.original.permiso} /></span> },
+  { id: 'rut', accessorKey: 'rut', header: 'RUT', enableSorting: false,
+    cell: ({ row }) => <span className={estilos.numero}>{row.original.rut ?? '—'}</span> },
+  { id: 'activity', accessorKey: 'lastActivityAt', header: 'Actividad', cell: ({ row }) => <UltimaActividad iso={row.original.lastActivityAt} /> },
+];
+
 /** /contactos (#34, #1395): buscar, filtrar por canal y permiso, y la puerta a la importación. */
 export function Contactos() {
   const tenant = useSelectedTenant();
@@ -59,46 +107,101 @@ export function Contactos() {
 
 function ContactosDelNegocio({ tenant }: { tenant: string }) {
   const { session, config } = useSession();
-  const client = useMemo(() => session ? crmClient({ apiUrl: config.apiUrl, token: session.access_token, tenantId: tenant }) : null, [config.apiUrl, session, tenant]);
+  const token = session?.access_token;
+  const client = useMemo(() => token ? crmClient({ apiUrl: config.apiUrl, token, tenantId: tenant }) : null, [config.apiUrl, token, tenant]);
   const [sorting, setSorting] = useState<SortingState>([{ id: 'activity', desc: true }]);
   const [selection, setSelection] = useState<RowSelectionState>({});
   const [currentCursor, setCurrentCursor] = useState<string>();
   const [history, setHistory] = useState<Array<string | undefined>>([]);
-  const [loading, setLoading] = useState(false);
-  const serial = useRef(0);
-  function firstPage() { setCurrentCursor(undefined); setHistory([]); setSelection({}); }
+  const [revision, setRevision] = useState(0);
+  const buscador = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
   /** El canal por donde entró; `todos` es la ausencia de filtro. */
   const [origen, setOrigen] = useState('todos');
   /** Si se le puede escribir; `todos` es la ausencia de filtro. */
   const [permisoFiltro, setPermisoFiltro] = useState('todos');
-  const [items, setItems] = useState<ContactoItem[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
   const [exportando, setExportando] = useState(false);
-  const [aviso, setAviso] = useState<string | null>(null);
+  const [avisoExportacion, setAvisoExportacion] = useState<Aviso | null>(null);
   const [exito, setExito] = useState<string | null>(null);
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
 
-  const cargar = useCallback(async () => {
-    if (!client) return;
-    const request = ++serial.current;
-    setLoading(true); setAviso(null);
-    try {
-      const query = new URLSearchParams({ limit: '25', sort: sorting[0].id, order: sorting[0].desc ? 'desc' : 'asc' });
-      if (q.trim()) query.set('q', q.trim());
-      if (currentCursor) query.set('cursor', currentCursor);
-      if (origen !== 'todos') query.set('filter[origen]', origen);
-      if (permisoFiltro !== 'todos') query.set('filter[permiso]', permisoFiltro);
-      const res = await client.contacts<ContactoItem>(query);
-      if (request === serial.current) {
-        // Un mock —o una API vieja— que responde sin lista no tumba la pantalla.
-        setItems(Array.isArray(res.items) ? res.items : []);
-        setCursor(res.nextCursor ?? null);
-      }
-    } catch (err) { if (request === serial.current) setAviso(mensajeDeError(err)); }
-    finally { if (request === serial.current) setLoading(false); }
-  }, [client, q, currentCursor, sorting, origen, permisoFiltro]);
-  useEffect(() => { void cargar(); return () => { serial.current++; }; }, [cargar]);
+  const termino = q.trim();
+  const numeroSinEspacios = termino.replace(/\s/g, '');
+  // El prefijo internacional distingue un teléfono copiado de la fila de
+  // búsquedas por nombres como «Sucursal 123 456».
+  const textoDeConsulta = /^\+\d{7,15}$/.test(numeroSinEspacios) ? numeroSinEspacios : termino;
+  const { id: orden, desc } = sorting[0] ?? { id: 'activity', desc: true };
+  const consulta = useMemo(() => {
+    const query = new URLSearchParams({ limit: '25', sort: orden, order: desc ? 'desc' : 'asc' });
+    if (textoDeConsulta) query.set('q', textoDeConsulta);
+    if (currentCursor) query.set('cursor', currentCursor);
+    if (origen !== 'todos') query.set('filter[origen]', origen);
+    if (permisoFiltro !== 'todos') query.set('filter[permiso]', permisoFiltro);
+    return { client, query, revision };
+  }, [client, currentCursor, desc, orden, origen, permisoFiltro, revision, textoDeConsulta]);
+  const [respuesta, setRespuesta] = useState<(
+    { estado: 'lista'; items: ContactoItem[]; nextCursor: string | null } |
+    { estado: 'error'; aviso: Aviso }
+  ) & { consulta: typeof consulta } | null>(null);
+  const [menu, setMenu] = useState<(AnclajeDeMenu & { id: string; consulta: typeof consulta }) | null>(null);
+  const resultado = respuesta?.consulta === consulta ? respuesta : null;
+  const loading = resultado === null;
+  const pagina = resultado?.estado === 'lista' ? resultado : null;
+  const items = pagina?.items;
+  // Conserva el encabezado y el foco mientras llega la página nueva.
+  const paginaVisible = pagina ?? (loading && respuesta?.estado === 'lista' ? respuesta : null);
+  const filas = paginaVisible?.items ?? FILAS_VACIAS;
+  const cursor = paginaVisible?.nextCursor ?? null;
+  const seleccionados = items?.filter(({ id }) => selection[id]).map(({ id }) => id) ?? [];
+  const contactoDelMenu = menu?.consulta === consulta ? items?.find(({ id }) => id === menu.id) : undefined;
+
+  useEffect(() => {
+    if (!consulta.client) return;
+    let vigente = true;
+    void consulta.client.contacts<ContactoItem>(consulta.query).then((res) => {
+      if (vigente) setRespuesta({
+        consulta, estado: 'lista', items: Array.isArray(res.items) ? res.items : [], nextCursor: res.nextCursor ?? null,
+      });
+    }, (err: unknown) => {
+      if (vigente) setRespuesta({ consulta, estado: 'error', aviso: avisoDe(err) });
+    });
+    return () => { vigente = false; };
+  }, [consulta]);
+
+  function firstPage() {
+    setCurrentCursor(undefined);
+    setHistory([]);
+    setSelection({});
+    setMenu(null);
+  }
+
+  function abrirConClicDerecho(evento: MouseEvent<HTMLTableRowElement>, contacto: ContactoItem) {
+    const boton = evento.currentTarget.querySelector<HTMLButtonElement>('[data-acciones-contacto]');
+    if (loading || evento.defaultPrevented || !boton) return;
+    evento.preventDefault();
+    const accion = evento.target instanceof Element && evento.target.closest<HTMLElement>('a[href], button');
+    const foco = accion || boton;
+    const posicion = evento.clientX || evento.clientY ? { x: evento.clientX, y: evento.clientY } : debajoDe(foco);
+    setMenu({ id: contacto.id, consulta, ...posicion, foco, boton });
+  }
+
+  function abrirConTeclado(evento: KeyboardEvent<HTMLTableRowElement>, contacto: ContactoItem) {
+    if (loading || evento.defaultPrevented || !(evento.target instanceof HTMLElement)) return;
+    const esAtajo = evento.key === 'ContextMenu' || (evento.shiftKey && evento.key === 'F10');
+    if (!esAtajo && !(evento.key === 'ArrowDown' && evento.target.matches('[data-acciones-contacto]'))) return;
+    const boton = evento.currentTarget.querySelector<HTMLButtonElement>('[data-acciones-contacto]');
+    if (!boton) return;
+    evento.preventDefault();
+    setMenu({ id: contacto.id, consulta, ...debajoDe(evento.target), foco: evento.target, boton });
+  }
+
+  function alternarMenu(id: string, boton: HTMLButtonElement) {
+    if (loading) return;
+    const posicion = debajoDe(boton);
+    setMenu((actual) => actual?.id === id && actual.consulta === consulta
+      ? null
+      : { id, consulta, ...posicion, foco: boton, boton });
+  }
 
   /**
    * Llevarse la cartera en CSV (#460) y en planilla (#709). El CSV queda para
@@ -121,9 +224,9 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
       a.download = nombre;
       a.click();
       URL.revokeObjectURL(url);
-      setAviso(null);
+      setAvisoExportacion(null);
     } catch (err) {
-      setAviso(mensajeDeError(err));
+      setAvisoExportacion(avisoDe(err));
     } finally {
       setExportando(false);
     }
@@ -142,103 +245,121 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
       a.download = nombre;
       a.click();
       URL.revokeObjectURL(url);
-      setAviso(null);
+      setAvisoExportacion(null);
     } catch (err) {
-      setAviso(mensajeDeError(err));
+      setAvisoExportacion(avisoDe(err));
     } finally {
       setExportando(false);
     }
   }
 
-  const columns: ColumnDef<ContactoItem, unknown>[] = [
-    { id: 'name', accessorKey: 'name', header: 'Contacto', enableHiding: false, cell: ({ row }) => <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <Link className={estilos.contacto} href={`/contactos/${row.original.id}`}>
-      <span className={estilos.avatar} aria-hidden>
-        {iniciales(row.original.name) ?? <IconoPersona className="size-4 text-muted" />}
-      </span>
-      <span className={estilos.identidad}>
-        <span className={estilos.nombre}>{row.original.name ?? 'Sin nombre aún'}</span>
-        {row.original.phone && <span className={estilos.datos}><span className={estilos.telefono}>{telefonoLegible(row.original.phone)}</span></span>}
-      </span>
-      </Link>
-      {row.original.optedOutAt && <Badge role="bad" className={estilos.noContactar}>No contactar</Badge>}
-    </div> },
-    { id: 'origin', accessorKey: 'origin', header: 'Canal', cell: ({ row }) => <CanalDelContacto canal={row.original.origin} /> },
-    { id: 'permiso', accessorKey: 'permiso', header: 'Permiso para escribirle', enableSorting: false, cell: ({ row }) => <Permiso valor={row.original.permiso} /> },
-    { id: 'activity', accessorKey: 'lastActivityAt', header: 'Última actividad', cell: ({ row }) => <UltimaActividad iso={row.original.lastActivityAt} /> },
-  ];
-  /** Buscador y los dos filtros, en una fila: con tabla van en la de «Columnas» (Mesón, #1346) y sin tabla —cargando o vacía por filtro— van solos. */
-  const filaDeFiltros = (clase = '') => (
-    <div className={`flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:flex-1 ${clase}`}>
-      {/* Acotado (#1118): `max-w-xs`, el ancho del buscador de Empresas. */}
-      <div className={`w-full sm:w-64 ${estilos.buscador}`} role="search" aria-label="Contactos">
-      <Search aria-hidden="true" />
-      <Input
-        type="search"
-        aria-label="Buscar contactos"
-        placeholder="Buscar por nombre o teléfono"
-        className="w-full sm:w-72"
-        value={q}
-        onChange={(e) => { setQ(e.target.value); firstPage(); }}
-      />
+  const filtros = (
+    <div className={estilos.filtros}>
+      <div className={estilos.buscador} role="search" aria-label="Contactos">
+        <Search aria-hidden="true" />
+        <Input
+          ref={buscador}
+          type="search"
+          aria-label="Buscar contactos"
+          placeholder="Buscar por nombre o teléfono..."
+          value={q}
+          onChange={(e) => { setQ(e.target.value); firstPage(); }}
+        />
       </div>
-      {/* En celular los dos filtros van lado a lado; en escritorio, en la fila del buscador. */}
-      <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-      <Select value={origen} onValueChange={(valor) => { setOrigen(valor); firstPage(); }}>
-        <SelectTrigger className="h-9 w-full bg-field text-sm sm:w-44" aria-label="Canal">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="todos">Todos los canales</SelectItem>
-          <SelectItem value="whatsapp">WhatsApp</SelectItem>
-          <SelectItem value="webchat">Chat del sitio</SelectItem>
-          <SelectItem value="instagram">Instagram</SelectItem>
-          <SelectItem value="messenger">Messenger</SelectItem>
-          <SelectItem value="importado">Importados</SelectItem>
-          <SelectItem value="manual">Agregados a mano</SelectItem>
-        </SelectContent>
-      </Select>
-      <Select value={permisoFiltro} onValueChange={(valor) => { setPermisoFiltro(valor); firstPage(); }}>
-        <SelectTrigger className="h-9 w-full bg-field text-sm sm:w-48" aria-label="Permiso">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="todos">Cualquier permiso</SelectItem>
-          <SelectItem value="puede">Se le puede escribir</SelectItem>
-          <SelectItem value="sin_permiso">Sin permiso</SelectItem>
-          <SelectItem value="baja">Se dio de baja</SelectItem>
-        </SelectContent>
-      </Select>
+      <div className={estilos.selectores}>
+        <Select value={origen} onValueChange={(valor) => { setOrigen(valor); firstPage(); }}>
+          <SelectTrigger className={estilos.filtro} aria-label="Canal"><SelectValue /></SelectTrigger>
+          <SelectContent className={estilos.opciones}>
+            <SelectItem value="todos">Todos los canales</SelectItem>
+            <SelectItem value="whatsapp">WhatsApp</SelectItem>
+            <SelectItem value="webchat">Chat del sitio</SelectItem>
+            <SelectItem value="instagram">Instagram</SelectItem>
+            <SelectItem value="messenger">Messenger</SelectItem>
+            <SelectItem value="importado">Importados</SelectItem>
+            <SelectItem value="manual">Agregados a mano</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={permisoFiltro} onValueChange={(valor) => { setPermisoFiltro(valor); firstPage(); }}>
+          <SelectTrigger className={estilos.filtro} aria-label="Permiso"><SelectValue /></SelectTrigger>
+          <SelectContent className={estilos.opciones}>
+            <SelectItem value="todos">Cualquier permiso</SelectItem>
+            <SelectItem value="puede">Se le puede escribir</SelectItem>
+            <SelectItem value="sin_permiso">Sin permiso</SelectItem>
+            <SelectItem value="baja">Se dio de baja</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
     </div>
   );
+  const herramientas = (
+    <>
+      {filtros}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="secundario" size="chico" className={estilos.exportar}>
+            <Download aria-hidden="true" /> Exportar <ChevronDown className={estilos.chevron} aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className={estilos.menuExportar}>
+          <DropdownMenuItem className={estilos.formato} disabled={exportando || items?.length === 0} onSelect={() => void exportarXlsx()}>
+            <FileSpreadsheet aria-hidden="true" />
+            {exportando ? 'Armando el archivo…' : 'Exportar a Excel'}
+          </DropdownMenuItem>
+          <DropdownMenuItem className={estilos.formato} disabled={exportando || items?.length === 0} onSelect={() => void exportar()}>
+            <FileText aria-hidden="true" />
+            Exportar en CSV
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
   const hayFiltroDeLista = origen !== 'todos' || permisoFiltro !== 'todos';
-  const quitarFiltros = () => { setQ(''); setOrigen('todos'); setPermisoFiltro('todos'); firstPage(); };
+  function limpiarBusqueda() {
+    setQ('');
+    firstPage();
+    buscador.current?.focus();
+  }
+  function quitarFiltros() {
+    setOrigen('todos');
+    setPermisoFiltro('todos');
+    limpiarBusqueda();
+  }
+  const estadoLista = filas.length > 0 ? undefined : loading ? (
+    <div className={estilos.carga} role="status">
+      <span className="sr-only">Cargando contactos</span>
+      <Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" />
+    </div>
+  ) : resultado.estado === 'error' ? (
+    <div className={estilos.error}>
+      <div role="status">
+        <p>{resultado.aviso.texto}</p>
+        {resultado.aviso.rastro && <p className="dato text-rotulo">{resultado.aviso.rastro}</p>}
+      </div>
+      <Button variant="fantasma" size="chico" onClick={() => {
+        setRevision((actual) => actual + 1);
+        buscador.current?.focus();
+      }}>Reintentar</Button>
+    </div>
+  ) : (
+    <EstadoVacio compacto className={estilos.vacio}
+      titulo={hayFiltroDeLista ? 'Nadie con esos filtros' : termino ? `Nada con “${termino}”` : 'Aquí empieza tu cartera de contactos'}
+      descripcion={hayFiltroDeLista
+        ? 'Prueba con otro canal o permiso, o quítalos para ver a toda la cartera.'
+        : termino ? 'Prueba con el teléfono o con parte del nombre.'
+          : 'Cada persona que escriba aparece aquí con su historia. Si ya tienes una planilla, impórtala para empezar.'}
+      accion={hayFiltroDeLista
+        ? { etiqueta: 'Quitar filtros', onClick: quitarFiltros }
+        : termino ? { etiqueta: 'Limpiar búsqueda', onClick: limpiarBusqueda }
+          : { etiqueta: 'Importar contactos', href: '/contactos/importar' }}
+    />
+  );
   return (
     <section className={estilos.pagina} data-densidad="densa">
       <EncabezadoDePagina titulo="Contactos" className={estilos.cabecera} accion={
-        <div className="flex flex-wrap items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="secundario" size="chico">Importar o exportar <ChevronDown size={15} aria-hidden="true" /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className={estilos.menuExportar}>
-              <DropdownMenuItem asChild>
-                <Link href="/contactos/importar" className={estilos.formato}>
-                  <Upload className="mr-2 size-4 text-muted" aria-hidden strokeWidth={1.5} />
-                  Importar desde una planilla
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={exportando || items?.length === 0} onSelect={() => void exportarXlsx()}>
-                <Download className="mr-2 size-4 text-muted" aria-hidden strokeWidth={1.5} />
-                {exportando ? 'Armando el archivo…' : 'Exportar a Excel'}
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={exportando || items?.length === 0} onSelect={() => void exportar()}>
-                <Download className="mr-2 size-4 text-muted" aria-hidden strokeWidth={1.5} />
-                Exportar en CSV
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+        <div className={estilos.accionesCabecera}>
+          <Link className={estilos.enlaceImportar} href="/contactos/importar">
+            <Upload aria-hidden="true" /> Importar CSV
+          </Link>
           <Button variant="primario" size="chico" onClick={() => { setExito(null); setNuevoAbierto(true); }}>
             <Plus size={15} aria-hidden="true" /><span>Nuevo contacto</span>
           </Button>
@@ -249,50 +370,45 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
           {exito}
         </AvisoResultado>
       )}
-      {aviso && (
-        <AvisoResultado tono="error">
-          {aviso}
-          {items === null && <Button variant="fantasma" size="chico" onClick={() => void cargar()}>Reintentar</Button>}
-        </AvisoResultado>
-      )}
+      {avisoExportacion && <AvisoResultado tono="error">
+        {avisoExportacion.texto}
+        {avisoExportacion.rastro && <span className="dato block text-rotulo">{avisoExportacion.rastro}</span>}
+      </AvisoResultado>}
       <div className={estilos.tabla}>
-      {items === null ? (
-        <>
-          {filaDeFiltros('mt-4')}
-          {!aviso && <div className="mt-4 flex flex-col gap-2" role="status">
-            <span className="sr-only">Cargando contactos</span>
-            <Skeleton className="h-12" /><Skeleton className="h-12" />
-          </div>}
-        </>
-      ) : items.length === 0 ? (
-        <>
-          {filaDeFiltros('mt-4')}
-          {/* Tres vacíos distintos (#509, #1395): con filtro de canal o
-              permiso, solo con búsqueda, y la cartera vacía de verdad. Cada
-              uno dice qué pasó y ofrece la salida que corresponde. */}
-          <EstadoVacio compacto className={estilos.vacio}
-            titulo={hayFiltroDeLista ? 'Nadie con esos filtros' : q.trim() ? `Nada con “${q.trim()}”` : 'Aquí empieza tu cartera de contactos'}
-            descripcion={hayFiltroDeLista
-              ? 'Prueba con otro canal o permiso, o quítalos para ver a toda la cartera.'
-              : q.trim() ? 'Prueba con el teléfono o con parte del nombre.'
-                : 'Cada persona que escriba aparece aquí con su historia. Si ya tienes una planilla, impórtala para empezar.'}
-            accion={hayFiltroDeLista
-              ? { etiqueta: 'Quitar filtros', onClick: quitarFiltros }
-              : q.trim() ? { etiqueta: 'Limpiar búsqueda', onClick: () => { setQ(''); firstPage(); } }
-                : { etiqueta: 'Importar contactos', href: '/contactos/importar' }}
-          />
-        </>
-      ) : (
-        <DataTable label="Contactos" columns={columns} rows={items} sorting={sorting}
-          onSort={(sort) => { setSorting(sort); firstPage(); }} selection={selection} onSelection={setSelection}
-          nextCursor={cursor} loading={loading} mobileColumns={['name']} canPrevious={history.length > 0}
-          herramientas={filaDeFiltros()}
-          onNext={() => { if (cursor) { setHistory((h) => [...h, currentCursor]); setCurrentCursor(cursor); setSelection({}); } }}
-          onPrevious={() => { setCurrentCursor(history.at(-1)); setHistory((h) => h.slice(0, -1)); setSelection({}); }}>
-          <EtiquetarSeleccion tenant={tenant} contactIds={items.filter((c) => selection[c.id]).map((c) => c.id)} onDone={() => setSelection({})} />
-        </DataTable>
-      )}
+        <AccionesDeFila.Provider value={{ abierto: contactoDelMenu?.id, alternar: alternarMenu }}>
+          <DataTable label="Contactos" columns={COLUMNAS} rows={filas} sorting={sorting}
+            onSort={(sort) => { setSorting(sort); firstPage(); }} selection={selection} onSelection={setSelection}
+            nextCursor={cursor} loading={loading} mobileColumns={COLUMNAS_COMPACTAS} canPrevious={history.length > 0}
+            initialColumnVisibility={COLUMNAS_INICIALES} compactBelow={610} placeholder={estadoLista}
+            herramientas={herramientas} onRowContextMenu={abrirConClicDerecho} onRowKeyDown={abrirConTeclado}
+            onNext={() => {
+              if (!cursor || loading) return;
+              setHistory((h) => [...h, currentCursor]);
+              setCurrentCursor(cursor);
+              setSelection({});
+              setMenu(null);
+            }}
+            onPrevious={() => {
+              if (loading) return;
+              setCurrentCursor(history.at(-1));
+              setHistory((h) => h.slice(0, -1));
+              setSelection({});
+              setMenu(null);
+            }}
+          >
+            <EtiquetarSeleccion tenant={tenant} contactIds={seleccionados}
+              className={estilos.editorEtiquetas} classNameOpciones={estilos.opciones}
+              onDone={() => setSelection((actual) => actual === selection ? {} : actual)} />
+          </DataTable>
+        </AccionesDeFila.Provider>
       </div>
+      <MenuDeContacto acciones={menu && contactoDelMenu ? {
+        contacto: contactoDelMenu,
+        anclaje: menu,
+        seleccionado: !!selection[contactoDelMenu.id],
+        onCambiarSeleccion: () => setSelection((actual) => ({ ...actual, [contactoDelMenu.id]: !actual[contactoDelMenu.id] })),
+        onCerrar: () => setMenu((actual) => actual === menu ? null : actual),
+      } : null} />
       <DialogoNuevoContacto
         abierto={nuevoAbierto}
         onCerrar={() => setNuevoAbierto(false)}
@@ -301,7 +417,7 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
           setExito(nombre ? `${nombre} quedó en tu cartera.` : 'El contacto quedó en tu cartera.');
           // A la primera página: el nuevo contacto es lo que acaba de pasar.
           firstPage();
-          void cargar();
+          setRevision((actual) => actual + 1);
         }}
       />
     </section>

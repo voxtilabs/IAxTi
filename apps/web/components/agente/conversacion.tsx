@@ -13,7 +13,7 @@
  */
 import { useEffect, useState, type RefObject } from 'react';
 import dynamic from 'next/dynamic';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, ArrowUpRight } from 'lucide-react';
 import {
   AvisoResultado,
   Badge,
@@ -106,7 +106,11 @@ const NOMBRE_DEL_PASO: Record<string, string> = {
   'agents.list': 'Revisé tus asistentes',
 };
 
-export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio?: RefObject<HTMLTextAreaElement | null> }) {
+export function Conversacion({ alto, campoPropio, flotante = false }: {
+  alto?: string;
+  campoPropio?: RefObject<HTMLTextAreaElement | null>;
+  flotante?: boolean;
+}) {
   const {
     turnos, texto, setTexto, pensando, aplicando, abriendoHilo, aviso, sugerencias,
     pedirSugerencias, preguntar, resolver, campo, iaRota,
@@ -146,7 +150,7 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
     <>
       {/* `alto` lo decide quien la monta (#1135): en el popup es una ventana
           con tope, en la pantalla del asistente es TODO lo que queda. */}
-      <Conversation className={alto ?? 'min-h-[220px]'}>
+      <Conversation className={alto ?? (flotante ? 'min-h-0' : 'min-h-[220px]')}>
         {/* Centrado cuando no hay nada dicho todavía (#1135). Con el chat a
             pantalla completa, el saludo pegado arriba y 600 px de nada debajo
             se lee como contenido que no cargó. Va en `ConversationContent` y
@@ -160,7 +164,7 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
           scrollClassName="iaxti-asistente-desplazamiento"
           className={cn(
             'mx-auto w-full max-w-hilo',
-            turnos.length === 0 ? 'h-full justify-center' : undefined,
+            turnos.length === 0 && !flotante ? 'h-full justify-center' : undefined,
           )}
         >
             {turnos.length === 0 && !iaRota && (
@@ -168,28 +172,30 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
               // pulido): flotando sueltos sobre el vacío se leían como texto
               // de sistema; con la superficie, es la tarjeta que invita a
               // escribir.
-              <div className="flex flex-col gap-3 rounded-tarjeta border border-line bg-raised p-5">
-                <p className="text-cuerpo text-body">
+              <div className={cn('flex min-w-0 flex-col gap-3', !flotante && 'rounded-tarjeta border border-line bg-raised p-5')}>
+                {flotante && <p className="text-lg font-semibold text-ink">¿En qué te ayudo?</p>}
+                {(!flotante || sinAsistentes) && <p className="text-cuerpo text-body">
                   {sinAsistentes
                     ? 'Cuéntame a qué se dedica tu negocio y te armo un asistente que conteste por ti. Antes de que hable con alguien, lo apruebas.'
                     : 'Dime qué necesitas en tus palabras. Puedo revisar cómo va tu negocio, dejar reglas que trabajen solas, armar tus embudos o cambiar cómo atiendes.'}
-                </p>
+                </p>}
                 {/* Mismo largo y alineadas a la izquierda (#1169): con el
                     ancho del texto, tres de largo distinto en columna se leen
                     como una lista rota. Campo y no pastilla, con `h-auto`
                     para que una sugerencia larga crezca en alto (#1344) en
                     vez de partirse en dos líneas centradas. */}
-                <ul className="grid gap-2 sm:grid-cols-2">
+                <ul className={flotante ? 'iaxti-asistente-sugerencias flex flex-col gap-1' : 'grid gap-2 sm:grid-cols-2'}>
                   {(sugerencias ?? []).map((e) => (
                     <li key={e}>
                       <Button
-                        variant="secundario"
+                        variant={flotante ? 'fantasma' : 'secundario'}
                         size="chico"
                         disabled={abriendoHilo}
-                        className="h-auto justify-start rounded-campo py-2 text-left"
+                        className={cn('h-auto rounded-campo py-2 text-left', flotante ? 'w-full justify-between' : 'justify-start')}
                         onClick={() => void preguntar(e, entrada.current)}
                       >
-                        {e}
+                        <span className="min-w-0 whitespace-normal">{e}</span>
+                        {flotante && <ArrowUpRight className="size-3.5 shrink-0 text-muted" aria-hidden="true" />}
                       </Button>
                     </li>
                   ))}
@@ -287,7 +293,7 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
 
         {/* `px-4` en angosto (#1133): con `px-6` fijos, el relleno del panel
             más el del compositor dejaban al campo ~130 px a 360. */}
-        <div className="iaxti-asistente-pie flex flex-col gap-2 border-t border-line px-4 py-4 sm:px-6">
+        <div className="iaxti-asistente-pie flex shrink-0 flex-col gap-2 border-t border-line px-4 py-3 sm:px-6">
           {abriendoHilo && <p className="mx-auto w-full max-w-hilo ayuda" role="status">Abriendo conversación…</p>}
           {/* Con su rastro (#788): un error sin `code · requestId` deja a la
               persona sin nada que pegar al pedir ayuda. Mismo patrón que la
@@ -312,7 +318,7 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
               campo de escribir queda más ancho y el eje de la pantalla se
               parte al medio. */}
           <form
-            className="mx-auto flex w-full max-w-hilo flex-col items-stretch gap-2 sm:flex-row sm:items-end"
+            className={cn('mx-auto flex w-full max-w-hilo gap-2', flotante ? 'items-end' : 'flex-col items-stretch sm:flex-row sm:items-end')}
             onSubmit={(e) => {
               e.preventDefault();
               void preguntar(texto, entrada.current);
@@ -332,7 +338,7 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
               }}
               placeholder={iaRota ? '' : 'Pídele lo que necesitas'}
               aria-label="Pídele algo a IAxTi"
-              className="max-h-32 resize-none"
+              className="min-w-0 max-h-32 resize-none"
             />
             {/* Sin placeholder cuando está muerto (#1326): un campo que no
                 acepta texto no invita, y el mensaje de qué hacer ya lo da la
@@ -346,7 +352,9 @@ export function Conversacion({ alto, campoPropio }: { alto?: string; campoPropio
             {/* Con la IA rota el campo NO invita (#1326): el texto no entra,
                 el botón está apagado, y la señal de arriba lleva a configurar.
                 La misma regla de siempre: si no puede, no ofrece. */}
-            <Button type="submit" size="icono" aria-label={pensando ? 'Pidiendo…' : 'Pedir'} disabled={iaRota || pensando || abriendoHilo || !texto.trim()}>
+            <Button type="submit" size="icono" variant={flotante ? 'fantasma' : 'primario'}
+              className={flotante ? 'iaxti-asistente-enviar' : undefined}
+              aria-label={pensando ? 'Pidiendo…' : 'Pedir'} disabled={iaRota || pensando || abriendoHilo || !texto.trim()}>
               {pensando ? <Loader size={16} /> : <ArrowUp size={18} aria-hidden />}
             </Button>
           </form>

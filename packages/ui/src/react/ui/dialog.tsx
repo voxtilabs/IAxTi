@@ -17,7 +17,7 @@ export const DialogContent = forwardRef<
 >(function DialogContent({ className, overlayClassName, children, ...props }, ref) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={cn('fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--text)_45%,transparent)]', overlayClassName)} />
+      <DialogPrimitive.Overlay className={cn('fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--text)_45%,transparent)]', overlayClassName ?? 'pulso-dialog-velo')} />
       <DialogPrimitive.Content
         ref={ref}
         className={cn(

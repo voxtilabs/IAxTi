@@ -88,11 +88,13 @@ type Vista = 'redactar' | 'previa' | 'resultado';
 export function EscribirleAVarios({
   abierto,
   onCerrar,
+  devolverFoco,
   etiquetas,
   onTermino,
 }: {
   abierto: boolean;
   onCerrar: () => void;
+  devolverFoco?: () => void;
   /** Las etiquetas del negocio, del arranque del shell. */
   etiquetas: Array<{ id: string; name: string }>;
   /** Para refrescar la bandeja cuando el envío ya salió. */
@@ -204,7 +206,13 @@ export function EscribirleAVarios({
         else alAbrirDeNuevo();
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto sm:max-w-lg"
+        onCloseAutoFocus={devolverFoco && ((e) => {
+          e.preventDefault();
+          devolverFoco();
+        })}
+      >
         <DialogTitle>Escribirle a varios</DialogTitle>
         <DialogDescription>
           El mismo texto para las conversaciones de WhatsApp que escribieron en las últimas 24 horas.

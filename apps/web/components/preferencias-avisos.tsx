@@ -2,14 +2,16 @@
 
 import { AvisoResultado, Checkbox, EncabezadoDePagina } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Badge, Skeleton, useSession } from '@iaxti/ui/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, Mail, MessageCircle, Smartphone } from 'lucide-react';
+import { Badge, Button, Skeleton, useSession } from '@iaxti/ui/react';
 // Las dos: `useSelectedTenant` para el render —que tiene que seguir al
 // selector y no puede leer `localStorage` mientras dibuja— y `selectedTenant`
 // suelto para los manejadores, donde se lee en el momento de la acción y
 // siempre es el valor vigente (#789).
 import { selectedTenant, useSelectedTenant } from './tenant-switcher';
-import { apiFetch, mensajeDeError } from '../lib/api';
+import { apiFetch, avisoDe, mensajeDeError, type Aviso } from '../lib/api';
+import estilos from './preferencias-avisos.module.css';
 
 // Preferencias de avisos (#55): cada quien elige por tipo y canal; las
 // críticas quedan bloqueadas para quien administra.
@@ -24,13 +26,12 @@ interface PrefDto {
   whatsappNoAplica: boolean;
 }
 
-/** La casilla lleva su nombre al lado: «Campana» no se entiende (#1410). */
-const ETIQUETAS_DE_CANAL: Record<'campana' | 'correo' | 'push' | 'whatsapp', string> = {
-  campana: 'Aviso',
-  correo: 'Correo',
-  push: 'Celular',
-  whatsapp: 'WhatsApp',
-};
+const CANALES = [
+  { campo: 'campana', nombre: 'Aviso', Icono: Bell },
+  { campo: 'correo', nombre: 'Correo', Icono: Mail },
+  { campo: 'push', nombre: 'Celular', Icono: Smartphone },
+  { campo: 'whatsapp', nombre: 'WhatsApp', Icono: MessageCircle },
+] as const;
 
 const NOMBRES: Record<string, string> = {
   conversacion_sin_dueno: 'Conversación nueva sin dueño',
@@ -213,16 +214,18 @@ function PermisoPush() {
   if (estado === 'cargando' || estado === 'no_disponible') return null;
   if (estado === 'no_pudimos') {
     return (
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-4">
+      <section className={estilos.dispositivo} aria-label="Avisos en este dispositivo">
+        <h2><Smartphone aria-hidden /> Avisos en este dispositivo</h2>
         <p className="text-sm text-body">
           No pudimos preguntarle al servidor si este dispositivo puede recibir avisos. Vuelve a
           cargar la página; si sigue igual, avísanos.
         </p>
-      </div>
+      </section>
     );
   }
   return (
-    <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-4">
+    <section className={estilos.dispositivo} aria-label="Avisos en este dispositivo">
+      <h2><Smartphone aria-hidden /> Avisos en este dispositivo</h2>
       <p className="text-sm text-body">
         {estado === 'activo'
           ? 'Este navegador ya recibe avisos aunque tengas IAxTi cerrado.'
@@ -265,7 +268,7 @@ function PermisoPush() {
         </div>
       )}
       {aviso && <p className="mt-2 text-sm text-warn-text">{aviso}</p>}
-    </div>
+    </section>
   );
 }
 
@@ -296,23 +299,34 @@ interface SaludPushDto {
 }
 
 export function PreferenciasAvisos() {
-  const { session, config } = useSession();
   const tenant = useSelectedTenant();
+  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
+  return <AvisosDelNegocio key={tenant} tenant={tenant} />;
+}
+
+function AvisosDelNegocio({ tenant }: { tenant: string }) {
+  const { session, config } = useSession();
   const [prefs, setPrefs] = useState<PrefDto[] | null>(null);
+  const [errorCarga, setErrorCarga] = useState<Aviso | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const enCurso = useRef(new Set<string>());
+  const [guardando, setGuardando] = useState<string[]>([]);
 
   const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
+    if (!session) return;
+    setErrorCarga(null);
     try {
       setPrefs(await apiFetch<PrefDto[]>(config, session, tenant, '/notifications/preferences'));
     } catch (err) {
-      setAviso(mensajeDeError(err));
+      setErrorCarga(avisoDe(err));
     }
   }, [config, session, tenant]);
   useEffect(() => void cargar(), [cargar]);
 
-  async function guardar(pref: PrefDto, campo: 'campana' | 'correo' | 'push' | 'whatsapp', valor: boolean) {
-    if (!session || !tenant) return;
+  async function guardar(pref: PrefDto, campo: (typeof CANALES)[number]['campo'], valor: boolean) {
+    if (!session || enCurso.current.has(pref.type)) return;
+    enCurso.current.add(pref.type);
+    setGuardando([...enCurso.current]);
     setAviso(null);
     const nueva = { ...pref, [campo]: valor };
     setPrefs((prev) => prev?.map((p) => (p.type === pref.type ? nueva : p)) ?? null);
@@ -329,72 +343,82 @@ export function PreferenciasAvisos() {
       });
     } catch (err) {
       setAviso(mensajeDeError(err));
-      await cargar();
+      setPrefs((prev) => prev?.map((p) => p.type === pref.type ? pref : p) ?? null);
+    } finally {
+      enCurso.current.delete(pref.type);
+      setGuardando([...enCurso.current]);
     }
   }
 
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
-  if (!prefs) return <div className="max-w-xl"><Skeleton className="h-40" /></div>;
-
   return (
-    <div className="max-w-xl">
+    <div className={estilos.pagina}>
       <EncabezadoDePagina
-        rotulo="Notificaciones"
         titulo="Qué avisos recibes"
+        apoyo="Elige dónde te enteras de cada cosa. Aviso aparece en la campana, Correo en tu email y Celular también te avisa con IAxTi cerrado. WhatsApp se reserva para lo crítico."
       />
-      <p className="mt-1 text-sm text-body">
-        Elige dónde te enteras de cada cosa. <strong className="font-medium text-ink">Aviso</strong> te
-        avisa aquí dentro, <strong className="font-medium text-ink">Correo</strong> a tu email,{' '}
-        <strong className="font-medium text-ink">Celular</strong> aunque tengas IAxTi cerrado, y{' '}
-        <strong className="font-medium text-ink">WhatsApp</strong> solo manda lo crítico, a tu número del perfil.
-      </p>
 
-      {aviso && (
-        <AvisoResultado>
-          {aviso}
-        </AvisoResultado>
-      )}
+      {aviso && <AvisoResultado persistente>{aviso}</AvisoResultado>}
 
-      {/* Filas, no tabla (#1410): a 390 px la tabla cortaba la columna de
-          WhatsApp — `overflow-hidden` la escondía y no había forma de verla ni
-          de usarla. Cada aviso es una fila con sus cuatro casillas al lado, que
-          es como se lee en el celular sin esconder nada. */}
-      <ul className="mt-6 flex flex-col gap-3">
-        {prefs.map((p) => (
-          <li key={p.type} className="rounded-tarjeta border border-line bg-raised p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 text-sm font-medium text-ink">{NOMBRES[p.type] ?? p.type}</span>
-              {p.bloqueada && <Badge role="warn">Crítico</Badge>}
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-6">
-              {(['campana', 'correo', 'push', 'whatsapp'] as const).map((campo) => {
-                const sinWhatsApp = campo === 'whatsapp' && p.whatsappNoAplica;
+      {errorCarga ? (
+        <div className={estilos.error}>
+          <p role="alert">
+            {errorCarga.texto}
+            {errorCarga.rastro && <span className="dato mt-1 block break-all text-rotulo">{errorCarga.rastro}</span>}
+          </p>
+          <Button variant="secundario" size="chico" onClick={() => void cargar()}>Reintentar</Button>
+        </div>
+      ) : !prefs ? (
+        <div role="status" aria-label="Cargando preferencias de avisos"><Skeleton className="h-40" /></div>
+      ) : prefs.length === 0 ? (
+        <p className="text-dato text-muted">Las preferencias aparecerán aquí cuando haya avisos disponibles.</p>
+      ) : (
+        <>
+          <table className={estilos.tabla} aria-label="Preferencias por tipo de aviso y canal" aria-describedby="avisos-nota">
+            <thead>
+              <tr>
+                <th scope="col">Tipo de aviso</th>
+                {CANALES.map(({ campo, nombre, Icono }) => (
+                  <th key={campo} scope="col" className={estilos.canal} title={nombre}>
+                    <span className={estilos.cabeceraCanal}><Icono aria-hidden /><span>{nombre}</span></span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {prefs.map((p) => {
+                const nombre = NOMBRES[p.type] ?? p.type;
+                const ocupado = guardando.includes(p.type);
                 return (
-                  <label key={campo} className="flex items-center gap-2 text-sm text-body">
-                    {sinWhatsApp ? (
-                      <span className="text-muted" title="Por WhatsApp solo salen los avisos críticos">
-                        —
-                      </span>
-                    ) : (
-                      <Checkbox
-                        checked={p[campo]}
-                        disabled={p.bloqueada && campo !== 'push' && campo !== 'whatsapp'}
-                        onCheckedChange={(marcado) => void guardar(p, campo, marcado === true)}
-                      />
-                    )}
-                    {ETIQUETAS_DE_CANAL[campo]}
-                  </label>
+                  <tr key={p.type} aria-busy={ocupado || undefined}>
+                    <th scope="row"><span className={estilos.nombreAviso}>
+                      {nombre}
+                      {p.bloqueada && <Badge role="warn">Crítico</Badge>}
+                    </span></th>
+                    {CANALES.map(({ campo, nombre: canal }) => (
+                      <td key={campo} className={estilos.canal}>
+                        {campo === 'whatsapp' && p.whatsappNoAplica ? (
+                          <><span aria-hidden>—</span><span className="sr-only">No aplica</span></>
+                        ) : (
+                          <label className={estilos.casilla}>
+                            <Checkbox aria-label={`${canal} para ${nombre}`} checked={p[campo]}
+                              aria-disabled={ocupado || undefined}
+                              disabled={p.bloqueada && campo !== 'push' && campo !== 'whatsapp'}
+                              onCheckedChange={(marcado) => void guardar(p, campo, marcado === true)} />
+                          </label>
+                        )}
+                      </td>
+                    ))}
+                  </tr>
                 );
               })}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-3 text-xs text-muted">
-        Los avisos críticos para quien administra no se pueden silenciar en aviso ni correo:
-        protegen el negocio.
-      </p>
-      <PermisoPush />
+            </tbody>
+          </table>
+          <p id="avisos-nota" className={estilos.nota}>
+            Quien administra recibe los avisos críticos en la campana y por correo. Los avisos críticos de WhatsApp llegan al número de tu perfil.
+          </p>
+        </>
+      )}
+      {prefs && <PermisoPush />}
     </div>
   );
 }
