@@ -243,9 +243,10 @@ function EmpresasDelNegocio({ tenant }: { tenant: string }) {
         ) : (
           <EstadoVacio
             compacto
+            conMarca
             className={estilos.vacio}
             titulo="Todavía no hay empresas"
-            descripcion="Acá vas a ver las empresas de tus contactos."
+            descripcion="Agrupa los contactos de una misma organización."
             accion={{ etiqueta: 'Crear la primera', onClick: () => campoEmpresa.current?.focus() }}
             pideleAIAxTi="¿Para qué me sirve agrupar mis contactos por empresa?"
           />

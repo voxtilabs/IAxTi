@@ -1,7 +1,14 @@
+:global(html):has(.portada),
+:global(body):has(.portada) {
+  scrollbar-gutter: auto;
+}
+
 :global(.pulso-content.iaxti-contenido-inicio):has(.portada) {
+  display: flex;
   width: auto;
   max-width: none;
   flex: 1;
+  flex-direction: column;
   margin: 8px 8px 8px 0;
   padding: 0;
 }
@@ -68,7 +75,7 @@
 
 .saludo h1 {
   color: var(--text);
-  font-family: inherit;
+  font-family: Geist, Inter, system-ui, sans-serif;
   font-size: clamp(28px, 6cqi, 45px);
   font-weight: 650;
   letter-spacing: -0.045em;
@@ -77,7 +84,7 @@
 }
 
 .saludo p {
-  max-width: 44ch;
+  max-inline-size: 30rem;
   margin-inline: auto;
   color: var(--text-muted);
   font-size: clamp(13px, 2.05cqi, 16px);
@@ -398,13 +405,107 @@
   display: none;
 }
 
-.resumen > :global(.grid) {
-  grid-template-columns: minmax(0, 1fr);
+.widgets {
+  display: grid;
+  gap: 12px;
 }
 
-.resumen > :global(.grid) > section {
-  padding: 12px;
-  box-shadow: none;
+.widget {
+  min-width: 0;
+  padding-block: 12px 6px;
+  border-block-start: 1px solid var(--border);
+}
+
+.widgetTitulo,
+.widgetFila,
+.widgetEnlace,
+.tiempoWidget,
+.widgetAlDia {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.widgetTitulo {
+  margin-block-end: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.widgetFila,
+.widgetEnlace {
+  min-height: 44px;
+  padding-inline: 3px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+:is(.widgetFila, .widgetEnlace):hover { background: var(--bg-rest); }
+
+.widget :is(svg, .flechaWidget) {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--text-muted);
+  stroke-width: 1.7;
+}
+
+.avatarWidget {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--action) 12%, var(--panel));
+  color: var(--text-body);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.tiempoWidget,
+.widgetEnlace > .flechaWidget { margin-inline-start: auto; }
+.tiempoWidget { flex: none; font-size: 12px; }
+.widget .tiempoWidget, .widget .tiempoWidget svg { color: var(--warn-text); }
+.widget .widgetAlDia svg { color: var(--good-text); }
+.widgetAlDia { color: var(--text-muted); font-size: 12px; }
+
+.widgetMetricas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 8px;
+  padding-block: 9px;
+  border-block: 1px solid var(--border);
+}
+
+.widgetMetricas > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.widgetMetricas > div + div {
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border);
+}
+
+.widgetMetricas dt {
+  order: 1;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.widgetMetricas dd {
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .accesoGuia {

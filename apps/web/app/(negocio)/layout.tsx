@@ -7,5 +7,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function LayoutNegocio({ children }: { children: ReactNode }) {
   const nav = await navDesdeLaApi(internalApiUrl());
-  return <AppShell config={publicConfig()} nav={nav}>{children}</AppShell>;
+  const config = publicConfig();
+  const demoLocal = config.env === 'local' && process.env.IAXTI_LOGIN_DEV === '1';
+  return <AppShell config={config} nav={nav} demoLocal={demoLocal}>{children}</AppShell>;
 }

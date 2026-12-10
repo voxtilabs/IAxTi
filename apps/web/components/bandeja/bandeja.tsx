@@ -2,19 +2,21 @@
 
 import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, CircleHelp, ListFilter, Search, Send, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDownNarrowWide, ArrowDownWideNarrow, Bell, Check, CircleHelp, Clock3,
+  Flag, Inbox, List, Search, Send, SlidersHorizontal, UserRound,
+} from 'lucide-react';
 import {
   Button, Dialog, DialogContent, DialogTitle, DialogDescription, toast,
-  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
   EstadoVacio,
   Badge,
-  IconoReloj,
   Input,
   Skeleton,
   cn,
   useSession,
-  nombreCanal,
+  iniciales,
   nombreVisible,
 } from '@iaxti/ui/react';
 import { estaEscribiendo } from '../../lib/teclado';
@@ -47,21 +49,6 @@ import { useFichaVisible } from './ficha-visible';
 import { CanalBandeja } from './canal-bandeja';
 import styles from './bandeja.module.css';
 
-/**
- * La hora del último mensaje, corta (Mesón, #1346): «14:06» si fue hoy y
- * «13-11» si no. Una lista de trabajo se lee por recencia, y la fecha larga
- * se comía el ancho del nombre.
- */
-function horaCorta(iso: string | null, ahora: Date = new Date()): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  const mismoDia = d.toDateString() === ahora.toDateString();
-  return mismoDia
-    ? d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    : d.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit' });
-}
-
 // La bandeja de tres paneles (SPEC §11/§29, #37): lista sobre --bg-raised,
 // chat sobre --bg, ficha sobre --bg-raised. En celular, tres pantallas
 // apiladas navegables. Realtime por broadcast: el socket avisa (solo ids)
@@ -69,15 +56,43 @@ function horaCorta(iso: string | null, ahora: Date = new Date()): string | null 
 
 type Vista = 'todas' | 'mi_cola' | 'sin_responder';
 type Pane = 'lista' | 'chat' | 'ficha';
+type OrdenHilos = 'original' | 'recientes' | 'antiguos' | 'espera';
+
+const ANCHO_LISTA_Y_CHAT = '(min-width: 1190px)';
+const ANCHO_DETALLES_Y_CHAT = '(min-width: 1024px)';
+const FECHA_DE_MENSAJE = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' });
 type Busqueda =
   | { estado: 'cargando'; consulta: string }
   | { estado: 'lista'; consulta: string; hits: BusquedaHit[] }
   | { estado: 'error'; consulta: string; aviso: Aviso };
-const COLAS: ReadonlyArray<{ id: Vista; titulo: string }> = [
-  { id: 'todas', titulo: 'Todas' },
-  { id: 'mi_cola', titulo: 'Mi cola' },
-  { id: 'sin_responder', titulo: 'Sin responder' },
-];
+const COLAS = [
+  { id: 'todas', titulo: 'Todas', icono: Inbox },
+  { id: 'mi_cola', titulo: 'Mi cola', icono: UserRound },
+  { id: 'sin_responder', titulo: 'Sin responder', icono: Clock3 },
+] as const;
+
+const ORDENES = [
+  { id: 'original', titulo: 'Orden original', icono: List },
+  { id: 'recientes', titulo: 'Más recientes', icono: ArrowDownWideNarrow },
+  { id: 'antiguos', titulo: 'Más antiguos', icono: ArrowDownNarrowWide },
+  { id: 'espera', titulo: 'Mayor espera', icono: Clock3 },
+] as const;
+
+function ordenarHilos(items: ConversacionItem[] | null, orden: OrdenHilos) {
+  if (!items || orden === 'original') return items;
+  function valor(hilo: ConversacionItem) {
+    if (orden === 'espera') return hilo.unansweredSeconds;
+    const fecha = Date.parse(hilo.lastMessageAt ?? '');
+    return Number.isFinite(fecha) ? fecha : null;
+  }
+  return [...items].sort((primero, segundo) => {
+    const a = valor(primero);
+    const b = valor(segundo);
+    if (a === null) return b === null ? 0 : 1;
+    if (b === null) return -1;
+    return orden === 'antiguos' ? a - b : b - a;
+  });
+}
 
 interface SinSugerenciaDto {
   codigo: string;
@@ -203,12 +218,15 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const puedeDifundir = arranque?.permisos?.includes('conversations.broadcast') ?? false;
   const [varios, setVarios] = useState(false);
   const ayudaTrigger = useRef<HTMLButtonElement>(null);
+  const difusionTrigger = useRef<HTMLButtonElement>(null);
   const [ayuda, setAyuda] = useState(false);
   const atajoEnCurso = useRef(false);
   const [vista, setVista] = useState<Vista>('todas');
+  const [orden, setOrden] = useState<OrdenHilos>('original');
   const [lista, setLista] = useState<{ vista: Vista; items: ConversacionItem[] } | null>(null);
   const [errorLista, setErrorLista] = useState<{ vista: Vista; aviso: Aviso } | null>(null);
   const items = lista?.vista === vista ? lista.items : null;
+  const itemsOrdenados = useMemo(() => ordenarHilos(items, orden), [items, orden]);
   const avisoLista = errorLista?.vista === vista ? errorLista.aviso : null;
   const cargaLista = useRef({ enviadas: 0, aplicada: 0 });
   const vistaActual = useRef(vista);
@@ -219,6 +237,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const cargaDetalle = useRef({ enviadas: 0, urgente: 0, ficha: 0 });
   const [limites, setLimites] = useState<LimitesDeAdjunto | null>(null);
   const [mensajes, setMensajes] = useState<Mensaje[] | null>(null);
+  const [estadoMensajes, setEstadoMensajes] = useState<Pieza<Mensaje[]>['estado'] | null>(null);
   // Cuántos trae cada página y si puede haber más. Si la página vino COMPLETA
   // puede haber anteriores; si vino corta, se llegó al principio del hilo. No se
   // cuenta cuántos quedan: sería una consulta sobre meses de mensajes para
@@ -226,6 +245,8 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const [hayAnteriores, setHayAnteriores] = useState(false);
   const [trayendoAnteriores, setTrayendoAnteriores] = useState(false);
   const [pane, setPane] = useState<Pane>('lista');
+  const [accionesDetalle, setAccionesDetalle] = useState<HTMLDivElement | null>(null);
+  const [cabeceraEnDetalles, setCabeceraEnDetalles] = useState(false);
   const [fichaVisible, alternarFicha] = useFichaVisible();
   const [aviso, setAviso] = useState<Aviso | null>(null);
   /** Si el canal de tiempo real está conectado. Arranca en false: todavía no (#1116). */
@@ -238,7 +259,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const [atajos, setAtajos] = useState<QuickReplyDto[]>([]);
   /** Plantillas del negocio; null hasta que alguien abra el selector (#460). */
   const [plantillas, setPlantillas] = useState<PlantillaDto[] | null>(null);
-  const [notas, setNotas] = useState<NotaDto[]>([]);
+  const [notas, setNotas] = useState<Pieza<NotaDto[]> | null>(null);
   const [sugerencia, setSugerencia] = useState<SugerenciaDto | null>(null);
   // Por qué NO hay sugerencia (#436). Sin esto, las cinco causas —sin
   // llave, sin asistente, apagado, sin saldo, todavía trabajando— se ven
@@ -248,6 +269,8 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   // mandan dos recuperaciones del mismo pedido.
   const [reintentando, setReintentando] = useState<string | null>(null);
   const [analisis, setAnalisis] = useState<AnalisisDto | null>(null);
+  const cambiosModo = useRef(new Set<string>());
+  const [modosPendientes, setModosPendientes] = useState<string[]>([]);
   /**
    * Lo de la FICHA, que viene en el mismo arranque y baja por props (#761).
    *
@@ -269,14 +292,67 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   const panelLista = useRef<HTMLElement>(null);
   const panelChat = useRef<HTMLElement>(null);
   const panelFicha = useRef<HTMLElement>(null);
+  const cabeceraLista = useRef<HTMLDivElement>(null);
+  const buscarCampo = useRef<HTMLInputElement>(null);
+  const botonFichaMovil = useRef<HTMLButtonElement>(null);
+  const botonFichaEscritorio = useRef<HTMLButtonElement>(null);
+  const cambiarFocoFicha = useRef<'abrir' | 'cerrar' | null>(null);
   const paneAnterior = useRef(pane);
   useEffect(() => {
+    const consulta = window.matchMedia(ANCHO_LISTA_Y_CHAT);
+    const actualizar = () => setCabeceraEnDetalles(consulta.matches);
+    actualizar();
+    consulta.addEventListener?.('change', actualizar);
+    return () => consulta.removeEventListener?.('change', actualizar);
+  }, []);
+
+  useEffect(() => {
+    const cabecera = cabeceraLista.current;
+    const lista = panelLista.current;
+    if (!cabecera || !lista || typeof ResizeObserver === 'undefined') return;
+    const ajustarScroll = () => {
+      lista.style.setProperty('--bandeja-cabecera-alto', `${cabecera.offsetHeight + 3}px`);
+    };
+    const observador = new ResizeObserver(ajustarScroll);
+    observador.observe(cabecera);
+    return () => observador.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
     const anterior = paneAnterior.current;
     paneAnterior.current = pane;
-    if (anterior === pane || window.matchMedia('(min-width: 1024px)').matches) return;
-    const panel = pane === 'lista' ? panelLista : pane === 'chat' ? panelChat : panelFicha;
-    panel.current?.focus({ preventScroll: true });
+    if (anterior === pane || window.matchMedia(ANCHO_LISTA_Y_CHAT).matches) return;
+    if (pane === 'lista') {
+      const fila = panelLista.current?.querySelector<HTMLButtonElement>('button[data-conversacion][aria-current="true"]');
+      (fila ?? panelLista.current)?.focus({ preventScroll: true });
+      fila?.scrollIntoView({ block: 'nearest' });
+    } else if (anterior === 'ficha' && pane === 'chat' && botonFichaMovil.current) {
+      botonFichaMovil.current.focus({ preventScroll: true });
+    } else {
+      (pane === 'chat' ? panelChat : panelFicha).current?.focus({ preventScroll: true });
+    }
   }, [pane]);
+
+  useLayoutEffect(() => {
+    if (panelFicha.current) panelFicha.current.scrollTop = 0;
+  }, [seleccion]);
+
+  useLayoutEffect(() => {
+    if (cambiarFocoFicha.current === 'abrir' && fichaVisible) {
+      panelFicha.current?.focus({ preventScroll: true });
+    } else if (cambiarFocoFicha.current === 'cerrar' && !fichaVisible) {
+      botonFichaEscritorio.current?.focus({ preventScroll: true });
+    }
+    cambiarFocoFicha.current = null;
+  }, [fichaVisible]);
+
+  function alternarDetalles() {
+    // En el ancho intermedio validamos mantener visible el chat al cerrar ficha.
+    if (pane === 'ficha') setPane('chat');
+    cambiarFocoFicha.current = fichaVisible ? 'cerrar' : 'abrir';
+    alternarFicha();
+  }
+
   useLayoutEffect(() => () => {
     cargaLista.current = { enviadas: 0, aplicada: 0 };
   }, [vista, usuario]);
@@ -317,7 +393,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
     // Si la URL ya eligió una, esa manda y no se vuelve a intentar.
     if (seleccion) { yaAbrioSola.current = true; return; }
     if (!items || items.length === 0) return;
-    if (!window.matchMedia('(min-width: 1024px)').matches) return;
+    if (!window.matchMedia(ANCHO_DETALLES_Y_CHAT).matches) return;
     yaAbrioSola.current = true;
     setSeleccion(items[0].id);
     setPane('chat');
@@ -415,9 +491,10 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           carga.urgente = solicitud;
           setErrorApertura(null);
           setDetalle(a.conversacion);
-          const mensajes = a.mensajes.estado === 'ok' ? a.mensajes.dato : [];
+          const mensajes = a.mensajes.estado === 'ok' ? a.mensajes.dato : null;
+          setEstadoMensajes(a.mensajes.estado);
           setMensajes(mensajes);
-          setHayAnteriores(mensajes.length >= PAGINA_MENSAJES);
+          setHayAnteriores((mensajes?.length ?? 0) >= PAGINA_MENSAJES);
           setLimites(a.limitesDeAdjunto);
         });
 
@@ -428,7 +505,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
             // La ficha y el hilo avanzan por separado, incluso si hay otro refresco en curso.
             if (!sigueAbierta() || solicitud <= carga.ficha) return;
             carga.ficha = solicitud;
-            setNotas(f.notas.estado === 'ok' ? f.notas.dato : []);
+            setNotas(f.notas);
             setSugerencia(f.sugerencia.estado === 'ok' ? f.sugerencia.dato.sugerencia : null);
             setSinSugerencia(f.sugerencia.estado === 'ok' ? f.sugerencia.dato.motivo : null);
             setAnalisis(f.analisis.estado === 'ok' ? f.analisis.dato : null);
@@ -440,6 +517,9 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
               f.etiquetasDelContacto.estado === 'ok' ? f.etiquetasDelContacto.dato : [],
             );
             setInscripciones(f.inscripciones.estado === 'ok' ? f.inscripciones.dato : null);
+          }, () => {
+            if (!sigueAbierta() || solicitud <= carga.ficha) return;
+            setNotas((actual) => actual ?? { estado: 'falla' });
           })
           .catch(() => {});
 
@@ -491,10 +571,11 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
       setDetalle(null);
       setErrorApertura(null);
       setMensajes(null);
+      setEstadoMensajes(null);
       setLimites(null);
       setHayAnteriores(false);
       setTrayendoAnteriores(false);
-      setNotas([]);
+      setNotas(null);
       setSugerencia(null);
       setSinSugerencia(null);
       setAnalisis(null);
@@ -683,6 +764,32 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
     }
   }
 
+  async function cambiarModo(modo: 'assist' | 'autonomous') {
+    const id = seleccion;
+    if (!session || !tenant || !id || cambiosModo.current.has(id)) return;
+    cambiosModo.current.add(id);
+    setModosPendientes((actuales) => [...actuales, id]);
+    setAviso(null);
+    try {
+      await apiFetch(config, session, tenant, `/conversations/${id}/agent-mode`, {
+        method: 'POST',
+        body: JSON.stringify({ mode: modo }),
+      });
+      if (seleccionRef.current !== id) return;
+      setAnalisis((actual) => (actual ? { ...actual, mode: modo } : actual));
+      await cargarConversacion(id);
+    } catch (err) {
+      if (seleccionRef.current === id) {
+        const aviso = avisoDe(err);
+        setAviso(aviso);
+        if (pane === 'ficha') toast.error(aviso.texto);
+      }
+    } finally {
+      cambiosModo.current.delete(id);
+      setModosPendientes((actuales) => actuales.filter((actual) => actual !== id));
+    }
+  }
+
   function cambiarBusqueda(valor: string) {
     solicitudBusqueda.current += 1;
     setBusqueda(valor);
@@ -706,11 +813,20 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
     const key = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || estaEscribiendo(event.target) || document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"]')) return;
       if (event.key === '?') { event.preventDefault(); setAyuda(true); return; }
-      if ((event.key === 'j' || event.key === 'k') && items?.length) {
+      if ((event.key === 'j' || event.key === 'k') && itemsOrdenados?.length) {
         event.preventDefault();
-        const current = items.findIndex((c) => c.id === seleccion);
-        const next = current < 0 ? (event.key === 'j' ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, current + (event.key === 'j' ? 1 : -1)));
-        setSeleccion(items[next].id); setPane('chat');
+        const current = itemsOrdenados.findIndex((c) => c.id === seleccion);
+        const last = itemsOrdenados.length - 1;
+        const next = current < 0 ? (event.key === 'j' ? 0 : last) : Math.max(0, Math.min(last, current + (event.key === 'j' ? 1 : -1)));
+        setSeleccion(itemsOrdenados[next].id);
+        setPane('chat');
+        if (window.matchMedia(ANCHO_LISTA_Y_CHAT).matches) {
+          const fila = panelLista.current?.querySelector<HTMLButtonElement>(
+            `[data-conversacion="${CSS.escape(itemsOrdenados[next].id)}"]`,
+          );
+          fila?.focus({ preventScroll: true });
+          fila?.scrollIntoView({ block: 'nearest' });
+        }
       } else if (event.key === 'e' && seleccion && detalle?.id === seleccion && detalle.state !== 'resolved' && !atajoEnCurso.current) {
         event.preventDefault(); atajoEnCurso.current = true;
         void accion('/state', { state: 'resolved' }).finally(() => { atajoEnCurso.current = false; });
@@ -725,10 +841,15 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
   }
 
   const miId = session?.user?.id ?? '';
+  const ahora = Date.now();
+  const cambiandoModo = !!seleccion && modosPendientes.includes(seleccion);
+  const colaActual = COLAS.find((cola) => cola.id === vista)?.titulo;
+  const ordenActual = ORDENES.find((opcion) => opcion.id === orden)?.titulo;
 
   return (
     <div
-      className={cn('pulso-inbox relative flex h-full min-h-0 overflow-hidden', styles.bandeja)}
+      className={cn('relative flex h-full min-h-0 overflow-hidden', styles.bandeja)}
+      data-panel={pane}
       onClick={() => setMenuContextual(null)}
     >
       {menuContextual && (
@@ -788,6 +909,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         <EscribirleAVarios
           abierto={varios}
           onCerrar={() => setVarios(false)}
+          devolverFoco={() => difusionTrigger.current?.focus()}
           etiquetas={etiquetas}
           onTermino={cargarLista}
         />
@@ -798,13 +920,9 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         tabIndex={-1}
         aria-label="Conversaciones"
         data-densidad="densa"
-        className={cn(
-          'pulso-inbox-list relative w-full shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-raised lg:flex lg:w-80',
-          styles.lista,
-          pane === 'lista' ? 'flex' : 'hidden',
-        )}
+        className={cn(styles.panel, styles.listaPanel)}
       >
-        <div className={styles.cabeceraLista}>
+        <div ref={cabeceraLista} className={styles.cabeceraLista}>
           <div className={styles.encabezadoLista}>
             <EncabezadoDePagina titulo="Bandeja" className={styles.tituloLista} />
             <form className={styles.busqueda} role="search" aria-label="Mensajes y notas" onSubmit={(e) => {
@@ -812,9 +930,11 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
               void buscar(busqueda);
             }}>
               <Input
+                ref={buscarCampo}
                 type="search"
                 aria-label="Buscar en mensajes y notas"
-                placeholder="Buscar en mensajes y notas"
+                placeholder="Buscar"
+                title="Buscar en mensajes y notas"
                 value={busqueda}
                 onChange={(e) => cambiarBusqueda(e.target.value)}
               />
@@ -827,27 +947,50 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="fantasma" size="chico" className={styles.controlLista} data-activo={vista !== 'todas'}>
-                  <ListFilter size={15} aria-hidden="true" />
-                  {vista === 'todas' ? 'Filtros' : COLAS.find((cola) => cola.id === vista)?.titulo}
+                  <SlidersHorizontal size={17} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+                  <span>Filtros</span>
+                  <span className="sr-only">{colaActual}</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className={styles.menuLista}>
-                {COLAS.map(({ id, titulo }) => (
+                <DropdownMenuLabel>Colas de conversación</DropdownMenuLabel>
+                {COLAS.map(({ id, titulo, icono: Icono }) => (
                   <DropdownMenuItem key={id} role="menuitemradio" aria-checked={vista === id} onSelect={() => setVista(id)}>
-                    {titulo}
+                    <Icono size={16} strokeWidth={1.45} absoluteStrokeWidth aria-hidden="true" />
+                    <span>{titulo}</span>
                     {vista === id && <Check className="ml-auto" size={15} aria-hidden="true" />}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="fantasma" size="chico" className={styles.controlLista} data-activo={orden !== 'original'}>
+                  <ArrowDownWideNarrow size={17} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+                  <span>Ordenar</span>
+                  <span className="sr-only">{ordenActual}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className={styles.menuLista}>
+                <DropdownMenuLabel>Orden de hilos cargados</DropdownMenuLabel>
+                {ORDENES.map(({ id, titulo, icono: Icono }) => (
+                  <DropdownMenuItem key={id} role="menuitemradio" aria-checked={orden === id} onSelect={() => setOrden(id)}>
+                    <Icono size={16} strokeWidth={1.45} absoluteStrokeWidth aria-hidden="true" />
+                    <span>{titulo}</span>
+                    {orden === id && <Check className="ml-auto" size={15} aria-hidden="true" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
             {puedeDifundir && (
-              <Button variant="fantasma" size="chico" className={styles.controlLista} onClick={() => setVarios(true)}>
-                <Send size={14} aria-hidden="true" /> Escribirle a varios
+              <Button ref={difusionTrigger} variant="fantasma" size="icono" className={cn(styles.ayudaLista, styles.difundir)}
+                onClick={() => setVarios(true)} aria-label="Escribirle a varios" title="Escribirle a varios">
+                <Send size={17} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
               </Button>
             )}
             <Button ref={ayudaTrigger} variant="fantasma" size="icono" className={styles.ayudaLista}
               onClick={() => setAyuda(true)} aria-label="Ayuda de atajos (?)" title="Atajos de la bandeja">
-              <CircleHelp size={17} aria-hidden="true" />
+              <CircleHelp size={17} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
             </Button>
           </div>
           {/* Degradado, no roto, y la diferencia es justo la que el producto
@@ -860,6 +1003,9 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
             </p>
           )}
         </div>
+        {itemsOrdenados !== null && <span className="sr-only" role="status">
+          {colaActual}. {itemsOrdenados.length} {itemsOrdenados.length === 1 ? 'conversación' : 'conversaciones'}.
+        </span>}
         {resultados && (
           <div className="border-b border-line">
             <p className="rotulo px-4 pt-3">Resultados</p>
@@ -868,13 +1014,19 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
               <AvisoResultado tono="error">
                 {resultados.aviso.texto}
                 {resultados.aviso.rastro && <p className="dato text-rotulo text-muted">{resultados.aviso.rastro}</p>}
-                <Button variant="fantasma" size="chico" onClick={() => void buscar(resultados.consulta)}>Reintentar búsqueda</Button>
+                <Button variant="fantasma" size="chico" onClick={() => {
+                  buscarCampo.current?.focus({ preventScroll: true });
+                  void buscar(resultados.consulta);
+                }}>Reintentar búsqueda</Button>
               </AvisoResultado>
             )}
             {resultados.estado === 'lista' && resultados.hits.length === 0 && (
               <EstadoVacio compacto className="m-3" titulo={`Nada con “${resultados.consulta}”`}
                 descripcion="Prueba con otras palabras del mensaje o de la nota."
-                accion={{ etiqueta: 'Limpiar búsqueda', onClick: () => cambiarBusqueda('') }} />
+                accion={{ etiqueta: 'Limpiar búsqueda', onClick: () => {
+                  cambiarBusqueda('');
+                  buscarCampo.current?.focus({ preventScroll: true });
+                } }} />
             )}
             {resultados.estado === 'lista' && resultados.hits.length > 0 && <ul>
               {resultados.hits.map((h, i) => (
@@ -913,29 +1065,33 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
             {avisoLista.texto}
             {avisoLista.rastro && <p className="dato text-rotulo text-muted">{avisoLista.rastro}</p>}
             <Button variant="fantasma" size="chico" onClick={() => {
+              panelLista.current?.focus({ preventScroll: true });
               setErrorLista(null);
               void cargarLista();
             }}>Reintentar lista</Button>
           </AvisoResultado>
         )}
-        {items === null ? (
-          !avisoLista && <div className="flex flex-col gap-3 p-4" role="status">
+        {itemsOrdenados === null ? (
+          !avisoLista && <div className={styles.cargaLista} role="status">
             <span className="sr-only">Cargando conversaciones</span>
             <Skeleton className="h-16" /><Skeleton className="h-16" /><Skeleton className="h-16" />
           </div>
-        ) : items.length === 0 ? (
-          <EstadoVacio compacto className="m-3"
+        ) : itemsOrdenados.length === 0 ? (
+          <EstadoVacio compacto className={cn("m-3", styles.vacio)}
             titulo={vista === 'todas' ? 'Todavía no te escribe nadie' : 'Esta cola está al día'}
             descripcion={vista === 'todas' ? 'Cuando conectes WhatsApp, los mensajes de tus clientes llegan aquí con su historia.' : 'Las conversaciones que necesiten tu atención aparecerán aquí. Puedes revisar las demás colas.'}
             accion={vista === 'todas' ? { etiqueta: 'Conectar WhatsApp', href: '/ajustes/canales' } : { etiqueta: 'Ver todas las conversaciones', onClick: () => setVista('todas') }} />
         ) : (
           <ul className={styles.listaHilos}>
-            {items.map((c) => {
-              const hora = horaCorta(c.lastMessageAt);
+            {itemsOrdenados.map((c) => {
               const prioridad = insigniaDePrioridad(c.priority);
               const ventana = etiquetaDeLaVentana(c);
               const nombre = nombreVisible({ name: c.contactName, phone: c.contactPhone, channel: c.channel, identity: c.contactIdentity });
-              const iniciales = c.contactName?.trim().split(/\s+/).slice(0, 2).map((palabra) => palabra[0]?.toUpperCase()).join('');
+              const avatar = iniciales(c.contactName);
+              const fecha = Date.parse(c.lastMessageAt ?? '');
+              const identidad = c.contactIdentity ? `…${c.contactIdentity.slice(-6)}` : null;
+              const dato = c.contactName ? c.contactPhone ?? identidad : null;
+              const asignacion = c.ownerId === null ? 'Sin asignar' : c.ownerId === miId ? 'Asignada a ti' : 'A cargo del equipo';
               return (
               <li
                 key={c.id}
@@ -951,36 +1107,57 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
                   type="button"
                   aria-current={seleccion === c.id ? 'true' : undefined}
                   onClick={() => { setMenuContextual(null); setSeleccion(c.id); setPane('chat'); }}
-                  className={cn('pulso-conversation transition-colors', styles.hilo)}
+                  className={styles.hilo}
+                  data-conversacion={c.id}
                   data-estado={c.state}
                 >
-                  <span className={styles.avatarHilo} aria-hidden="true">{iniciales || <UserRound size={15} />}</span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-dato font-medium leading-tight text-ink" title={nombre}>{nombre}</span>
-                      <CanalBandeja canal={c.channel} soloIcono />
-                      {hora && <time dateTime={c.lastMessageAt ?? undefined} className="shrink-0 font-mono text-rotulo text-muted">{hora}</time>}
+                  <span className={styles.contactoHilo}>
+                    <span className={styles.avatarHilo} aria-hidden="true">
+                      {avatar ?? <UserRound size={15} strokeWidth={1.45} absoluteStrokeWidth />}
                     </span>
-                    <span className="flex w-full items-center gap-1.5 leading-tight text-rotulo text-muted">
-                      <span className="min-w-0 flex-1 truncate">
-                        {c.lastMessagePreview
-                          ?? c.contactPhone ?? c.contactIdentity ?? nombreCanal(c.channel)}
-                      </span>
-                      <Badge className={styles.estadoHilo} role={ESTADOS[c.state].role}>{ESTADOS[c.state].label}</Badge>
-                      {prioridad && <Badge role={prioridad.role}>{prioridad.label}</Badge>}
+                    <span className={styles.nombreHilo} title={nombre}>{nombre}</span>
+                    <span className={styles.actividadHilo}>
+                      <CanalBandeja canal={c.channel} soloIcono />
+                      {Number.isFinite(fecha) && (
+                        <time dateTime={c.lastMessageAt ?? undefined} title={`Último mensaje: ${FECHA_DE_MENSAJE.format(fecha)}`}>
+                          <span className="sr-only">Último mensaje: </span>
+                          {fmtEspera(Math.max(0, Math.floor((ahora - fecha) / 1000)))}
+                        </time>
+                      )}
+                    </span>
+                    <span className={styles.datoHilo}>
+                      {dato && <span title={c.contactPhone ?? c.contactIdentity ?? undefined}>{dato}</span>}
+                      {c.lastMessagePreview && (
+                        <span className={styles.vistaPrevia} title={c.lastMessagePreview}>{c.lastMessagePreview}</span>
+                      )}
+                    </span>
+                  </span>
+                  <span className={styles.lineaHilo}>
+                    <span className={styles.insigniasHilo}>
+                      <Badge className={styles.estadoHilo} role={ESTADOS[c.state].role}>
+                        {c.state === 'new' && <Bell size={13} strokeWidth={1.45} absoluteStrokeWidth aria-hidden="true" />}
+                        {ESTADOS[c.state].label}
+                      </Badge>
+                      {prioridad && (
+                        <Badge className={styles.prioridadHilo} role={prioridad.role}>
+                          <Flag size={13} strokeWidth={1.35} absoluteStrokeWidth aria-hidden="true" />
+                          {prioridad.label}
+                        </Badge>
+                      )}
                       {c.unansweredSeconds !== null && (
-                        <span className="flex shrink-0 items-center gap-1 font-mono text-rotulo text-warn-text">
-                          <IconoReloj className="h-3 w-3" aria-hidden />
-                          {fmtEspera(c.unansweredSeconds)}
+                        <span className={styles.esperaHilo} title={`${fmtEspera(c.unansweredSeconds)} sin respuesta`}>
+                          <Clock3 size={13} strokeWidth={1.35} absoluteStrokeWidth aria-hidden="true" />
+                          <span>{fmtEspera(c.unansweredSeconds)}<span className="sr-only"> sin respuesta</span></span>
+                        </span>
+                      )}
+                      {ventana && (
+                        <span title={ventana.titulo} className={styles.ventanaHilo} data-por-cerrar={ventana.rol === 'warn'}>
+                          {ventana.rol === 'warn' && <Clock3 size={13} strokeWidth={1.35} absoluteStrokeWidth aria-hidden="true" />}
+                          {ventana.rol === 'warn' ? ventana.texto : 'ventana cerrada'}
                         </span>
                       )}
                     </span>
-                    {ventana && (
-                      <span title={ventana.titulo} className={cn('flex items-center gap-1 font-mono text-rotulo', ventana.rol === 'warn' ? 'text-warn-text' : 'text-muted')}>
-                        {ventana.rol === 'warn' && <IconoReloj className="h-3 w-3" aria-hidden />}
-                        {ventana.rol === 'warn' ? ventana.texto : 'ventana cerrada'}
-                      </span>
-                    )}
+                    <span className={styles.asignacionHilo} title={asignacion}>{asignacion}</span>
                   </span>
                 </button>
               </li>
@@ -995,11 +1172,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         ref={panelChat}
         tabIndex={-1}
         aria-label="Conversación"
-        className={cn(
-          'pulso-chat min-h-0 min-w-0 flex-1 flex-col bg-bg lg:flex',
-          styles.chat,
-          pane === 'chat' ? 'flex' : 'hidden',
-        )}
+        className={cn(styles.panel, styles.chatPanel)}
       >
         <Chat
           key={seleccion ?? 'sin-conversacion'}
@@ -1014,6 +1187,7 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           }}
           listaVacia={items !== null && items.length === 0 && !busqueda}
           mensajes={mensajes}
+          estadoMensajes={estadoMensajes}
           hayAnteriores={hayAnteriores}
           trayendoAnteriores={trayendoAnteriores}
           onVerAnteriores={traerAnteriores}
@@ -1136,19 +1310,8 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
               setAviso(avisoDe(err));
             }
           }}
-          onModo={async (modo) => {
-            if (!session || !tenant || !seleccion) return;
-            setAviso(null);
-            try {
-              await apiFetch(config, session, tenant, `/conversations/${seleccion}/agent-mode`, {
-                method: 'POST',
-                body: JSON.stringify({ mode: modo }),
-              });
-              setAnalisis((a) => (a ? { ...a, mode: modo } : a));
-            } catch (err) {
-              setAviso(avisoDe(err));
-            }
-          }}
+          onModo={cambiarModo}
+          cambiandoModo={cambiandoModo}
           onCrearOportunidad={async (titulo) => {
             if (!session || !tenant || !detalle) return;
             setAviso(null);
@@ -1166,7 +1329,11 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           onVolver={() => setPane('lista')}
           onVerFicha={() => setPane('ficha')}
           fichaVisible={fichaVisible}
-          onAlternarFicha={alternarFicha}
+          idFicha="detalles-conversacion"
+          botonFichaMovil={botonFichaMovil}
+          botonFichaEscritorio={botonFichaEscritorio}
+          accionesDetalle={cabeceraEnDetalles && fichaVisible ? accionesDetalle : null}
+          onAlternarFicha={alternarDetalles}
           onResponder={async (texto, archivo) => {
             // El archivo se sube a R2 con una URL prefirmada ANTES de
             // mandar el mensaje: si la subida falla, no queda un mensaje
@@ -1224,48 +1391,33 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
         />
       </section>
 
-      {/* Panel 3 · Ficha (--bg-raised)
-          Solo con conversación elegida (#1111). Sin selección, esta ficha y el
-          chat eran DOS áreas vacías de 288 y 416 px —el 69% del ancho útil a
-          1280— diciendo cada una que estaba vacía. Dos vacíos lado a lado es lo
-          que se lee como inacabado; uno, no.
-          En celular no cambia nada: `pane` nunca llega a 'ficha' sin pasar por
-          el chat de una conversación. */}
-      {seleccion && (
       <section
         ref={panelFicha}
+        id="detalles-conversacion"
         tabIndex={-1}
         aria-label="Ficha del contacto"
-        className={cn(
-          'pulso-inbox-detail relative w-full shrink-0 flex-col overflow-y-auto overscroll-contain border-l border-line bg-raised lg:w-72',
-          styles.ficha,
-          pane === 'ficha' ? 'flex' : 'hidden',
-          // Oculta por defecto en escritorio (#1443): el chat es lo que se
-          // mira todo el día y la ficha se abre cuando hace falta.
-          fichaVisible ? 'lg:flex' : 'lg:hidden',
-        )}
+        className={cn(styles.panel, styles.fichaPanel)}
+        data-abierta={fichaVisible}
       >
         <Ficha
           key={seleccion}
           detalle={detalleAbierto}
-          notas={notas}
-          analisis={analisis}
-          modo={analisis?.mode ?? null}
-          onModo={async (modo) => {
-            // El mismo cambio que hace el interruptor del chat (#1408), desde
-            // la ficha: en el celular este panel reemplaza al chat y el único
-            // control quedaba del otro lado.
-            if (!session || !tenant || !seleccion) return;
-            try {
-              await apiFetch(config, session, tenant, `/conversations/${seleccion}/agent-mode`, {
-                method: 'POST',
-                body: JSON.stringify({ mode: modo }),
-              });
-              setAnalisis((a) => (a ? { ...a, mode: modo } : a));
-            } catch (err) {
-              setAviso(avisoDe(err));
-            }
+          cargando={!!seleccion && !detalleAbierto && !avisoApertura}
+          errorApertura={avisoApertura}
+          sinSugerencia={sinSugerencia}
+          refAcciones={setAccionesDetalle}
+          onCerrarDetalles={alternarDetalles}
+          onReintentarNotas={() => {
+            if (!seleccion) return;
+            panelFicha.current?.focus({ preventScroll: true });
+            setNotas(null);
+            void cargarConversacion(seleccion);
           }}
+          notas={notas?.estado === 'ok' ? notas.dato : []}
+          estadoNotas={notas?.estado ?? null}
+          analisis={analisis}
+          onModo={cambiarModo}
+          cambiandoModo={cambiandoModo}
           fichaDelContacto={fichaDelContacto}
           etiquetasDelContacto={etiquetasDelContacto}
           secuencias={secuencias}
@@ -1288,7 +1440,6 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
           }}
         />
       </section>
-      )}
     </div>
   );
 }

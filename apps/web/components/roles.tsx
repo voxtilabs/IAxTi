@@ -1,11 +1,13 @@
 'use client';
 
-import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
-
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { CopyPlus, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   Badge,
   Button,
+  Checkbox,
+  EncabezadoDePagina,
+  Formulario,
   Input,
   Select,
   SelectContent,
@@ -16,8 +18,9 @@ import {
   useSession,
 } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
-import { ApiError, apiFetch, mensajeDeError } from '../lib/api';
+import { ApiError, apiFetch, avisoDe, type Aviso } from '../lib/api';
 import { SinPermiso } from './sin-permiso';
+import styles from './configuracion-catalogos.module.css';
 
 // Roles personalizados (#73): "recepcionista", "contador", "socio" —
 // clonar un base y marcar permisos del catálogo. Los permisos de módulos
@@ -38,31 +41,49 @@ interface PermisoDto {
 }
 
 export function Roles() {
-  const { session, config } = useSession();
   const tenant = useSelectedTenant();
+  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
+  return <RolesDelNegocio key={tenant} tenant={tenant} />;
+}
+
+function RolesDelNegocio({ tenant }: { tenant: string }) {
+  const { session, config } = useSession();
   const [roles, setRoles] = useState<RolDto[] | null>(null);
   const [catalogo, setCatalogo] = useState<PermisoDto[]>([]);
   const [nombre, setNombre] = useState('');
   const [clonarDe, setClonarDe] = useState('USER');
   const [editando, setEditando] = useState<RolDto | null>(null);
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
-  const [aviso, setAviso] = useState<string | null>(null);
+  const [errorCarga, setErrorCarga] = useState<Aviso | null>(null);
+  const [errorClon, setErrorClon] = useState<Aviso | null>(null);
+  const [errorEdicion, setErrorEdicion] = useState<Aviso | null>(null);
   const [sinPermiso, setSinPermiso] = useState(false);
+  const [clonando, setClonando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const operacionEnCurso = useRef(false);
+  const tituloEditor = useRef<HTMLHeadingElement>(null);
+  const origenEditor = useRef<HTMLButtonElement>(null);
+  const entradaNombre = useRef<HTMLInputElement>(null);
+  const revision = useRef(0);
 
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
+  const cargar = useCallback(async (signal?: AbortSignal) => {
+    if (!session) return;
+    const actual = ++revision.current;
     // Se limpia antes de pedir: los permisos son POR negocio, así que quedarse
     // con el «esto no es para ti» del anterior dejaría la pantalla cerrada en
     // uno donde sí se puede, hasta que alguien recargue.
     setSinPermiso(false);
+    setErrorCarga(null);
     try {
       const [nuevosRoles, nuevosCatalogo] = await Promise.all([
-        apiFetch<RolDto[]>(config, session, tenant, '/roles'),
-        apiFetch<PermisoDto[]>(config, session, tenant, '/roles/catalogo'),
+        apiFetch<RolDto[]>(config, session, tenant, '/roles', { signal }),
+        apiFetch<PermisoDto[]>(config, session, tenant, '/roles/catalogo', { signal }),
       ]);
+      if (signal?.aborted || revision.current !== actual) return;
       setRoles(nuevosRoles);
       setCatalogo(nuevosCatalogo);
     } catch (err) {
+      if (signal?.aborted || revision.current !== actual) return;
       /**
        * Un 403 no es una caída (#815).
        *
@@ -81,35 +102,58 @@ export function Roles() {
         setSinPermiso(true);
         return;
       }
-      setAviso(mensajeDeError(err));
-      setRoles([]);
+      setErrorCarga(avisoDe(err));
     }
   }, [config, session, tenant]);
-  useEffect(() => void cargar(), [cargar]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void cargar(controller.signal);
+    return () => controller.abort();
+  }, [cargar]);
+
+  useEffect(() => {
+    if (editando) {
+      tituloEditor.current?.focus();
+    } else if (origenEditor.current) {
+      const anterior = origenEditor.current;
+      (anterior.isConnected && !anterior.disabled ? anterior : entradaNombre.current)?.focus();
+      origenEditor.current = null;
+    }
+  }, [editando]);
 
   if (sinPermiso) return <SinPermiso que="Roles" />;
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
 
-  const clonar = async () => {
-    if (!session) return;
-    setAviso(null);
+  const clonar = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!session || !nombre.trim() || operacionEnCurso.current) return;
+    operacionEnCurso.current = true;
+    const submitter = (e.nativeEvent as SubmitEvent).submitter;
+    setErrorClon(null);
+    setClonando(true);
     try {
       const rol = await apiFetch<RolDto>(config, session, tenant, '/roles', {
         method: 'POST',
         body: JSON.stringify({ name: nombre, cloneFrom: clonarDe }),
       });
+      origenEditor.current = submitter instanceof HTMLButtonElement ? submitter : null;
       setNombre('');
       setEditando(rol);
       setMarcados(new Set(rol.permissions));
+      setErrorEdicion(null);
       await cargar();
     } catch (err) {
-      setAviso(mensajeDeError(err));
+      setErrorClon(avisoDe(err));
+    } finally {
+      operacionEnCurso.current = false;
+      setClonando(false);
     }
   };
 
   const guardar = async () => {
-    if (!session || !editando) return;
-    setAviso(null);
+    if (!session || !editando || operacionEnCurso.current) return;
+    operacionEnCurso.current = true;
+    setErrorEdicion(null);
+    setGuardando(true);
     try {
       await apiFetch(config, session, tenant, `/roles/${editando.id}`, {
         method: 'PUT',
@@ -118,7 +162,10 @@ export function Roles() {
       setEditando(null);
       await cargar();
     } catch (err) {
-      setAviso(mensajeDeError(err));
+      setErrorEdicion(avisoDe(err));
+    } finally {
+      operacionEnCurso.current = false;
+      setGuardando(false);
     }
   };
 
@@ -128,129 +175,162 @@ export function Roles() {
   }
 
   return (
-    <div className="max-w-2xl">
+    <div className={`${styles.vista} ${styles.vistaRoles}`}>
       <EncabezadoDePagina
-        rotulo="Roles"
+        className={styles.cabecera}
         titulo="Quién puede qué"
+        apoyo="Clona un rol base para ajustar los permisos a las tareas de tu equipo."
       />
-      <p className="mt-2 text-sm text-muted">
-        Los cuatro roles base no se tocan. Para el caso especial — la recepcionista, el contador,
-        el socio — clona un base y marca exactamente lo que necesita.
-      </p>
 
-      <div className="mt-6 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Roles del negocio</span>
-        {roles === null ? (
-          <Skeleton className="mt-3 h-20" />
-        ) : (
-          <ul className="mt-2 flex flex-col">
-            {roles.map((r) => (
-              <li key={r.id} className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-ink">{r.name}</p>
-                  <p className="dato text-muted">
-                    {r.base ? 'Rol base — inmutable' : `Personalizado (desde ${r.clonedFrom}) · ${r.permissions.length} permisos`}
-                  </p>
-                </div>
-                {r.base ? (
-                  <Badge role="neutral">Base</Badge>
-                ) : (
-                  <Button
-                    variant="secundario"
-                    size="chico"
-                    onClick={() => {
-                      setEditando(r);
-                      setMarcados(new Set(r.permissions));
-                    }}
-                  >
-                    Editar permisos
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-          <Input
-            aria-label="Nombre del rol nuevo"
-            className="w-48"
-            placeholder="Ej: Recepcionista"
-            value={nombre}
-            onChange={(e) => setNombre(e.target.value)}
-          />
-          <span className="text-sm text-muted">desde</span>
-          <Select value={clonarDe} onValueChange={setClonarDe}>
-            <SelectTrigger aria-label="Clonar desde" className="w-40"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="USER">USER</SelectItem>
-              <SelectItem value="SUPERVISOR">SUPERVISOR</SelectItem>
-              <SelectItem value="ADMIN">ADMIN</SelectItem>
-            </SelectContent>
-          </Select>
-          <Button size="chico" disabled={!nombre.trim()} data-testid="clonar-rol" onClick={() => void clonar()}>
-            Clonar
+      {errorCarga ? (
+        <div className={styles.errorCarga}>
+          <p role="alert">
+            {errorCarga.texto}
+            {errorCarga.rastro && <span className="dato mt-1 block break-all text-rotulo">{errorCarga.rastro}</span>}
+          </p>
+          <Button variant="fantasma" onClick={() => void cargar()}>
+            <RefreshCw aria-hidden className="size-4" /> Reintentar
           </Button>
         </div>
-      </div>
-
-      {editando && (
-        <div className="mt-4 rounded-tarjeta border border-action-soft-br bg-action-soft p-6">
-          <div className="flex items-baseline justify-between gap-3">
-            <span className="rotulo">Permisos de {editando.name}</span>
-            <span className="dato text-muted">{marcados.size} marcados</span>
-          </div>
-          {[...porModulo.entries()].map(([moduleId, permisos]) => (
-            <div key={moduleId} className="mt-3">
-              <p className="rotulo flex items-center gap-2">
-                {moduleId}
-                {!permisos[0].active && <Badge role="neutral">módulo apagado</Badge>}
-              </p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {permisos.map((p) => {
-                  const activo = marcados.has(p.permission);
-                  return (
-                    <button
-                      key={p.permission}
-                      type="button"
-                      disabled={!p.active}
-                      aria-pressed={activo}
-                      title={
-                        p.active
-                          ? p.permission
-                          : `El módulo ${p.moduleId} está apagado para tu plan: este permiso no tendría efecto.`
-                      }
-                      className={`dato rounded-boton border px-2 py-1 text-xs ${
-                        !p.active
-                          ? 'cursor-not-allowed border-line bg-rest text-faint opacity-60'
-                          : activo
-                            ? 'border-action bg-bg text-action-text'
-                            : 'border-line bg-bg text-muted'
-                      }`}
-                      onClick={() => {
-                        const set = new Set(marcados);
-                        if (activo) set.delete(p.permission);
-                        else set.add(p.permission);
-                        setMarcados(set);
-                      }}
-                    >
-                      {p.permission}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-          <div className="mt-4 flex gap-2">
-            <Button data-testid="guardar-rol" onClick={() => void guardar()}>Guardar permisos</Button>
-            <Button variant="secundario" onClick={() => setEditando(null)}>Cancelar</Button>
-          </div>
+      ) : !roles ? (
+        <div className={styles.resumen} aria-busy="true" aria-label="Cargando roles">
+          <Skeleton className="h-32" />
+          <Skeleton className="h-32" />
         </div>
-      )}
+      ) : (
+        <div className={styles.pila}>
+          <div className={styles.resumen}>
+            <section className={styles.panel} aria-labelledby="roles-lista">
+              <h2 id="roles-lista" className={styles.titulo}><KeyRound aria-hidden /> Roles del negocio</h2>
+              {roles.length === 0 ? (
+                <p className={styles.sinFilas}>Los roles disponibles en este negocio aparecerán aquí.</p>
+              ) : (
+                <ul className={styles.lista}>
+                  {roles.map((r) => (
+                    <li key={r.id} className={styles.fila}>
+                      <div className={styles.identidad}>
+                        <strong>{r.name}</strong>
+                        <p className={styles.detalle}>
+                          {r.base ? 'Permisos fijos' : `Desde ${r.clonedFrom ?? 'un rol base'} · ${r.permissions.length} permisos`}
+                        </p>
+                      </div>
+                      {r.base ? (
+                        <Badge role="neutral">Rol base</Badge>
+                      ) : (
+                        <Button
+                          variant="fantasma"
+                          size="chico"
+                          disabled={guardando || clonando}
+                          aria-expanded={editando?.id === r.id}
+                          aria-controls={editando?.id === r.id ? 'roles-editor' : undefined}
+                          onClick={(e) => {
+                            origenEditor.current = e.currentTarget;
+                            setEditando(r);
+                            setMarcados(new Set(r.permissions));
+                            setErrorEdicion(null);
+                          }}
+                        >
+                          Editar permisos
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
 
-      {aviso && (
-        <AvisoResultado>
-          {aviso}
-        </AvisoResultado>
+            <section className={styles.panel} aria-labelledby="roles-clonar">
+              <h2 id="roles-clonar" className={styles.titulo}><CopyPlus aria-hidden /> Clonar un rol</h2>
+              <p className={styles.ayuda}>El rol nuevo parte con los permisos del rol que elijas.</p>
+              <Formulario onSubmit={clonar} className={styles.formulario} aria-busy={clonando}>
+                <div className={`${styles.campos} ${styles.camposClonar}`}>
+                  <label className={styles.campo}>
+                    Nombre del rol nuevo
+                    <Input
+                      ref={entradaNombre}
+                      placeholder="Ej: Recepcionista"
+                      value={nombre}
+                      disabled={clonando}
+                      onChange={(e) => setNombre(e.target.value)}
+                    />
+                  </label>
+                  <label className={styles.campo} htmlFor="roles-desde">
+                    Clonar desde
+                    <Select value={clonarDe} onValueChange={setClonarDe} disabled={clonando}>
+                      <SelectTrigger id="roles-desde"><SelectValue /></SelectTrigger>
+                      <SelectContent className={styles.opciones}>
+                        <SelectItem value="USER">USER</SelectItem>
+                        <SelectItem value="SUPERVISOR">SUPERVISOR</SelectItem>
+                        <SelectItem value="ADMIN">ADMIN</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </label>
+                </div>
+                {errorClon && (
+                  <p role="alert" className="text-sm text-bad-text">
+                    {errorClon.texto}
+                    {errorClon.rastro && <span className="dato mt-1 block break-all text-rotulo">{errorClon.rastro}</span>}
+                  </p>
+                )}
+                <div className={styles.botonera}>
+                  <Button type="submit" disabled={!nombre.trim() || clonando || guardando} data-testid="clonar-rol">
+                    {clonando ? 'Clonando…' : 'Clonar'}
+                  </Button>
+                </div>
+              </Formulario>
+            </section>
+          </div>
+
+          {editando && (
+            <section id="roles-editor" className={styles.panel} aria-labelledby="roles-permisos" aria-busy={guardando}>
+              <div className={styles.linea}>
+                <h2 id="roles-permisos" ref={tituloEditor} tabIndex={-1} className={styles.titulo}>
+                  <ShieldCheck aria-hidden /> Permisos de {editando.name}
+                </h2>
+                <span role="status" className="text-sm text-muted">{marcados.size} seleccionados</span>
+              </div>
+              <div className={styles.modulos}>
+                {[...porModulo.entries()].map(([moduleId, permisos]) => (
+                  <fieldset key={moduleId} className={styles.modulo}>
+                    <legend className="text-sm font-semibold text-ink">{moduleId}</legend>
+                    {permisos.every((p) => !p.active) && <p className={styles.detalle}>Módulo apagado en tu plan.</p>}
+                    <div className={styles.permisos}>
+                      {permisos.map((p) => (
+                        <label key={p.permission} className={styles.permiso} aria-disabled={!p.active || undefined}>
+                          <Checkbox
+                            disabled={!p.active || guardando}
+                            checked={marcados.has(p.permission)}
+                            onCheckedChange={(activo) => {
+                              setMarcados((actuales) => {
+                                const sig = new Set(actuales);
+                                if (activo) sig.add(p.permission);
+                                else sig.delete(p.permission);
+                                return sig;
+                              });
+                            }}
+                          />
+                          <span className="dato">{p.permission}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                ))}
+              </div>
+              {errorEdicion && (
+                <p role="alert" className="mt-3 text-sm text-bad-text">
+                  {errorEdicion.texto}
+                  {errorEdicion.rastro && <span className="dato mt-1 block break-all text-rotulo">{errorEdicion.rastro}</span>}
+                </p>
+              )}
+              <div className={`${styles.botonera} mt-3`}>
+                <Button data-testid="guardar-rol" variant="secundario" disabled={guardando || clonando} onClick={() => void guardar()}>
+                  {guardando ? 'Guardando…' : 'Guardar permisos'}
+                </Button>
+                <Button variant="fantasma" disabled={guardando} onClick={() => setEditando(null)}>Cancelar</Button>
+              </div>
+            </section>
+          )}
+        </div>
       )}
     </div>
   );

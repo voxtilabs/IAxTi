@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import { Moon as Luna, Sun as Sol } from 'lucide-react';
 import { getMode, toggleMode, type PulsoMode } from '../mode';
+import { cn } from './ui/cn';
 
 /** Cambia día/noche y persiste la elección por usuario (Pulso §9/§11). */
-export function ModeToggle({ compacto = false }: { compacto?: boolean } = {}) {
+export function ModeToggle({ compacto = false, className }: { compacto?: boolean; className?: string } = {}) {
   const [mode, setModeState] = useState<PulsoMode>('dia');
   useEffect(() => {
     const sincronizar = () => setModeState(getMode());
@@ -27,8 +28,9 @@ export function ModeToggle({ compacto = false }: { compacto?: boolean } = {}) {
        * tema. El peso vuelve al contenido; esto se sigue encontrando porque
        * está donde siempre estuvo.
        */
-      className="inline-flex min-h-control min-w-control items-center justify-center rounded-boton px-3 text-sm text-muted transition-colors hover:bg-rest hover:text-ink sm:px-4"
+      className={cn('inline-flex min-h-control min-w-control items-center justify-center rounded-boton px-3 text-sm text-muted transition-colors hover:bg-rest hover:text-ink sm:px-4', className)}
       aria-label="Cambiar entre modo día y modo noche"
+      title={compacto ? (mode === 'dia' ? 'Modo noche' : 'Modo día') : undefined}
     >
       {/*
        * En angosto, el icono (#1127).

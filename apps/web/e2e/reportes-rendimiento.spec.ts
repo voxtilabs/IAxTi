@@ -118,7 +118,7 @@ for (const mode of ['dia', 'noche']) test(`gráficos en ${mode}: escala, teclado
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('navegar por menú, pestañas y volver no recarga el documento ni duplica las consultas del menú', async ({ page }) => {
+test('navegar por menú, Configuración y volver no recarga el documento ni duplica el arranque', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   /**
    * Lo que cuenta cambió de ruta, y la propiedad quedó más fuerte (#761).
@@ -136,31 +136,27 @@ test('navegar por menú, pestañas y volver no recarga el documento ni duplica l
    */
   const counts = new Map<string, number>();
   page.on('response', (r) => { const path = new URL(r.url()).pathname; if (['/v1/arranque', '/v1/modules/catalogo', '/v1/me/modules/acceso'].includes(path)) counts.set(path, (counts.get(path) ?? 0) + 1); });
-  /**
-   * La sección es «Tu negocio» y no «Canales», y el cambio tiene motivo
-   * (#814). Esta persona entra como SUPERVISOR, y desde que el menú se filtra
-   * por el `permission` de cada entrada, las pestañas de Canales no son suyas:
-   * `channels.manage` y `whatsapp.templates.manage` son del ADMIN.
-   *
-   * Antes de #814 esta prueba navegaba ajustes de Canales como SUPERVISOR y
-   * afirmaba que el menú estaba ahí — y estaba, porque el `permission` no lo
-   * leía nadie. O sea que la prueba documentaba el defecto. Lo que mide de
-   * verdad es cuántas veces se pide el arranque al navegar, y eso no cambia:
-   * «Tu negocio» le da dos pestañas que SÍ son suyas, Roles y Equipo.
-   */
-  await page.goto('/ajustes/roles');
-  await expect(page.getByRole('navigation', { name: 'Ajustes de Tu negocio' })).toBeVisible();
+  await page.goto('/reportes');
   await expect.poll(() => counts.get('/v1/arranque')).toBe(1);
   // Y las dos viejas ya no se piden desde la pantalla: si vuelven, alguien
   // volvió a pedir por su cuenta lo que el arranque ya trae.
   expect(counts.get('/v1/me/modules/acceso')).toBeUndefined();
   await page.evaluate(() => { (window as unknown as Record<string, unknown>).__documento424 = 'mismo'; });
   let documents = 0; page.on('request', (r) => { if (r.isNavigationRequest() && r.resourceType() === 'document') documents++; });
-  await page.getByRole('navigation', { name: 'Ajustes de Tu negocio' }).getByRole('link', { name: 'Equipo', exact: true }).click();
-  await expect(page).toHaveURL(/\/ajustes\/equipo$/);
+  await page.getByRole('button', { name: 'Perfil', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Configuración', exact: true }).click();
+  const configuracion = page.getByRole('dialog', { name: 'Configuración', exact: true });
+  const secciones = configuracion.getByRole('navigation', { name: 'Secciones de configuración' });
+  await secciones.getByRole('button', { name: 'Roles', exact: true }).click();
+  await expect(configuracion.getByRole('region', { name: 'Roles', exact: true })).toBeVisible();
+  await secciones.getByRole('button', { name: 'Equipo', exact: true }).click();
+  await expect(configuracion.getByRole('region', { name: 'Equipo', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/reportes$/);
+  await page.keyboard.press('Escape');
+  await expect(configuracion).toHaveCount(0);
   await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Contactos', exact: true }).click();
   await expect(page).toHaveURL(/\/contactos$/);
-  await page.goBack(); await expect(page).toHaveURL(/\/ajustes\/equipo$/);
+  await page.goBack(); await expect(page).toHaveURL(/\/reportes$/);
   expect(documents).toBe(0);
   // Y el arranque sigue en uno después de tres navegaciones y un `goBack`.
   expect(counts.get('/v1/arranque')).toBe(1);

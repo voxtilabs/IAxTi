@@ -1,9 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { AvisoResultado, Badge, Button, Checkbox, EncabezadoDePagina, Formulario, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, useSession } from '@iaxti/ui/react';
+import { useId, useRef, useState, type FormEvent } from 'react';
+import { AvisoResultado, Badge, Button, Checkbox, EncabezadoDePagina, EstadoVacio, Formulario, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, useSession } from '@iaxti/ui/react';
+import { SlidersHorizontal } from 'lucide-react';
+import { AvisoDeCarga } from './aviso-de-carga';
 import { useSelectedTenant } from './tenant-switcher';
-import { apiFetch, avisoDe, type CampoDto, mensajeDeError } from '../lib/api';
+import { useCarga } from './use-carga';
+import estilos from './configuracion-catalogos.module.css';
+import { apiFetch, avisoDe, mensajeDeError, type CampoDto } from '../lib/api';
 
 // Campos propios del negocio (#34, SPEC §10).
 //
@@ -30,9 +34,14 @@ const ENTIDADES: Array<{ v: CampoDto['entity']; texto: string }> = [
 ];
 
 export function Campos() {
-  const { config, session } = useSession();
   const tenant = useSelectedTenant();
-  const [campos, setCampos] = useState<CampoDto[] | null>(null);
+  return <CamposDelNegocio key={tenant} tenant={tenant} />;
+}
+
+function CamposDelNegocio({ tenant }: { tenant: string | null }) {
+  const { config, session } = useSession();
+  const { carga, recargando, reintentar } = useCarga<CampoDto[]>('/campos');
+  const idCampos = useId();
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [quitando, setQuitando] = useState<string | null>(null);
@@ -45,24 +54,9 @@ export function Campos() {
     visibleIa: true,
   });
 
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
-    try {
-      setCampos(await apiFetch<CampoDto[]>(config, session, tenant, '/campos'));
-      setError(null);
-    } catch (e) {
-      setError(mensajeDeError(e));
-      setCampos([]);
-    }
-  }, [config, session, tenant]);
-
-  useEffect(() => {
-    void cargar();
-  }, [cargar]);
-
   async function crear(e: FormEvent) {
     e.preventDefault();
-    if (!session || !tenant || guardando) return;
+    if (!session || !tenant || guardando || recargando) return;
     setGuardando(true);
     try {
       await apiFetch(config, session, tenant, '/campos', {
@@ -79,7 +73,7 @@ export function Campos() {
       });
       setForm({ ...form, label: '', opciones: '' });
       setError(null);
-      await cargar();
+      reintentar();
     } catch (err) {
       setError(mensajeDeError(err));
     } finally {
@@ -104,7 +98,7 @@ export function Campos() {
    * Y queda auditado con quién lo hizo: eso es lo que #534 vino a arreglar.
    */
   async function cambiarVisibleIa(c: CampoDto) {
-    if (!session || !tenant || cambiando) return;
+    if (!session || !tenant || cambiando || recargando) return;
     setCambiando(c.id);
     try {
       await apiFetch(config, session, tenant, `/campos/${c.id}`, {
@@ -112,7 +106,7 @@ export function Campos() {
         body: JSON.stringify({ visibleIa: !c.visibleIa }),
       });
       setError(null);
-      await cargar();
+      reintentar();
     } catch (err) {
       // `avisoDe` conserva `code · requestId` (#659).
       setError(avisoDe(err).texto);
@@ -122,12 +116,12 @@ export function Campos() {
   }
 
   async function quitar(c: CampoDto) {
-    if (!session || !tenant || quitando) return;
+    if (!session || !tenant || quitando || recargando) return;
     setQuitando(c.id);
     try {
       await apiFetch(config, session, tenant, `/campos/${c.id}`, { method: 'DELETE' });
       setError(null);
-      await cargar();
+      reintentar();
     } catch (err) {
       setError(mensajeDeError(err));
     } finally {
@@ -135,164 +129,169 @@ export function Campos() {
     }
   }
 
-  if (campos === null) {
-    return <div className="flex flex-col gap-3"><Skeleton className="h-8 w-56" /><Skeleton className="h-24 w-full" /></div>;
-  }
-
-  const porEntidad = ENTIDADES.map((e) => ({ ...e, items: campos.filter((c) => c.entity === e.v) }));
+  const campoNombre = useRef<HTMLInputElement>(null);
+  const campos = carga.estado === 'ok' ? carga.dato : null;
+  const porEntidad = ENTIDADES.map((e) => ({ ...e, items: campos?.filter((c) => c.entity === e.v) ?? [] }));
 
   return (
-    <section className="flex flex-col gap-6">
+    <section className={`${estilos.vista} ${estilos.operacion}`} aria-busy={recargando}>
       <EncabezadoDePagina
-        rotulo="Tu negocio"
+        className={estilos.encabezado}
         titulo="Campos propios de tu negocio"
-        apoyo="Aparecen en la ficha de cada contacto."
+        apoyo="Lo que a tu negocio le importa guardar y el CRM no trae de fábrica: el tipo de corte, el barrio que busca, la talla. Aparecen en la ficha de cada contacto."
       />
 
-      {error && (
-        <AvisoResultado tono="error">
-          {error}
-        </AvisoResultado>
-      )}
-
-      <Formulario onSubmit={crear} className="flex flex-col gap-4 pulso-panel rounded-tarjeta border border-line bg-raised p-5">
-        <h2 className="text-base font-semibold text-ink">Agregar un campo</h2>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex min-w-[14rem] flex-1 flex-col gap-1 text-sm font-medium text-ink">
-            Cómo se llama
-            <Input
-              required
-              value={form.label}
-              onChange={(e) => setForm({ ...form, label: e.target.value })}
-              placeholder="Tipo de corte"
-              /* Corto (#1150): el rótulo de un campo: dos o tres palabras. */
-              className="max-w-campo-corto"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-            Dónde va
-            <Select
-              value={form.entity}
-              onValueChange={(valor) => setForm({ ...form, entity: valor as CampoDto['entity'] })}
-            >
-              <SelectTrigger className="h-control bg-field text-base">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ENTIDADES.map((e) => (
-                  <SelectItem key={e.v} value={e.v}>{e.texto}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-            Qué guarda
-            <Select
-              value={form.type}
-              onValueChange={(valor) => setForm({ ...form, type: valor as CampoDto['type'] })}
-            >
-              <SelectTrigger className="h-control bg-field text-base">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {TIPOS.map((t) => (
-                  <SelectItem key={t.v} value={t.v}>{t.texto}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
+      {!tenant && <p className="text-muted">Elige un negocio en el selector.</p>}
+      {tenant && (carga.estado === 'nada-que-pedir' || carga.estado === 'cargando') && (
+        <div className={estilos.panel} role="status" aria-label="Cargando campos">
+          <Skeleton className="h-24 w-full" />
         </div>
+      )}
+      <AvisoDeCarga carga={carga} onReintentar={reintentar} sinPermiso="Necesitas permiso para ver los campos propios." />
 
-        <span className="text-xs text-muted">{TIPOS.find((t) => t.v === form.type)?.ayuda}</span>
+      {campos && <div className={estilos.columnas}>
+        <Formulario onSubmit={crear} className={`${estilos.panel} ${estilos.grupo}`}>
+          <h2 className={estilos.titulo}><SlidersHorizontal aria-hidden="true" /> Agregar un campo</h2>
 
-        {form.type === 'lista' && (
-          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-            Las opciones, separadas por coma
-            <Input
-              required
-              value={form.opciones}
-              onChange={(e) => setForm({ ...form, opciones: e.target.value })}
-              placeholder="Corte, Color, Peinado"
+          <div className={estilos.camposPropios}>
+            <label className={estilos.campo}>
+              Cómo se llama
+              <Input
+                required
+                ref={campoNombre}
+                value={form.label}
+                onChange={(e) => setForm({ ...form, label: e.target.value })}
+                placeholder="Tipo de corte"
+              />
+            </label>
+            <label className={estilos.campo}>
+              <span id={`${idCampos}-entidad`}>Dónde va</span>
+              <Select
+                value={form.entity}
+                onValueChange={(valor) => setForm({ ...form, entity: valor as CampoDto['entity'] })}
+              >
+                <SelectTrigger aria-labelledby={`${idCampos}-entidad`} className="h-control bg-field text-base">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ENTIDADES.map((e) => (
+                    <SelectItem key={e.v} value={e.v}>{e.texto}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className={estilos.campo}>
+              <span id={`${idCampos}-tipo`}>Qué guarda</span>
+              <Select
+                value={form.type}
+                onValueChange={(valor) => setForm({ ...form, type: valor as CampoDto['type'] })}
+              >
+                <SelectTrigger aria-labelledby={`${idCampos}-tipo`} className="h-control bg-field text-base" aria-describedby={`${idCampos}-ayuda-tipo`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TIPOS.map((t) => (
+                    <SelectItem key={t.v} value={t.v}>{t.texto}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <span id={`${idCampos}-ayuda-tipo`} className={estilos.ayuda}>{TIPOS.find((t) => t.v === form.type)?.ayuda}</span>
+            </label>
+          </div>
+
+          {form.type === 'lista' && (
+            <label className={estilos.campo}>
+              Las opciones, separadas por coma
+              <Input
+                required
+                value={form.opciones}
+                onChange={(e) => setForm({ ...form, opciones: e.target.value })}
+                placeholder="Corte, Color, Peinado"
+              />
+            </label>
+          )}
+
+          <label className="flex items-start gap-2 text-sm text-ink">
+            <Checkbox
+              aria-label="El asistente puede usarlo"
+              aria-describedby={`${idCampos}-ayuda-asistente`}
+              checked={form.visibleIa}
+              onCheckedChange={(marcado) => setForm({ ...form, visibleIa: marcado === true })}
+              className="mt-1"
             />
-          </label>
-        )}
-
-        <label className="flex items-start gap-2 text-sm text-ink">
-          <Checkbox
-            checked={form.visibleIa}
-            onCheckedChange={(marcado) => setForm({ ...form, visibleIa: marcado === true })}
-            className="mt-1"
-          />
-          <span>
-            El asistente puede usarlo
-            <span className="block text-xs text-muted">
-              Si lo apagas, el dato se guarda igual pero no viaja al modelo.
+            <span>
+              El asistente puede usarlo
+              <span id={`${idCampos}-ayuda-asistente`} className="block text-xs text-muted">
+                Si lo apagas, el dato se guarda igual pero no viaja al modelo. Útil para lo que no
+                quieres que salga de tu negocio.
+              </span>
             </span>
+          </label>
+
+          <span>
+            <Button type="submit" disabled={guardando || recargando}>
+              {guardando ? 'Agregando…' : 'Agregar campo'}
+            </Button>
           </span>
-        </label>
+          {error && <AvisoResultado tono="error" persistente>{error}</AvisoResultado>}
+        </Formulario>
 
-        <span>
-          <Button type="submit" disabled={guardando}>
-            {guardando ? 'Agregando…' : 'Agregar campo'}
-          </Button>
-        </span>
-      </Formulario>
-
-      {campos.length === 0 ? (
-        <div className="pulso-panel rounded-tarjeta border border-line bg-raised p-8 text-center">
-          <h2 className="text-lg font-semibold text-ink">Todavía no hay campos propios</h2>
-          <p className="mx-auto mt-2 max-w-md text-sm text-body">
-            El CRM ya guarda nombre, teléfono, correo y RUT.
-          </p>
-        </div>
-      ) : (
-        porEntidad
-          .filter((e) => e.items.length > 0)
-          .map((e) => (
-            <div key={e.v} className="flex flex-col gap-2">
-              <h2 className="text-sm font-medium text-muted">{e.texto}</h2>
-              <ul className="flex flex-col gap-2">
-                {e.items.map((c) => (
-                  <li
-                    key={c.id}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-2 pulso-panel rounded-tarjeta border border-line bg-raised px-4 py-3"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-ink">{c.label}</span>
-                      <span className="dato block truncate text-xs text-muted">{c.key}</span>
-                    </span>
-                    <Badge role="neutral">{TIPOS.find((t) => t.v === c.type)?.texto ?? c.type}</Badge>
-                    {c.options.length > 0 && (
-                      <span className="text-xs text-muted">{c.options.join(' · ')}</span>
-                    )}
-                    {!c.visibleIa && <Badge role="warn">Oculto al asistente</Badge>}
-                    <Button
-                      variant="fantasma"
-                      size="chico"
-                      disabled={cambiando === c.id}
-                      onClick={() => void cambiarVisibleIa(c)}
-                    >
-                      {cambiando === c.id
-                        ? '…'
-                        : c.visibleIa
-                          ? 'Ocultar al asistente'
-                          : 'Mostrar al asistente'}
-                    </Button>
-                    <Button
-                      variant="quitar"
-                      size="chico"
-                      disabled={quitando === c.id}
-                      onClick={() => void quitar(c)}
-                    >
-                      Quitar
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))
-      )}
+        {campos.length === 0 ? (
+          <EstadoVacio compacto conMarca
+            className={estilos.vacioOperacion}
+            titulo="Todavía no hay campos propios"
+            descripcion="El CRM ya guarda nombre, teléfono, correo y RUT. Agrega los datos que necesites en las fichas de contactos, oportunidades o empresas."
+            accion={{ etiqueta: 'Agregar el primero', onClick: () => campoNombre.current?.focus() }}
+          />
+        ) : (
+          <div className={estilos.grupo}>{porEntidad
+            .filter((e) => e.items.length > 0)
+            .map((e) => (
+              <div key={e.v} className={estilos.panel}>
+                <h2 className={estilos.titulo}>{e.texto}</h2>
+                <ul className="mt-2" aria-label={`Campos de ${e.texto.toLowerCase()}`}>
+                  {e.items.map((c) => (
+                    <li key={c.id} className={estilos.fila}>
+                      <span className={estilos.nombre}>
+                        <span className="block text-sm font-medium text-ink">{c.label}</span>
+                        <span className="dato block text-xs text-muted">{c.key}</span>
+                        {c.options.length > 0 && <span className="text-xs text-muted">{c.options.join(' · ')}</span>}
+                        <span className={estilos.opciones}>
+                          <Badge role="neutral">{TIPOS.find((t) => t.v === c.type)?.texto ?? c.type}</Badge>
+                          {!c.visibleIa && <Badge role="warn">Oculto al asistente</Badge>}
+                        </span>
+                      </span>
+                      <div className={estilos.acciones}>
+                        <Button
+                          variant="fantasma"
+                          size="chico"
+                          aria-label={`${c.visibleIa ? 'Ocultar' : 'Mostrar'} ${c.label} al asistente`}
+                          disabled={cambiando === c.id || recargando}
+                          onClick={() => void cambiarVisibleIa(c)}
+                        >
+                          {cambiando === c.id
+                            ? '…'
+                            : c.visibleIa
+                              ? 'Ocultar al asistente'
+                              : 'Mostrar al asistente'}
+                        </Button>
+                        <Button
+                          variant="quitar"
+                          size="chico"
+                          aria-label={`Quitar campo ${c.label}`}
+                          disabled={quitando === c.id || recargando}
+                          onClick={() => void quitar(c)}
+                        >
+                          Quitar
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}</div>
+        )}
+      </div>}
     </section>
   );
 }

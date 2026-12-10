@@ -44,10 +44,14 @@ for (const modo of ['dia', 'noche']) {
       });
       if (!baseline) {
         expect(medidas.overflow).toBe(false);
-        expect(medidas.altoFila).toBeLessThanOrEqual(60);
+        // En el diseño aprobado, las tres líneas de cada conversación
+        // caben en una fila de 82 px tanto a 360 como a 1280.
+        expect(medidas.altoFila).toBeGreaterThanOrEqual(80);
+        expect(medidas.altoFila).toBeLessThanOrEqual(84);
         await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-        const titulo = await page.getByRole('heading', { level: 1 }).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-        expect(titulo).toBeGreaterThanOrEqual(24);
+        const titulo = page.getByRole('heading', { level: 1, name: 'Bandeja' });
+        await expect(titulo).toBeVisible();
+        await expect(titulo).toHaveCSS('font-size', '14px');
         if (width === 1280) expect(medidas.visiblesEnPantalla).toBeGreaterThanOrEqual(8);
         await filas.first().focus();
         expect(await filas.first().evaluate((el) => getComputedStyle(el).outlineWidth)).toBe('2px');
@@ -86,23 +90,21 @@ test('la pantalla del asistente abre con su nombre, y el detalle con el suyo', a
   await expect(page.getByLabel('Pídele algo a IAxTi')).toBeVisible();
 
   await page.goto('/ajustes/ia/detalle');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lo que quedó configurado');
-  await expect(page.getByRole('heading', { level: 2, name: 'Consumo del asistente' })).toBeVisible();
+  const ajustes = page.getByRole('dialog', { name: 'Configuración', exact: true });
+  await expect(ajustes.getByRole('heading', { level: 1 })).toHaveCount(1);
+  await expect(ajustes.getByRole('heading', { level: 1 })).toHaveText('Inteligencia');
+  await expect(ajustes.getByRole('heading', { level: 2, name: 'Consumo del asistente' })).toBeVisible();
 
-  // La línea que dice de qué va la pantalla sigue arriba, no enterrada: en el
-  // primer 20% de la altura de la página.
-  //
-  // La frase cambió en #1157: era «Contesta en WhatsApp con lo que tú le
-  // diste: tu catálogo, tus precios, tu agenda. Nunca inventa un dato que no
-  // pudo confirmar…», 41 palabras explicando qué hace el asistente en una
-  // pantalla que se llama «Lo que quedó configurado». Lo que ahí hace falta es
-  // cómo se cambia, no qué es. La afirmación de que la IA no inventa no se
-  // perdió: vive en `/ajustes/conocimiento`, que es donde se decide con ella.
-  const y = await page.getByText(/Para cambiarlo, pídeselo conversando/).first()
-    .evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
-  const alto = await page.evaluate(() => document.documentElement.scrollHeight);
+  // La descripción y sus atajos quedan a la vista desde el inicio del diálogo.
+  const { y, alto } = await ajustes.getByText(/Revisa el estado y el consumo de la IA/).first().evaluate((elemento) => {
+    const ventana = elemento.closest('[role="dialog"]')!.getBoundingClientRect();
+    return { y: elemento.getBoundingClientRect().top - ventana.top, alto: ventana.height };
+  });
   expect(y, 'la línea que dice de qué va la pantalla quedó enterrada').toBeLessThan(alto * 0.2);
+
+  await page.goto('/ajustes/ia#resultados-ia');
+  await expect(page).toHaveURL(/\/ajustes\/ia\/detalle#resultados-ia$/);
+  await expect(ajustes.getByRole('region', { name: 'Resultados y evaluaciones' })).toBeFocused();
 });
 
 test('a 360 px nada de la barra superior envuelve', async ({ page }) => {

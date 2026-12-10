@@ -1,148 +1,210 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import {
-  AvisoResultado,
-  Badge,
-  Button,
-  EncabezadoDePagina,
-  EstadoVacio,
-  Input,
-  Skeleton,
-  useSession,
-} from '@iaxti/ui/react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowUp, ListOrdered } from 'lucide-react';
+import { Badge, Button, EncabezadoDePagina, EstadoVacio, Input, useSession } from '@iaxti/ui/react';
+import { PanelCargando } from './panel-cargando';
 import { useSelectedTenant } from './tenant-switcher';
-import { apiFetch, type PipelineDto, type StageDto, mensajeDeError } from '../lib/api';
+import type { Carga } from './use-carga';
+import { ApiError, apiFetch, avisoDe, mensajeDeError, type PipelineDto, type StageDto } from '../lib/api';
+import estilos from './embudos.module.css';
 
-/**
- * Embudos y etapas (#460).
- *
- * Renombrar el embudo, agregar una etapa, reordenarlas, cambiarles el
- * nombre o los días esperados y borrar una vacía: las cinco rutas existen
- * desde #35 y no las llamaba ninguna pantalla. El tablero de oportunidades
- * dibujaba las etapas sembradas y no había forma de tocarlas — un embudo
- * que no es el del negocio se usa igual, torcido, y después los números
- * dicen cualquier cosa.
- *
- * Borrar una etapa CON oportunidades se rechaza en el servidor a propósito:
- * moverlas —¿se ganaron?, ¿se perdieron?— es una decisión del negocio.
- */
 const TIPO: Record<StageDto['type'], string> = {
   open: 'Abierta',
   won: 'Ganada',
   lost: 'Perdida',
 };
 
+const MENSAJE = {
+  renombrar: { pendiente: 'Guardando el nombre del embudo…', guardada: 'Nombre del embudo guardado.' },
+  guardar: { pendiente: 'Guardando el nombre de la etapa…', guardada: 'Nombre de la etapa guardado.' },
+  mover: { pendiente: 'Guardando el orden de las etapas…', guardada: 'Orden de las etapas guardado.' },
+  borrar: { pendiente: 'Borrando la etapa…', guardada: 'Etapa borrada.' },
+  agregar: { pendiente: 'Agregando la etapa…', guardada: 'Etapa agregada.' },
+};
+
+type Accion = { id: string; tipo: keyof typeof MENSAJE };
+type Operacion = Accion & { fase: 'pendiente' | 'guardada' | 'error' };
+type Foco = { origen: HTMLButtonElement; destino: string };
+
 export function Embudos() {
-  const { config, session } = useSession();
   const tenant = useSelectedTenant();
-  const [pipelines, setPipelines] = useState<PipelineDto[] | null>(null);
+  const { session } = useSession();
+  return <EmbudosDelNegocio key={`${session?.user.id ?? ''}:${tenant ?? ''}`} tenant={tenant} />;
+}
+
+function EmbudosDelNegocio({ tenant }: { tenant: string | null }) {
+  const { config, session } = useSession();
+  const [carga, setCarga] = useState<Carga<PipelineDto[]>>({ estado: 'cargando' });
+  const [intento, setIntento] = useState(0);
+  const [operacion, setOperacion] = useState<Operacion | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [ocupado, setOcupado] = useState<string | null>(null);
   const [nombres, setNombres] = useState<Record<string, string>>({});
   const [nueva, setNueva] = useState<Record<string, string>>({});
+  const escritura = useRef<AbortController | null>(null);
+  const focoPendiente = useRef<Foco | null>(null);
 
-
-  const cargar = useCallback(async () => {
-    if (!session || !tenant) return;
+  const leerEmbudos = useCallback(async (signal: AbortSignal): Promise<Carga<PipelineDto[]>> => {
+    if (!session || !tenant) return { estado: 'nada-que-pedir' };
     try {
-      const datos = await apiFetch<PipelineDto[]>(config, session, tenant, '/pipelines');
-      setPipelines(datos);
-      // Los campos editables arrancan con lo que hay: así "guardar" sin
-      // tocar nada no borra el nombre.
-      setNombres(Object.fromEntries(datos.flatMap((p) => [
-        [p.id, p.name],
-        ...p.stages.map((s) => [s.id, s.name] as const),
-      ])));
-      setAviso(null);
+      const datos = await apiFetch<PipelineDto[]>(config, session, tenant, '/pipelines', { signal });
+      return { estado: 'ok', dato: datos };
     } catch (err) {
-      setAviso(mensajeDeError(err));
-      setPipelines([]);
+      return err instanceof ApiError && err.status === 403
+        ? { estado: 'sin-permiso' }
+        : { estado: 'falla', aviso: avisoDe(err) };
     }
   }, [config, session, tenant]);
-  useEffect(() => void cargar(), [cargar]);
 
-  async function llamar(clave: string, path: string, init: RequestInit) {
-    if (!session || !tenant || ocupado) return;
-    setOcupado(clave);
+  useEffect(() => {
+    const controller = new AbortController();
+    setCarga({ estado: 'cargando' });
+    setOperacion(null);
+    setAviso(null);
+    void leerEmbudos(controller.signal).then((respuesta) => {
+      if (!controller.signal.aborted) setCarga(respuesta);
+    });
+    return () => {
+      controller.abort();
+      escritura.current?.abort();
+      escritura.current = null;
+      focoPendiente.current = null;
+    };
+  }, [leerEmbudos, intento]);
+
+  useLayoutEffect(() => {
+    if (operacion?.fase !== 'guardada') return;
+    const foco = focoPendiente.current;
+    focoPendiente.current = null;
+    if (foco && (document.activeElement === document.body || document.activeElement === foco.origen)) {
+      document.getElementById(foco.destino)?.focus();
+    }
+  }, [operacion]);
+
+  const bloqueado = operacion?.fase === 'pendiente';
+  const pipelines = carga.estado === 'ok' ? carga.dato : null;
+
+  async function llamar(
+    accion: Accion,
+    path: string,
+    init: RequestInit,
+    confirmada?: () => void,
+    foco?: Foco,
+  ) {
+    if (!session || !tenant || escritura.current || carga.estado !== 'ok') return;
+    const controller = new AbortController();
+    escritura.current = controller;
+    if (foco && document.activeElement === foco.origen) focoPendiente.current = foco;
+    setOperacion({ ...accion, fase: 'pendiente' });
+    setAviso(null);
     try {
-      await apiFetch(config, session, tenant, path, init);
-      setAviso(null);
-      await cargar();
+      await apiFetch(config, session, tenant, path, { ...init, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      // Mantiene una sola operación hasta conocer el orden y los nombres confirmados.
+      const respuesta = await leerEmbudos(controller.signal);
+      if (controller.signal.aborted) return;
+      confirmada?.();
+      setCarga(respuesta);
+      setOperacion({ ...accion, fase: 'guardada' });
     } catch (err) {
-      // El servidor explica por qué no se puede borrar una etapa con
-      // oportunidades adentro; repetirlo acá sería que un día dejen de
-      // coincidir.
+      if (controller.signal.aborted) return;
+      focoPendiente.current = null;
+      setOperacion({ ...accion, fase: 'error' });
       setAviso(mensajeDeError(err));
     } finally {
-      setOcupado(null);
+      if (escritura.current === controller) escritura.current = null;
     }
   }
 
-  /** Mueve una etapa abierta un lugar. El orden que viaja es el completo. */
-  function mover(p: PipelineDto, stage: StageDto, delta: number) {
+  function renombrar(accion: Accion, path: string, nombre: string) {
+    void llamar(accion, path, {
+      method: 'PUT',
+      body: JSON.stringify({ name: nombre }),
+    }, () => {
+      setNombres((actual) => {
+        if (actual[accion.id] !== nombre) return actual;
+        const pendientes = { ...actual };
+        delete pendientes[accion.id];
+        return pendientes;
+      });
+    });
+  }
+
+  /** El servidor recibe el orden completo de las etapas abiertas. */
+  function mover(p: PipelineDto, stage: StageDto, delta: number, origen: HTMLButtonElement) {
     const abiertas = p.stages.filter((s) => s.type === 'open');
     const i = abiertas.findIndex((s) => s.id === stage.id);
     const j = i + delta;
     if (i < 0 || j < 0 || j >= abiertas.length) return;
     const orden = abiertas.map((s) => s.id);
     [orden[i], orden[j]] = [orden[j], orden[i]];
-    void llamar(stage.id, `/pipelines/${p.id}/orden`, {
+    void llamar({ id: stage.id, tipo: 'mover' }, `/pipelines/${p.id}/orden`, {
       method: 'PUT',
       body: JSON.stringify({ stageIds: orden }),
+    }, undefined, { origen, destino: `embudos-nombre-${stage.id}` });
+  }
+
+  function borrar(s: StageDto, siguiente: StageDto | undefined, p: PipelineDto, origen: HTMLButtonElement) {
+    void llamar({ id: s.id, tipo: 'borrar' }, `/etapas/${s.id}`, { method: 'DELETE' }, undefined, {
+      origen,
+      destino: siguiente ? `embudos-nombre-${siguiente.id}` : `embudos-nueva-${p.id}`,
     });
   }
 
-  async function agregar(e: FormEvent, p: PipelineDto) {
+  function agregar(e: FormEvent, p: PipelineDto) {
     e.preventDefault();
-    const nombre = (nueva[p.id] ?? '').trim();
+    const borrador = nueva[p.id] ?? '';
+    const nombre = borrador.trim();
     if (!nombre) return;
-    await llamar(`nueva-${p.id}`, `/pipelines/${p.id}/etapas`, {
+    void llamar({ id: p.id, tipo: 'agregar' }, `/pipelines/${p.id}/etapas`, {
       method: 'POST',
       body: JSON.stringify({ name: nombre }),
+    }, () => {
+      setNueva((actual) => actual[p.id] === borrador ? { ...actual, [p.id]: '' } : actual);
     });
-    setNueva({ ...nueva, [p.id]: '' });
   }
 
-  if (!tenant) return <p className="text-muted">Elige un negocio en el selector.</p>;
-  if (pipelines === null) {
-    return (
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-32 w-full" />
-      </div>
-    );
+  function estaPendiente(id: string, tipo: Accion['tipo']) {
+    return bloqueado && operacion.id === id && operacion.tipo === tipo;
+  }
+
+  function errorDe(id: string, tipo?: Accion['tipo']) {
+    return operacion?.fase === 'error' && operacion.id === id && (!tipo || operacion.tipo === tipo)
+      ? aviso
+      : null;
   }
 
   return (
-    <section className="flex max-w-3xl flex-col gap-6">
+    <section className={estilos.vista}>
       <EncabezadoDePagina
-        rotulo="Configuración"
+        className={estilos.encabezado}
         titulo="Embudos y etapas"
         apoyo="Las etapas de acá son las columnas del tablero."
       />
 
-      {aviso && <AvisoResultado tono="error">{aviso}</AvisoResultado>}
+      <p className="sr-only" role="status">
+        {operacion && operacion.fase !== 'error' ? MENSAJE[operacion.tipo][operacion.fase] : ''}
+      </p>
+      {!tenant && <p className="text-muted">Elige un negocio en el selector.</p>}
+      {tenant && (carga.estado === 'nada-que-pedir' || carga.estado === 'cargando') && (
+        <PanelCargando etiqueta="Cargando embudos" className={estilos.panel} alto={200} filas={5} conTitulo={false} />
+      )}
+      {carga.estado === 'sin-permiso' && (
+        <p className={estilos.ayuda} role="status">Necesitas permiso para administrar los embudos.</p>
+      )}
+      {carga.estado === 'falla' && (
+        <div className={estilos.falla}>
+          <p className={estilos.error} role="alert">{carga.aviso.texto}</p>
+          {carga.aviso.rastro && <p className={estilos.ayuda}>{carga.aviso.rastro}</p>}
+          <Button variant="secundario" size="chico" onClick={() => setIntento((actual) => actual + 1)}>
+            Reintentar
+          </Button>
+        </div>
+      )}
 
-      {/*
-        Con cero embudos esta pantalla era un callejon (#588).
-
-        Se veia el titulo, el apoyo, y nada mas: el formulario de «Agregar una
-        etapa» vive DENTRO de cada tarjeta de embudo, asi que sin embudos no
-        hay nada que apretar. Ni una via para crear el primero.
-
-        Y es alcanzable, medido: los embudos los crea el configurador
-        (`configurator.ts`) o el seed. Un negocio nuevo que entre aca antes de
-        terminar el setup ve la nada — el peor momento posible para un
-        callejon, porque son sus primeros cinco minutos.
-
-        La accion es pedirselo al Agente General, y no por comodidad: es la via
-        del producto para esto (ADR-0025), el agente tiene la herramienta
-        (`deals.pipelines`), y «Arma un embudo para arriendos» es literalmente
-        una de las sugerencias que esa pantalla le ofrece (#584).
-      */}
-      {pipelines.length === 0 ? (
+      {pipelines?.length === 0 && (
         <EstadoVacio
+          compacto
           titulo="Todavía no tienes embudos"
           descripcion={
             'Un embudo son las etapas por las que pasa una oportunidad hasta cerrarse, y son las ' +
@@ -152,117 +214,151 @@ export function Embudos() {
           accion={{ etiqueta: 'Ver el tablero', href: '/oportunidades' }}
           pideleAIAxTi="Arma un embudo para arriendos"
         />
-      ) : null}
+      )}
 
-      {pipelines.map((p) => (
-        <div key={p.id} className="flex flex-col gap-3 pulso-panel rounded-tarjeta border border-line bg-raised p-5">
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void llamar(p.id, `/pipelines/${p.id}`, {
-                method: 'PUT',
-                body: JSON.stringify({ name: nombres[p.id] ?? p.name }),
-              });
-            }}
-          >
-            <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-ink">
-              Nombre del embudo
-              <Input
-                value={nombres[p.id] ?? p.name}
-                onChange={(e) => setNombres({ ...nombres, [p.id]: e.target.value })}
-              />
-            </label>
-            <Button type="submit" variant="secundario" size="chico" disabled={ocupado === p.id}>
-              {ocupado === p.id ? 'Guardando…' : 'Renombrar'}
-            </Button>
-          </form>
-
-          <ul className="flex flex-col gap-2">
-            {p.stages.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-campo border border-line bg-bg px-3 py-2">
+      {pipelines?.map((p) => {
+        const abiertas = p.stages.filter((s) => s.type === 'open');
+        const errorNombre = errorDe(p.id, 'renombrar');
+        const errorNueva = errorDe(p.id, 'agregar');
+        const puedeAgregar = Boolean(nueva[p.id]?.trim());
+        const guardandoNombre = estaPendiente(p.id, 'renombrar');
+        return (
+          <div key={p.id} className={estilos.panel}>
+            <form
+              className={estilos.formulario}
+              onSubmit={(e) => {
+                e.preventDefault();
+                renombrar({ id: p.id, tipo: 'renombrar' }, `/pipelines/${p.id}`, nombres[p.id] ?? p.name);
+              }}
+            >
+              <label className={estilos.campo}>
+                Nombre del embudo
                 <Input
-                  aria-label={`Nombre de la etapa ${s.name}`}
-                  className="h-9 w-48 text-sm"
-                  value={nombres[s.id] ?? s.name}
-                  onChange={(e) => setNombres({ ...nombres, [s.id]: e.target.value })}
+                  value={nombres[p.id] ?? p.name}
+                  onChange={({ target: { value } }) => setNombres((actual) => ({ ...actual, [p.id]: value }))}
+                  aria-describedby={errorNombre ? `embudos-error-nombre-${p.id}` : undefined}
                 />
-                <Badge role={s.type === 'won' ? 'good' : s.type === 'lost' ? 'bad' : 'neutral'}>
-                  {TIPO[s.type]}
-                </Badge>
-                {/* Ganada y perdida son el cierre: no se mueven ni se
-                    borran, porque el tablero las necesita para saber qué
-                    terminó bien y qué no. */}
-                {s.type === 'open' && (
-                  <>
-                    <Button
-                      variant="fantasma"
-                      size="chico"
-                      aria-label={`Subir ${s.name}`}
-                      disabled={ocupado === s.id}
-                      onClick={() => mover(p, s, -1)}
-                    >
-                      ↑
-                    </Button>
-                    <Button
-                      variant="fantasma"
-                      size="chico"
-                      aria-label={`Bajar ${s.name}`}
-                      disabled={ocupado === s.id}
-                      onClick={() => mover(p, s, 1)}
-                    >
-                      ↓
-                    </Button>
-                  </>
-                )}
-                <span className="ml-auto flex gap-2">
-                  <Button
-                    variant="secundario"
-                    size="chico"
-                    disabled={ocupado === s.id || (nombres[s.id] ?? s.name) === s.name}
-                    onClick={() =>
-                      void llamar(s.id, `/etapas/${s.id}`, {
-                        method: 'PUT',
-                        body: JSON.stringify({ name: nombres[s.id] ?? s.name }),
-                      })
-                    }
-                  >
-                    Guardar
-                  </Button>
-                  {s.type === 'open' && (
-                    <Button
-                      variant="quitar"
-                      size="chico"
-                      disabled={ocupado === s.id}
-                      onClick={() => void llamar(s.id, `/etapas/${s.id}`, { method: 'DELETE' })}
-                    >
-                      Borrar
-                    </Button>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
+              </label>
+              <Button type="submit" variant="secundario" size="chico" aria-disabled={bloqueado}>
+                {guardandoNombre ? 'Guardando…' : 'Renombrar'}
+              </Button>
+              {errorNombre && <p id={`embudos-error-nombre-${p.id}`} className={estilos.error} role="alert">{errorNombre}</p>}
+            </form>
 
-          <form onSubmit={(e) => void agregar(e, p)} className="flex flex-wrap items-end gap-2">
-            <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-              Agregar una etapa
-              <Input
-                value={nueva[p.id] ?? ''}
-                onChange={(e) => setNueva({ ...nueva, [p.id]: e.target.value })}
-                placeholder="Visita agendada"
-                className="w-56"
-              />
-            </label>
-            <Button type="submit" size="chico" disabled={ocupado === `nueva-${p.id}`}>
-              {ocupado === `nueva-${p.id}` ? 'Agregando…' : 'Agregar'}
-            </Button>
-            <span className="w-full text-xs text-muted">
-              Entra antes del cierre: ganada y perdida siempre quedan al final.
-            </span>
-          </form>
-        </div>
-      ))}
+            <div className={estilos.grupoEtapas}>
+              <h2 className={estilos.titulo}><ListOrdered aria-hidden="true" /> Etapas</h2>
+              <ul className={estilos.lista} aria-label={`Etapas de ${p.name}`}>
+                {p.stages.map((s, indice) => {
+                  const indiceAbierta = abiertas.indexOf(s);
+                  const nombreIgual = (nombres[s.id] ?? s.name) === s.name;
+                  const guardando = estaPendiente(s.id, 'guardar');
+                  const errorEtapa = errorDe(s.id);
+                  return (
+                    <li key={s.id}>
+                      <form
+                        className={estilos.etapa}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!nombreIgual) {
+                            renombrar({ id: s.id, tipo: 'guardar' }, `/etapas/${s.id}`, nombres[s.id] ?? s.name);
+                          }
+                        }}
+                      >
+                        <Input
+                          id={`embudos-nombre-${s.id}`}
+                          className={estilos.nombre}
+                          aria-label={`Nombre de la etapa ${s.name}`}
+                          aria-describedby={errorEtapa ? `embudos-error-${s.id}` : undefined}
+                          value={nombres[s.id] ?? s.name}
+                          onChange={({ target: { value } }) => setNombres((actual) => ({ ...actual, [s.id]: value }))}
+                        />
+                        <Badge className={estilos.tipo} role={s.type === 'won' ? 'good' : s.type === 'lost' ? 'bad' : 'neutral'}>
+                          {TIPO[s.type]}
+                        </Badge>
+                        <div className={estilos.orden}>
+                          {s.type === 'open' && (
+                            <>
+                              <Button
+                                variant="fantasma"
+                                size="icono"
+                                aria-label={`Subir ${s.name}`}
+                                disabled={indiceAbierta === 0}
+                                aria-disabled={bloqueado || indiceAbierta === 0}
+                                onClick={(e) => mover(p, s, -1, e.currentTarget)}
+                              >
+                                <ArrowUp aria-hidden="true" />
+                              </Button>
+                              <Button
+                                variant="fantasma"
+                                size="icono"
+                                aria-label={`Bajar ${s.name}`}
+                                disabled={indiceAbierta === abiertas.length - 1}
+                                aria-disabled={bloqueado || indiceAbierta === abiertas.length - 1}
+                                onClick={(e) => mover(p, s, 1, e.currentTarget)}
+                              >
+                                <ArrowDown aria-hidden="true" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                        <Button
+                          type="submit"
+                          className={estilos.guardar}
+                          variant="secundario"
+                          size="chico"
+                          aria-label={`${guardando ? 'Guardando' : 'Guardar'} etapa ${s.name}`}
+                          aria-disabled={bloqueado || nombreIgual}
+                          tabIndex={nombreIgual ? -1 : undefined}
+                        >
+                          {guardando ? 'Guardando…' : 'Guardar'}
+                        </Button>
+                        {s.type === 'open' && (
+                          <Button
+                            className={estilos.borrar}
+                            variant="quitar"
+                            size="chico"
+                            aria-label={`Borrar etapa ${s.name}`}
+                            aria-disabled={bloqueado}
+                            onClick={(e) => borrar(s, p.stages[indice + 1] ?? p.stages[indice - 1], p, e.currentTarget)}
+                          >
+                            Borrar
+                          </Button>
+                        )}
+                        {errorEtapa && <p id={`embudos-error-${s.id}`} className={estilos.error} role="alert">{errorEtapa}</p>}
+                      </form>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+
+            <form onSubmit={(e) => agregar(e, p)} className={`${estilos.formulario} ${estilos.nueva}`}>
+              <label className={estilos.campo}>
+                Agregar una etapa
+                <Input
+                  id={`embudos-nueva-${p.id}`}
+                  value={nueva[p.id] ?? ''}
+                  onChange={({ target: { value } }) => setNueva((actual) => ({ ...actual, [p.id]: value }))}
+                  placeholder="Visita agendada"
+                  aria-describedby={`embudos-ayuda-${p.id}${errorNueva ? ` embudos-error-nueva-${p.id}` : ''}`}
+                />
+              </label>
+              <Button
+                type="submit"
+                size="chico"
+                aria-disabled={bloqueado || !puedeAgregar}
+                tabIndex={puedeAgregar ? undefined : -1}
+              >
+                {estaPendiente(p.id, 'agregar') ? 'Agregando…' : 'Agregar'}
+              </Button>
+              {errorNueva && <p id={`embudos-error-nueva-${p.id}`} className={estilos.error} role="alert">{errorNueva}</p>}
+              <p id={`embudos-ayuda-${p.id}`} className={estilos.ayuda}>
+                Entra antes del cierre: ganada y perdida siempre quedan al final.
+              </p>
+            </form>
+          </div>
+        );
+      })}
     </section>
   );
 }

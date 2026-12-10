@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { Info } from 'lucide-react';
+import { cn } from '@iaxti/ui/react';
 import { useAgente } from './estado';
 
 /**
@@ -31,18 +33,23 @@ import { useAgente } from './estado';
  * toast rojo cada vez que alguien entra a conversar, y un aviso que aparece
  * en cada visita se vuelve parte del fondo.
  */
-export function SenalDeLaIa({ alNavegar }: { alNavegar?: () => void } = {}) {
+export function SenalDeLaIa({ alNavegar, compacto = false }: { alNavegar?: () => void; compacto?: boolean } = {}) {
   const { pasoRoto } = useAgente();
   if (!pasoRoto) return null;
   return (
     <p
       role="status"
-      className="shrink-0 rounded-campo border border-bad-soft-br bg-bad-soft px-4 py-3 text-dato text-bad-text"
+      className={cn('shrink-0 text-dato text-bad-text', compacto
+        ? 'flex items-start gap-2 py-1'
+        : 'rounded-campo border border-bad-soft-br bg-bad-soft px-4 py-3')}
     >
-      <strong className="font-semibold">{pasoRoto.titulo}:</strong> {pasoRoto.detalle}{' '}
-      <Link href="/ajustes/ia/detalle" className="underline" onNavigate={alNavegar}>
-        Ver qué falta
-      </Link>
+      {compacto && <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
+      <span>
+        <strong className="font-semibold">{pasoRoto.titulo}:</strong> {pasoRoto.detalle}{' '}
+        <Link href="/ajustes/ia/detalle" className="underline" onNavigate={alNavegar}>
+          Ver qué falta
+        </Link>
+      </span>
     </p>
   );
 }

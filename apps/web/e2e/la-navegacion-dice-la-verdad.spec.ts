@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { comoAdmin } from './como-admin';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
  * La navegación dice la verdad (#1324, fase 2 de #1322).
  *
- * Comprueba el orden de Trabajo diario y Gestión, el acceso único a IAxTi
- * y las pestañas del Asistente. Captura la barra en día y noche.
+ * Comprueba el orden de Trabajo diario y Gestión y las pestañas del
+ * Asistente. Captura la barra en día y noche.
  *
  * Se entra como ADMIN del negocio de tablas: es el que tiene MÁS entradas
  * (#1142) y el único que ve las tres pantallas de la sección Asistente —
@@ -25,8 +25,6 @@ interface Auth {
 }
 
 const auth: Auth = JSON.parse(readFileSync(join(__dirname, '.auth.json'), 'utf8'));
-const evidencias = join(__dirname, '../../..', 'docs/evidencias/1324');
-
 const GRUPOS = ['Trabajo diario', 'Gestión'];
 
 async function gruposDeLaBarra(page: import('@playwright/test').Page): Promise<string[]> {
@@ -51,7 +49,6 @@ test.beforeEach(async ({ page }) => {
     ['sb-127-auth-token', JSON.stringify(sesion)] as const,
   );
   await comoAdmin(page, auth);
-  mkdirSync(evidencias, { recursive: true });
 });
 
 test.describe('la barra lateral a 1440 px', () => {
@@ -60,7 +57,7 @@ test.describe('la barra lateral a 1440 px', () => {
       ['bandeja', '/bandeja'],
       ['asistente', '/ajustes/ia'],
     ] as const) {
-      test(`en ${ruta}, modo ${modo}: el orden y una sola entrada de asistente`, async ({ page }) => {
+      test(`en ${ruta}, modo ${modo}: el orden y el acceso a Tus asistentes desde Perfil`, async ({ page }, info) => {
         // La clave es `pulso-mode` y la lee el script inline del <head> ANTES
         // del primer render: poner el atributo a mano no basta, el script se
         // ejecuta después y lo pisa.
@@ -68,38 +65,32 @@ test.describe('la barra lateral a 1440 px', () => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.goto(ruta);
         await expect(page.locator('html')).toHaveAttribute('data-mode', modo);
-        await page.waitForLoadState('networkidle');
+        const panel = page.locator('[data-sidebar="sidebar"]');
+        if (ruta === '/bandeja') await panel.locator('[data-sidebar="trigger"]').click();
 
         const grupos = await gruposDeLaBarra(page);
         expect(grupos).toEqual(GRUPOS);
 
-        // «Tu asistente» UNA sola entrada (#1324): el chat, el conocimiento y
-        // las automatizaciones viven adentro, como pestañas — se cuentan las
-        // de la BARRA y no las de la página, que el tab de la sección es otro
-        // enlace con el mismo nombre y no es una segunda entrada del menú.
-        const entradas = await page
-          .locator('[data-sidebar="menu-button"]')
-          .evaluateAll((nodos) => nodos.map((n) => (n.textContent ?? '').trim()));
-        const asistente = entradas.filter((t) => t === 'IAxTi');
-        expect(
-          asistente.length,
-          '«IAxTi» aparece más de una vez en la barra: el asistente volvió ' +
-            'a quedar partido en dos casas (#1324).',
-        ).toBe(1);
-        // «Tus asistentes» va como entrada propia del menú, no como pestaña al
-        // lado de «Tu asistente»: lado a lado se leían como lo mismo (#1429).
-        expect(
-          entradas.filter((t) => t === 'Tus asistentes').length,
-          '«Tus asistentes» tiene que estar UNA vez en la barra (#1429).',
-        ).toBe(1);
+        const barra = page.getByRole('navigation', { name: 'Navegación principal' });
+        await expect(barra.getByRole('list', { name: 'Gestión' }).getByRole('link')).toHaveText([
+          'Contactos', 'Reportes', 'Integraciones',
+        ]);
+        await expect(barra.getByRole('link', { name: 'Tus asistentes', exact: true })).toHaveCount(0);
+        await expect(barra.getByRole('link', { name: 'IAxTi', exact: true })).toHaveCount(0);
+        const accesos = panel.locator('.iaxti-nav-acciones').getByRole('button');
+        await expect(accesos.nth(0)).toHaveAccessibleName('Buscar o ir a');
+        await expect(accesos.nth(1)).toHaveAccessibleName('Pedirle algo a IAxTi');
 
-        await page.screenshot({ path: join(evidencias, `barra-${nombre}-${modo}.png`) });
+        await page.screenshot({ path: info.outputPath(`barra-${nombre}-${modo}.png`) });
+        await panel.getByRole('button', { name: 'Perfil', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Tus asistentes', exact: true }).click();
+        await expect(page).toHaveURL(/\/ajustes\/asistentes$/);
       });
     }
   }
 
   for (const modo of ['dia', 'noche'] as const) {
-    test(`las pestañas de la sección Asistente, en /ajustes/ia, modo ${modo}`, async ({ page }) => {
+    test(`las pestañas de la sección Asistente, en /ajustes/ia, modo ${modo}`, async ({ page }, info) => {
       await page.addInitScript((m) => localStorage.setItem('pulso-mode', m), modo);
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto('/ajustes/ia');
@@ -121,16 +112,16 @@ test.describe('la barra lateral a 1440 px', () => {
       await expect(
         pestañas.getByRole('link', { name: /^Automatizaciones\b/ }),
       ).toBeVisible();
-      // El gestor no es una pestaña de esta sección: va en el menú (#1429).
+      // El gestor tiene un acceso en Perfil y una pantalla propia.
       await expect(pestañas.getByRole('link', { name: /^Tus asistentes\b/ })).toHaveCount(0);
-      await page.screenshot({ path: join(evidencias, `pestanas-asistente-${modo}.png`) });
+      await page.screenshot({ path: info.outputPath(`pestanas-asistente-${modo}.png`) });
     });
   }
 });
 
 test.describe('la barra lateral a 360 px', () => {
   for (const modo of ['dia', 'noche'] as const) {
-    test(`abierta como hoja, modo ${modo}`, async ({ page }) => {
+    test(`abierta como hoja, modo ${modo}`, async ({ page }, info) => {
       await page.addInitScript((m) => localStorage.setItem('pulso-mode', m), modo);
       await page.setViewportSize({ width: 360, height: 780 });
       await page.goto('/bandeja');
@@ -144,12 +135,15 @@ test.describe('la barra lateral a 360 px', () => {
 
       const grupos = await gruposDeLaBarra(page);
       expect(grupos).toEqual(GRUPOS);
-      const entradas = await page
-        .locator('[data-sidebar="menu-button"]')
-        .evaluateAll((nodos) => nodos.map((n) => (n.textContent ?? '').trim()));
-      expect(entradas.filter((t) => t === 'IAxTi').length).toBe(1);
+      const barra = page.getByRole('navigation', { name: 'Navegación principal' });
+      await expect(barra.getByRole('link', { name: 'Tus asistentes', exact: true })).toHaveCount(0);
+      await expect(barra.getByRole('link', { name: 'IAxTi', exact: true })).toHaveCount(0);
 
-      await page.screenshot({ path: join(evidencias, `barra-celular-${modo}.png`) });
+      await page.screenshot({ path: info.outputPath(`barra-celular-${modo}.png`) });
+      await page.getByRole('button', { name: 'Perfil', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Tus asistentes', exact: true }).click();
+      await expect(page).toHaveURL(/\/ajustes\/asistentes$/);
+      await expect(page.getByRole('dialog', { name: 'Menú principal' })).toHaveCount(0);
     });
   }
 });

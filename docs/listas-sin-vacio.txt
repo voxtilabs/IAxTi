@@ -89,17 +89,17 @@
 # un estado vacío para un caso inalcanzable es una pantalla que nadie va a ver,
 # y peor, hace creer que el caso existe.
 
+agenda.tsx#citas
 agente/conversacion.tsx#sugerencias
 agente/conversacion.tsx#turnos
 agente/conversaciones.tsx#hilos
-api-keys.tsx#keys
-api-keys.tsx#scopes
 app-shell.tsx#diarios
 app-shell.tsx#gruposAjustes
 app-shell.tsx#trabajo
 asistente.tsx#agentes
 asistentes/archivados.tsx#lista
 bandeja/chat.tsx#herramientas
+bandeja/ficha.tsx#notas
 bandeja/reasignaciones.tsx#pasos
 bandeja/secuencias-ficha.tsx#inscripciones
 campanas.tsx#valores
@@ -113,11 +113,8 @@ crm/fusionar-duplicado.tsx#candidatos
 crm/historia-conversaciones.tsx#items
 crm/historia-de-etapas.tsx#pasos
 crm/oportunidades.tsx#guardados
-dar-una-hora.tsx#contactos
 dar-una-hora.tsx#huecos
 pagos.tsx#proveedores
 preferencias-avisos.tsx#prefs
 roles.tsx#roles
 webchat-chat.tsx#mensajes
-webhooks-salientes.tsx#eventos
-webhooks-salientes.tsx#webhooks

@@ -3,9 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 /**
- * Los avisos se entienden (#1410): cada aviso con sus canales NOMBRADOS al
- * lado — «Campana» no decía nada, y a 390 px la tabla cortaba la columna de
- * WhatsApp: escondida y sin forma de usarla.
+ * Los canales se identifican por su nombre y cada casilla incluye el aviso
+ * correspondiente en su nombre accesible.
  */
 const contexto = vi.hoisted(() => ({ tenant: 'negocio-a' }));
 vi.mock('@iaxti/ui/react', async (original) => ({
@@ -32,17 +31,17 @@ const PREFS = [
 beforeEach(() => pedir.mockReset());
 
 describe('la pantalla de avisos', () => {
-  it('cada canal lleva su nombre al lado, sin «Campana»', async () => {
+  it('nombra las columnas y las casillas de los cuatro canales', async () => {
     pedir.mockResolvedValue(PREFS as never);
     render(<PreferenciasAvisos />);
     await screen.findByText('Conversación nueva sin dueño');
     // «Campana» se fue de la pantalla: si vuelve, aquí se ve.
     expect(screen.queryByText('Campana')).toBeNull();
-    const fila = screen.getByText('Conversación nueva sin dueño').closest('li')!;
-    expect(within(fila).getByText('Aviso')).toBeTruthy();
-    expect(within(fila).getByText('Correo')).toBeTruthy();
-    expect(within(fila).getByText('Celular')).toBeTruthy();
-    expect(within(fila).getByText('WhatsApp')).toBeTruthy();
+    const fila = screen.getByRole('row', { name: /Calidad del número de WhatsApp/ });
+    for (const nombre of ['Aviso', 'Correo', 'Celular', 'WhatsApp']) {
+      expect(screen.getByRole('columnheader', { name: nombre })).toBeTruthy();
+      expect(within(fila).getByRole('checkbox', { name: `${nombre} para Calidad del número de WhatsApp` })).toBeTruthy();
+    }
   });
 
   it('la explicación nombra los cuatro canales y qué hace cada uno', async () => {
@@ -56,8 +55,7 @@ describe('la pantalla de avisos', () => {
   it('apagar una casilla guarda ese tipo con ese canal', async () => {
     pedir.mockResolvedValue(PREFS as never);
     render(<PreferenciasAvisos />);
-    const fila = (await screen.findByText('Conversación nueva sin dueño')).closest('li')!;
-    fireEvent.click(within(fila).getAllByRole('checkbox')[0]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Aviso para Conversación nueva sin dueño' }));
     await waitFor(() => expect(pedir).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'negocio-a', '/notifications/preferences', expect.objectContaining({ method: 'PUT' })));
     const put = pedir.mock.calls.find((c) => c[4] && (c[4] as { method?: string }).method === 'PUT')!;
     const cuerpo = JSON.parse(String(put[4]!.body));

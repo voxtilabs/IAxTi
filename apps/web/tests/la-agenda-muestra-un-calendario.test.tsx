@@ -34,7 +34,7 @@ vi.mock('../components/tenant-switcher', () => ({ useSelectedTenant: () => conte
 vi.mock('../lib/api', async (original) => ({
   ...await original<typeof import('../lib/api')>(), apiFetch: vi.fn(),
 }));
-import { apiFetch } from '../lib/api';
+import { ApiError, apiFetch } from '../lib/api';
 import { Agenda } from '../components/agenda';
 
 const pedir = vi.mocked(apiFetch);
@@ -59,6 +59,8 @@ const citaHoy: CitaDto = {
 const fechaDe = (d: Date) =>
   d.toLocaleDateString('es-CL', { day: 'numeric', month: 'long' });
 const hoyEtiqueta = `${fechaDe(hoyA10)}, 1 hora`;
+let citaActual: CitaDto;
+let fallaCancelar: boolean;
 
 /** Las peticiones de rango que ya salieron, con desde/hasta como fecha. */
 const rangos = () =>
@@ -73,16 +75,23 @@ const rangos = () =>
 /** La API sirve la cita de HOY solo si el rango pedido la incluye: así el
     test de navegación comprueba el rango POR LO QUE VUELVE, no por la URL. */
 beforeEach(() => {
+  citaActual = { ...citaHoy };
+  fallaCancelar = false;
   pedir.mockReset();
-  pedir.mockImplementation(async (_c, _s, _t, path: string) => {
+  pedir.mockImplementation(async (_c, _s, _t, path: string, init) => {
     if (typeof path === 'string' && path.startsWith('/agenda?')) {
       const q = new URLSearchParams(path.slice(path.indexOf('?') + 1));
       const desde = new Date(q.get('desde')!);
       const hasta = new Date(q.get('hasta')!);
       const dentro = new Date(citaHoy.startsAt) >= desde && new Date(citaHoy.startsAt) < hasta;
-      return dentro ? [citaHoy] : [];
+      return dentro ? [citaActual] : [];
     }
-    if (path === '/agenda/c1/estado') return { ok: true };
+    if (path === '/agenda/c1/estado') {
+      if (fallaCancelar) throw new ApiError('CONFLICT', 'La cita cambió. Intenta nuevamente.', 409);
+      const cambio = JSON.parse(String(init?.body));
+      citaActual = { ...citaActual, status: cambio.estado, cancelReason: cambio.motivo };
+      return { ok: true };
+    }
     throw new Error('ruta inesperada: ' + String(path));
   });
 });
@@ -153,25 +162,30 @@ describe('la agenda muestra un calendario (#1368)', () => {
     await usuario.click(screen.getByRole('tab', { name: 'Calendario' }));
     await usuario.click(await screen.findByRole('button', { name: hoyEtiqueta }));
 
-    // Las mismas filas: contacto, etiqueta de estado y los botones del
-    // estado — porque es el MISMO componente que pinta la lista. La cita
-    // fixture está confirmada: ofrece Vino, No llegó y Cancelar, y NO
-    // Confirmar (eso es de una propuesta).
-    const panel = await screen.findByText('Corte de Camila');
-    const fila = panel.closest('ul')!;
-    expect(within(fila).getByRole('button', { name: 'Vino' })).toBeInTheDocument();
-    expect(within(fila).getByRole('button', { name: 'No llegó' })).toBeInTheDocument();
-    expect(within(fila).queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    const tabla = await screen.findByRole('table', { name: 'Citas' });
+    const acciones = within(tabla).getByRole('button', { name: /Acciones de cita.*Corte de Camila/ });
+    acciones.focus();
+    await usuario.keyboard('{Enter}');
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Vino' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'No llegó' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Mover' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'Confirmar' })).not.toBeInTheDocument();
 
-    // Cancelar abre el MISMO dialog del motivo que la lista.
-    await usuario.click(within(panel.closest('ul')!).getByRole('button', { name: 'Cancelar' }));
-    expect(screen.getByText('Cancelar esta hora')).toBeInTheDocument();
+    await usuario.click(within(menu).getByRole('menuitem', { name: 'Cancelar' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Cancelar esta hora' });
+    const campo = within(dialogo).getByLabelText('Motivo de la cancelación');
+    await waitFor(() => expect(campo).toHaveFocus());
+    await usuario.type(campo, 'se enfermó');
+    const cancelar = within(dialogo).getByRole('button', { name: 'Cancelar la hora' });
 
-    const campo = screen.getByLabelText('Motivo de la cancelación');
-    // Char a char: en un solo `type` el Dialog de esta pantalla pierde
-    // teclas (reproducido en el tablero, #1367).
-    for (const letra of 'se enfermó') await usuario.type(campo, letra);
-    await usuario.click(screen.getByRole('button', { name: 'Cancelar la hora' }));
+    fallaCancelar = true;
+    await usuario.click(cancelar);
+    expect(await within(dialogo).findByText('La cita cambió. Intenta nuevamente.')).toBeInTheDocument();
+    expect(campo).toHaveValue('se enfermó');
+
+    fallaCancelar = false;
+    await usuario.click(cancelar);
 
     await waitFor(() => {
       const post = pedir.mock.calls.find(
@@ -183,6 +197,9 @@ describe('la agenda muestra un calendario (#1368)', () => {
         motivo: 'se enfermó',
       });
     });
+    await waitFor(() => expect(dialogo).not.toBeInTheDocument());
+    expect(await within(tabla).findByText('Cancelada')).toBeInTheDocument();
+    await waitFor(() => expect(within(tabla).getByRole('link', { name: 'Corte de Camila' })).toHaveFocus());
   });
 
   it('un día sin citas lo dice y no se queda mudo', async () => {

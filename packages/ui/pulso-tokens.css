@@ -191,3 +191,17 @@ html[data-mode="dia"]:has(.iaxti-espacio) {
   --hero-surface:#FBF7F1;
   --shade:#E4D9CC;
 }
+
+html[data-mode="noche"]:has(.iaxti-espacio) {
+  --warn:#E6B46E;
+  --warn-text:#E6B46E;
+  --warn-soft:#2C241A;
+  --warn-soft-br:#4C3C29;
+  --good-text:#75C8A6;
+  --good-soft:#1C2B24;
+  --good-soft-br:#34483D;
+  --bad:#D9304F;
+  --bad-text:#F692A0;
+  --bad-soft:#2B1E22;
+  --bad-soft-br:#50333B;
+}

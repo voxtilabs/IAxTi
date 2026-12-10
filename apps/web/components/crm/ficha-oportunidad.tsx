@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type KeyboardEvent as EventoTeclado } from 'react';
 import { Bot, X } from 'lucide-react';
 import { Badge, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, nombreVisible } from '@iaxti/ui/react';
 import { AvisoDeCarga } from '../aviso-de-carga';
@@ -103,6 +103,20 @@ function lineaDeTiempo(ficha: FichaDealDto): Paso[] {
     .sort((a, b) => new Date(b.cuando).getTime() - new Date(a.cuando).getTime());
 }
 
+function mantenerTabEnFicha(evento: EventoTeclado<HTMLElement>) {
+  if (evento.key !== 'Tab' || evento.defaultPrevented) return;
+  const ficha = evento.currentTarget;
+  if (getComputedStyle(ficha).position !== 'fixed') return;
+
+  const controles = Array.from(ficha.querySelectorAll<HTMLElement>('button, a[href]'))
+    .filter((control) => control.tabIndex >= 0 && !control.matches(':disabled') && control.getClientRects().length > 0);
+  const primero = controles[0];
+  const ultimo = controles.at(-1);
+  if (evento.target !== (evento.shiftKey ? primero : ultimo)) return;
+  evento.preventDefault();
+  (evento.shiftKey ? ultimo : primero)?.focus();
+}
+
 export function FichaOportunidad({
   dealId,
   onCerrar,
@@ -122,33 +136,37 @@ export function FichaOportunidad({
   const { carga, reintentar } = useCarga<FichaDealDto>(dealId ? `/deals/${dealId}` : null);
   const { arranque } = useArranque();
   const puedeMover = Boolean(arranque?.permisos?.includes('crm.deals.update'));
+  const fichaRef = useRef<HTMLElement>(null);
   const cerrarRef = useRef<HTMLButtonElement>(null);
 
-  // Escape cierra, y el foco entra al panel: abrir algo con el teclado y no
-  // poder cerrarlo con él deja a alguien atrapado en el tablero. Pero si hay
-  // un diálogo encima —el motivo de un retroceso, por ejemplo— el Escape es
-  // de él: cerrar también la ficha de abajo sería arrastrar de más.
   useEffect(() => {
-    cerrarRef.current?.focus();
-    const alTeclear = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) onCerrar();
+    const ficha = fichaRef.current;
+    const vistas = ficha?.previousElementSibling;
+    const origen = document.activeElement;
+    cerrarRef.current?.focus({ preventScroll: true });
+
+    const alTeclear = (evento: KeyboardEvent) => {
+      if (evento.key === 'Escape' && !evento.defaultPrevented && !document.querySelector('[role="dialog"]')) onCerrar();
     };
     window.addEventListener('keydown', alTeclear);
-    return () => window.removeEventListener('keydown', alTeclear);
+    return () => {
+      window.removeEventListener('keydown', alTeclear);
+      const activo = document.activeElement;
+      if (activo !== document.body && !ficha?.contains(activo)) return;
+      const destino = origen instanceof HTMLElement && origen !== document.body && origen.isConnected
+        ? origen
+        : vistas?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      destino?.focus({ preventScroll: true });
+    };
   }, [onCerrar]);
 
-  /*
-   * En celular CUBRE; desde `md` convive con el tablero.
-   *
-   * A 360 px no caben las dos cosas: el panel se lleva su ancho y las columnas
-   * quedan en nada. Así que ahí es `fixed` sobre el tablero —ocupa la pantalla
-   * y se cierra con el botón de cerrar o con Escape— y desde 768 px vuelve a
-   * ser un hermano en la fila, que es para lo que sirve un panel: no perder
-   * de vista en qué etapa estaba la oportunidad.
-   */
-  const marco =
-    'fixed inset-0 z-40 flex h-full flex-col overflow-y-auto border-line bg-raised ' +
-    'md:relative md:inset-auto md:z-auto md:w-full md:max-w-[26rem] md:shrink-0 md:border-l';
+  // En xl caben la barra de 15rem, la ficha de 26rem y el tablero.
+  const marco = {
+    ref: fichaRef,
+    onKeyDown: mantenerTabEnFicha,
+    className: 'fixed inset-0 z-40 flex min-w-0 flex-col overflow-y-auto overscroll-contain break-words border-line bg-raised ' +
+      'xl:relative xl:inset-auto xl:z-auto xl:h-full xl:w-full xl:max-w-[26rem] xl:shrink-0 xl:border-l',
+  };
 
   const cerrar = (
     <button
@@ -156,7 +174,7 @@ export function FichaOportunidad({
       type="button"
       onClick={onCerrar}
       aria-label="Cerrar la oportunidad"
-      className="-mr-2 -mt-1 flex size-control shrink-0 items-center justify-center rounded-campo text-muted hover:text-ink"
+      className="-mr-2 -mt-1 flex size-11 shrink-0 items-center justify-center rounded-campo text-muted hover:text-ink xl:size-control"
     >
       <X aria-hidden className="size-4" />
     </button>
@@ -164,7 +182,7 @@ export function FichaOportunidad({
 
   if (carga.estado === 'cargando' || carga.estado === 'nada-que-pedir') {
     return (
-      <aside aria-label="Oportunidad" aria-busy className={marco}>
+      <aside aria-label="Oportunidad" aria-busy {...marco}>
         <div className="flex items-start justify-between gap-3 px-5 py-4">
           <Skeleton className="h-6 w-48" />
           {cerrar}
@@ -181,7 +199,7 @@ export function FichaOportunidad({
 
   if (carga.estado !== 'ok') {
     return (
-      <aside aria-label="Oportunidad" className={marco}>
+      <aside aria-label="Oportunidad" {...marco}>
         <div className="flex items-start justify-between gap-3 px-5 py-4">
           <h2 className="text-base font-semibold text-ink">Oportunidad</h2>
           {cerrar}
@@ -207,7 +225,7 @@ export function FichaOportunidad({
       : fmtClp(deal.value_clp);
 
   return (
-    <aside aria-label={`Oportunidad ${deal.title}`} className={marco}>
+    <aside aria-label={`Oportunidad ${deal.title}`} {...marco}>
       <div className="flex items-start justify-between gap-3 px-5 py-4">
         <div className="min-w-0">
           <h2 className="text-base font-semibold leading-tight text-ink">{deal.title}</h2>

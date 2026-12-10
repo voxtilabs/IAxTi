@@ -384,6 +384,12 @@
   box-shadow: none;
 }
 
+.vacio > :global(.pulso-jelly) {
+  width: 28px;
+  margin: 0 0 6px;
+  transform: none;
+}
+
 .vacio h2 {
   font-family: inherit;
   font-size: 14px;

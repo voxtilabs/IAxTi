@@ -1,7 +1,7 @@
 'use client';
 
 import { type FormHTMLAttributes, forwardRef } from 'react';
-import { toast } from './ui/avisos';
+import { toast, useDestinoAvisos } from './ui/avisos';
 import { validarEnPulso } from './validar-en-pulso';
 
 /**
@@ -30,6 +30,7 @@ import { validarEnPulso } from './validar-en-pulso';
  */
 export const Formulario = forwardRef<HTMLFormElement, FormHTMLAttributes<HTMLFormElement>>(
   function Formulario({ onSubmit, ...resto }, ref) {
+    const toasterId = useDestinoAvisos();
     return (
       <form
         {...resto}
@@ -56,7 +57,7 @@ export const Formulario = forwardRef<HTMLFormElement, FormHTMLAttributes<HTMLFor
             //
             // El aviso imperativo es la forma correcta acá: esto ocurre en
             // respuesta a un evento, no durante un render.
-            toast.error(falta);
+            toast.error(falta, { toasterId });
             return;
           }
           onSubmit?.(e);

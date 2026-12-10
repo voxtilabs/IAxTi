@@ -2,11 +2,11 @@
 
 import { AvisoResultado, EncabezadoDePagina, EstadoVacio, ElegirArchivo, cn } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BookOpen, FilePlus2, Search, Upload } from 'lucide-react';
 import {
   Badge,
   Button,
-  Card,
   Input,
   Select,
   SelectContent,
@@ -20,6 +20,7 @@ import {
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, fmtClp, mensajeDeError } from '../lib/api';
 import { SubirPdf } from './conocimiento-pdf';
+import estilos from './ajustes-de-operacion.module.css';
 
 // Conocimiento (#51, SPEC §14): que la IA responda con lo que el negocio
 // DICE. Fuentes con vigencia, catálogo con precio/stock como campos, y la
@@ -341,6 +342,8 @@ export function Conocimiento() {
   /** Lo que la IA encontraría como PRODUCTO, con precio y stock (#447). */
   const [productos, setProductos] = useState<ProductoDto[] | null>(null);
   const [resultado, setResultado] = useState<BusquedaDto | null>(null);
+  const tipoFuente = useRef<HTMLButtonElement>(null);
+  const puedeAgregar = kind !== 'pdf' && Boolean(nombre.trim() && (kind === 'url' ? url.trim() : contenido.trim()));
 
   const cargar = useCallback(async () => {
     if (!session || !tenant) return;
@@ -385,7 +388,7 @@ export function Conocimiento() {
   };
 
   const agregar = async () => {
-    if (!session) return;
+    if (!session || guardando || !puedeAgregar) return;
     setAviso(null);
     setGuardando(true);
     try {
@@ -471,10 +474,12 @@ export function Conocimiento() {
   };
 
   return (
-    <div className="max-w-2xl">
+    <div className={estilos.fuentesDeConocimiento}>
       <EncabezadoDePagina
-        rotulo="Conocimiento"
         titulo="Lo que tu negocio dice"
+        apoyo={revisando === null
+          ? 'La IA responde solo con lo que cargas aquí y cita la fuente. Las fuentes vencidas dejan de usarse.'
+          : undefined}
       />
       {revisando !== null ? (
         <>
@@ -494,40 +499,39 @@ export function Conocimiento() {
           {aviso && <AvisoResultado>{aviso}</AvisoResultado>}
         </>
       ) : (
-      <>
-      <p className="mt-2 text-sm text-muted">
-        La IA responde SOLO con lo que cargues acá, y cita la fuente. Las que tienen vigencia
-        vencida dejan de usarse solas.
-      </p>
-
-      <Card className="mt-6 pulso-panel p-6">
-        <span className="rotulo">Agregar fuente</span>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
-            <SelectTrigger aria-label="Tipo de fuente" className="w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="texto">Texto</SelectItem>
-              <SelectItem value="faq">Preguntas frecuentes</SelectItem>
-              <SelectItem value="catalogo">Catálogo (CSV)</SelectItem>
-              <SelectItem value="url">Página web</SelectItem>
-              <SelectItem value="pdf">PDF (una lista, un menú, tus políticas)</SelectItem>
-            </SelectContent>
-          </Select>
-          <Input
-            aria-label="Nombre de la fuente"
-            className="w-56"
-            placeholder="Ej: Lista de precios sept."
-            value={nombre}
-            onChange={(e) => setNombre(e.target.value)}
-          />
-          <label className="flex items-center gap-2 text-sm text-body">
-            Vence
+      <div className={estilos.columnasConocimiento}>
+      <div className={estilos.grupo}>
+      <section className={estilos.panel}>
+        <h2 className={estilos.titulo}><FilePlus2 aria-hidden /> Agregar fuente</h2>
+        <div className={estilos.datosDeFuente}>
+          <div className={estilos.campo}>
+            <span id="conocimiento-tipo">Tipo de fuente</span>
+            <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
+              <SelectTrigger ref={tipoFuente} aria-labelledby="conocimiento-tipo" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="texto">Texto</SelectItem>
+                <SelectItem value="faq">Preguntas frecuentes</SelectItem>
+                <SelectItem value="catalogo">Catálogo (CSV)</SelectItem>
+                <SelectItem value="url">Página web</SelectItem>
+                <SelectItem value="pdf">PDF (una lista, un menú, tus políticas)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <label className={estilos.campo}>
+            Nombre de la fuente
+            <Input
+              placeholder="Ej: Lista de precios sept."
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+            />
+          </label>
+          <label className={estilos.campo}>
+            Vigencia (opcional)
             <Input
               aria-label="Vigencia"
               type="date"
-              className="w-40"
               value={vigencia}
               onChange={(e) => setVigencia(e.target.value)}
             />
@@ -564,21 +568,22 @@ export function Conocimiento() {
             venía «con el onboarding» — ya llegó. */}
         {kind !== 'pdf' && (
           <Button
-            className="mt-3"
-            disabled={guardando || !nombre.trim() || (kind === 'url' ? !url.trim() : !contenido.trim())}
+            className="mt-3 aria-disabled:opacity-50"
+            aria-disabled={guardando || !puedeAgregar}
+            tabIndex={puedeAgregar ? undefined : -1}
             onClick={() => void agregar()}
             data-testid="agregar-fuente"
           >
             {guardando ? 'Indexando…' : 'Agregar e indexar'}
           </Button>
         )}
-      </Card>
+      </section>
 
       {/* Traer markdown (#714). Sale de «¿sería bueno ponerle obsidian?»:
           Obsidian no encaja —de escritorio, de un usuario, sobre archivos
           locales— pero escribir en markdown y traerlo, sí. */}
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Traer archivos markdown</span>
+      <section className={`mt-4 ${estilos.panel}`}>
+        <h2 className={estilos.titulo}><Upload aria-hidden /> Traer archivos markdown</h2>
         <p className="mt-1 text-sm text-body">
           El nombre sale del contenido del archivo, y los enlaces entre páginas se conservan.
         </p>
@@ -609,10 +614,12 @@ export function Conocimiento() {
             )}
           </p>
         )}
-      </div>
+      </section>
 
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Fuentes</span>
+      </div>
+      <div className={estilos.grupo}>
+      <section className={estilos.panel}>
+        <h2 className={estilos.titulo}><BookOpen aria-hidden /> Fuentes</h2>
         {fuentes === null ? (
           <Skeleton className="mt-3 h-20" />
         ) : fuentes.length === 0 ? (
@@ -622,16 +629,14 @@ export function Conocimiento() {
           // con qué acción — y ofrecer el camino del producto, pedírselo.
           <EstadoVacio
             compacto
-            className="mt-2"
+            conMarca
+            sinMarco
+            className={estilos.vacioConocimiento}
             titulo="La IA todavía no sabe nada de tu negocio"
             descripcion="Sin nada cargado, el asistente no afirma ningún dato: te pasa la conversación."
             accion={{
               etiqueta: 'Agregar lo primero',
-              onClick: () => {
-                const boton = document.querySelector<HTMLElement>('[data-testid="agregar-fuente"]');
-                boton?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                boton?.focus();
-              },
+              onClick: () => tipoFuente.current?.focus(),
             }}
             pideleAIAxTi="Cárgame los horarios y precios de mi negocio en el conocimiento"
           />
@@ -640,10 +645,10 @@ export function Conocimiento() {
             {fuentes.map((f) => {
               const uso = fmtUso(f);
               return (
-              <li key={f.id} className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-ink">{f.name}</p>
-                  <p className="dato text-muted">
+              <li key={f.id} className={estilos.filaFuente}>
+                <div className="min-w-0 flex-[1_1_8rem]">
+                  <p className="break-words text-sm font-semibold text-ink">{f.name}</p>
+                  <p className="break-words text-xs text-muted">
                     {KIND_LABEL[f.kind]}
                     {f.chunkCount !== undefined && f.chunkCount > 0 && ` · ${f.chunkCount} pasajes`}
                     {f.validUntil && ` · vence ${new Date(f.validUntil).toLocaleDateString('es-CL')}`}
@@ -718,14 +723,15 @@ export function Conocimiento() {
             })}
           </ul>
         )}
-      </div>
+      </section>
 
-      <div className="mt-4 pulso-panel rounded-tarjeta border border-line bg-raised p-6">
-        <span className="rotulo">Prueba qué encontraría la IA</span>
+      <section className={estilos.panel}>
+        <h2 className={estilos.titulo}><Search aria-hidden /> Prueba qué encontraría la IA</h2>
         <div className="mt-3 flex gap-2">
           <Input
             aria-label="Pregunta de prueba"
             placeholder="Ej: ¿cuánto cuesta la manicure?"
+            className="min-w-0"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && void probar()}
@@ -777,14 +783,10 @@ export function Conocimiento() {
             )}
           </div>
         )}
+      </section>
       </div>
-
-      {aviso && (
-        <AvisoResultado>
-          {aviso}
-        </AvisoResultado>
-      )}
-      </>
+      {aviso && <AvisoResultado>{aviso}</AvisoResultado>}
+      </div>
       )}
     </div>
   );

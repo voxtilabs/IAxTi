@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * La pantalla de avisos en el celular (#1410): cada aviso con sus canales
- * nombrados y NADA cortado — la tabla escondía la columna de WhatsApp entera.
+ * Los cuatro canales y sus controles caben en la pantalla de avisos móvil.
  */
 const auth = JSON.parse(readFileSync(join(__dirname, '.auth.json'), 'utf8'));
 
@@ -19,12 +18,16 @@ test('los avisos a 390 px: los cuatro canales con nombre y sin scroll', async ({
     }));
   }, auth);
   await page.goto('/ajustes/notificaciones');
-  const aviso = page.getByText('Conversación nueva sin dueño').locator('..').locator('..');
-  await expect(aviso.getByText('Aviso')).toBeVisible();
-  await expect(aviso.getByText('Correo')).toBeVisible();
-  await expect(aviso.getByText('Celular')).toBeVisible();
-  await expect(aviso.getByText('WhatsApp')).toBeVisible();
-  // La columna cortada ya no existe: sin scroll horizontal y «Campana» no vuelve.
+  const tabla = page.getByRole('table', { name: 'Preferencias por tipo de aviso y canal' });
+  for (const nombre of ['Aviso', 'Correo', 'Celular', 'WhatsApp']) {
+    await expect(tabla.getByRole('columnheader', { name: nombre, exact: true })).toBeVisible();
+    const casilla = tabla.getByRole('checkbox', { name: `${nombre} para Calidad del número de WhatsApp`, exact: true });
+    await expect(casilla).toBeVisible();
+    const caja = await casilla.boundingBox();
+    expect(caja).not.toBeNull();
+    expect(caja!.x + caja!.width).toBeLessThanOrEqual(390);
+  }
+  expect(await tabla.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await expect(page.getByText('Campana')).toHaveCount(0);
+  await expect(tabla.getByRole('columnheader', { name: 'Campana', exact: true })).toHaveCount(0);
 });

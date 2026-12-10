@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { MessageSquareText } from 'lucide-react';
 import { AvisoResultado, Badge, Button, EstadoVacio, Formulario, Input, Skeleton, Textarea, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, renderQuickReply, type QuickReplyDto, mensajeDeError } from '../lib/api';
+import estilos from './ajustes-de-operacion.module.css';
 
 /**
  * Atajos de respuesta (#460).
@@ -78,117 +80,119 @@ export function AtajosDeRespuesta() {
 
   if (!tenant) return null;
 
-  if (items === null) return <Skeleton className="mt-8 h-24 w-full" />;
+  if (items === null) return <Skeleton className="h-24 w-full" role="status" aria-label="Cargando atajos de respuesta" />;
 
   return (
-    <section className="mt-10 border-t border-line pt-8">
-      <h2 className="text-base font-semibold text-ink">Atajos de respuesta</h2>
-      <p className="mt-1 max-w-prose text-sm text-muted">
-        En la bandeja aparecen en el botón «/». Los del negocio los ve todo el equipo.
-      </p>
+    <section className={`${estilos.panel} ${estilos.grupo}`} aria-labelledby="atajos-de-respuesta">
+      <header>
+        <h2 id="atajos-de-respuesta" className={estilos.titulo}><MessageSquareText aria-hidden="true" /> Atajos de respuesta</h2>
+        <p className={`${estilos.ayuda} mt-1`}>
+          En la bandeja aparecen en el botón «/». Los del negocio los ve todo el equipo.
+        </p>
+      </header>
 
       {aviso && <AvisoResultado tono="error">{aviso}</AvisoResultado>}
 
-      <Formulario onSubmit={crear} className="mt-4 flex flex-col gap-3 rounded-tarjeta border border-line bg-raised p-4">
-        <div className="flex flex-wrap gap-3">
-          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-            Nombre del atajo
-            <Input
-              ref={campoAtajo}
-              required
-              value={form.shortcut}
-              onChange={(e) => setForm({ ...form, shortcut: e.target.value })}
-              placeholder="horario"
-              className="dato w-44"
-            />
-          </label>
-          <fieldset className="flex flex-col gap-1 text-sm font-medium text-ink">
-            <legend className="mb-1">De quién es</legend>
-            <span className="flex gap-2">
-              {(['mio', 'negocio'] as const).map((s) => (
-                <Button
-                  key={s}
-                  type="button"
-                  variant={form.scope === s ? 'secundario' : 'fantasma'}
-                  size="chico"
-                  aria-pressed={form.scope === s}
-                  onClick={() => setForm({ ...form, scope: s })}
-                >
-                  {s === 'mio' ? 'Mío' : 'Del negocio'}
-                </Button>
-              ))}
-            </span>
-          </fieldset>
-        </div>
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Texto
-          <Textarea
-            required
-            rows={2}
-            /* Largo, no sin límite (#1150): este texto se lee en un
-               teléfono. Escribirlo en una línea de mil píxeles es editarlo
-               en un medio que no se parece al real, y a esa medida el ojo
-               pierde el renglón al volver. */
-            className="max-w-campo-largo"
-            value={form.body}
-            onChange={(e) => setForm({ ...form, body: e.target.value })}
-            placeholder="Hola {{nombre}}, atendemos de lunes a viernes de 9 a 18."
-          />
-          <span className="text-xs text-muted">
-            {'{{nombre}}'} y {'{{telefono}}'} se reemplazan por los del contacto al pegarlo.
-          </span>
-        </label>
-        <span>
-          {/* Secundario: va bajo «Guardar» de la bandeja, que es el primario de
-              /ajustes/bandeja (Mesón, #1346). */}
-          <Button type="submit" variant="secundario" disabled={creando}>
-            {creando ? 'Guardando…' : 'Guardar atajo'}
-          </Button>
-        </span>
-      </Formulario>
-
-      {items.length === 0 ? (
-        /**
-         * Una línea de texto gris no era un estado vacío (#588): decía que no
-         * había nada y no ofrecía nada. El atajo que casi todos escriben
-         * primero es el horario, así que la acción lleva al campo con eso ya
-         * dicho en la descripción.
-         */
-        <EstadoVacio
-          compacto
-          className="mt-4"
-          titulo="Todavía no hay atajos"
-          descripcion="El primero suele ser el horario de atención."
-          accion={{ etiqueta: 'Escribir el primero', onClick: () => campoAtajo.current?.focus() }}
-          pideleAIAxTi="¿Qué atajos de respuesta me conviene tener para mi negocio?"
-        />
-      ) : (
-        <ul className="mt-4 flex flex-col gap-2">
-          {items.map((a) => (
-            <li
-              key={a.id}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-tarjeta border border-line bg-raised px-4 py-3"
-            >
-              <span className="dato text-sm text-ink">/{a.shortcut}</span>
-              <Badge role="neutral">{a.userId ? 'Mío' : 'Del negocio'}</Badge>
-              <span className="min-w-0 flex-1 truncate text-sm text-body">
-                {/* Con el ejemplo puesto se ve lo que va a salir, no la
-                    plantilla: una variable mal escrita se nota acá y no en
-                    el teléfono de un cliente. */}
-                {renderQuickReply(a.body, { nombre: 'Ana', telefono: '+56 9 1234 5678' })}
+      <div className={estilos.atajos}>
+        <Formulario onSubmit={crear} className={estilos.grupo}>
+          <div className={estilos.enLinea}>
+            <label className={`${estilos.campo} ${estilos.campoFlexible}`}>
+              Nombre del atajo
+              <Input
+                ref={campoAtajo}
+                required
+                value={form.shortcut}
+                onChange={(e) => setForm({ ...form, shortcut: e.target.value })}
+                placeholder="horario"
+                className="dato"
+              />
+            </label>
+            <fieldset className={estilos.campo}>
+              <legend>De quién es</legend>
+              <span className={estilos.opciones}>
+                {(['mio', 'negocio'] as const).map((s) => (
+                  <Button
+                    key={s}
+                    type="button"
+                    variant={form.scope === s ? 'secundario' : 'fantasma'}
+                    size="chico"
+                    aria-pressed={form.scope === s}
+                    onClick={() => setForm({ ...form, scope: s })}
+                  >
+                    {s === 'mio' ? 'Mío' : 'Del negocio'}
+                  </Button>
+                ))}
               </span>
-              <Button
-                variant="quitar"
-                size="chico"
-                disabled={borrando === a.id}
-                onClick={() => void borrar(a)}
-              >
-                {borrando === a.id ? 'Borrando…' : 'Borrar'}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+            </fieldset>
+          </div>
+          <label className={estilos.campo}>
+            Texto
+            <Textarea
+              required
+              rows={2}
+              /* Largo, no sin límite (#1150): este texto se lee en un
+                 teléfono. Escribirlo en una línea de mil píxeles es editarlo
+                 en un medio que no se parece al real, y a esa medida el ojo
+                 pierde el renglón al volver. */
+              value={form.body}
+              onChange={(e) => setForm({ ...form, body: e.target.value })}
+              placeholder="Hola {{nombre}}, atendemos de lunes a viernes de 9 a 18."
+            />
+            <span className={estilos.ayuda}>
+              {'{{nombre}}'} y {'{{telefono}}'} se reemplazan por los del contacto al pegarlo.
+            </span>
+          </label>
+          <span>
+            {/* Secundario: va bajo «Guardar» de la bandeja, que es el primario de
+                /ajustes/bandeja (Mesón, #1346). */}
+            <Button type="submit" variant="secundario" disabled={creando}>
+              {creando ? 'Guardando…' : 'Guardar atajo'}
+            </Button>
+          </span>
+        </Formulario>
+
+        {items.length === 0 ? (
+          /**
+           * Una línea de texto gris no era un estado vacío (#588): decía que no
+           * había nada y no ofrecía nada. El atajo que casi todos escriben
+           * primero es el horario, así que la acción lleva al campo con eso ya
+           * dicho en la descripción.
+           */
+          <EstadoVacio
+            compacto
+            className={estilos.vacioAtajos}
+            titulo="Todavía no hay atajos"
+            descripcion="El primero suele ser el horario de atención."
+            accion={{ etiqueta: 'Escribir el primero', onClick: () => campoAtajo.current?.focus() }}
+            pideleAIAxTi="¿Qué atajos de respuesta me conviene tener para mi negocio?"
+          />
+        ) : (
+          <ul className={estilos.listaAtajos} aria-label="Atajos guardados">
+            {items.map((a) => (
+              <li key={a.id} className={estilos.filaAtajo}>
+                <div className={estilos.textoAtajo}>
+                  <div className={estilos.opciones}>
+                    <span className="dato text-sm text-ink">/{a.shortcut}</span>
+                    <Badge role="neutral">{a.userId ? 'Mío' : 'Del negocio'}</Badge>
+                  </div>
+                  <p className="mt-1 text-sm text-body">
+                    {renderQuickReply(a.body, { nombre: 'Ana', telefono: '+56 9 1234 5678' })}
+                  </p>
+                </div>
+                <Button
+                  variant="quitar"
+                  size="chico"
+                  aria-label={`Borrar atajo ${a.shortcut}`}
+                  disabled={borrando === a.id}
+                  onClick={() => void borrar(a)}
+                >
+                  {borrando === a.id ? 'Borrando…' : 'Borrar'}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

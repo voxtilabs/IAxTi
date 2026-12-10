@@ -49,7 +49,7 @@ test('en celular NO: ahí la lista es la pantalla', async ({ page }) => {
   // entra quedaría adentro de una conversación que no pidió, con el botón de
   // volver como única salida.
   await expect(page.getByPlaceholder('Escribe tu respuesta')).toHaveCount(0);
-  await expect(page.getByPlaceholder('Buscar en mensajes y notas')).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Buscar en mensajes y notas' })).toBeVisible();
 });
 
 test('el panel vacío no enseña atajos de teclado', async ({ page }) => {

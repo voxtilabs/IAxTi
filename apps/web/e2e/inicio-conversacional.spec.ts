@@ -30,6 +30,75 @@ async function preparar(page: Page, tenantId: string, modo: 'dia' | 'noche' = 'n
   await page.route('**/v1/agents/diagnostico', (ruta) => ruta.fulfill({ json: { problema: null, pasos: [] } }));
 }
 
+for (const [width, height] of [[1374, 690], [393, 740]] as const) {
+  test(`a ${width} px el tema conserva el saludo, el borrador y el buscador`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await preparar(page, auth.tableTenantId);
+    await page.route('**/v1/onboarding', (ruta) => ruta.fulfill({ json: progresoCompleto }));
+    await page.goto('/');
+
+    const inicio = page.getByRole('region', { name: 'Asistente de IAxTi', exact: true });
+    const subtitulo = inicio.getByText('Pregunta por tus conversaciones, pendientes y resultados.', { exact: true });
+    const texto = inicio.getByRole('textbox', { name: 'Pídele algo a IAxTi' });
+    const enviar = inicio.getByRole('button', { name: 'Enviar', exact: true });
+    const tema = page.getByRole('button', { name: 'Cambiar entre modo día y modo noche' });
+    const buscador = page.getByRole('dialog', { name: 'Buscar o ir a una pantalla', exact: true });
+    await expect(texto).toBeEditable();
+    await texto.fill('Revisar mis pendientes');
+
+    const medirInicio = async () => {
+      await page.evaluate(() => document.fonts.ready);
+      return Promise.all([subtitulo, texto, enviar].map((elemento) => elemento.boundingBox()));
+    };
+    const medirBuscador = async () => {
+      await page.keyboard.press('Control+k');
+      await expect(buscador.getByRole('combobox')).toBeFocused();
+      await expect(buscador).toHaveCSS('translate', 'none');
+      const caja = await buscador.boundingBox();
+      const campo = await buscador.getByRole('combobox').boundingBox();
+      await page.keyboard.press('Escape');
+      await expect(buscador).toBeHidden();
+      return [caja, campo];
+    };
+
+    const inicioNoche = await medirInicio();
+    const buscadorNoche = await medirBuscador();
+    await tema.click();
+    await expect(page.locator('html')).toHaveAttribute('data-mode', 'dia');
+    await expect(texto).toHaveValue('Revisar mis pendientes');
+    await expect.poll(medirInicio).toEqual(inicioNoche);
+    expect(await medirBuscador()).toEqual(buscadorNoche);
+
+    await tema.click();
+    await expect(page.locator('html')).toHaveAttribute('data-mode', 'noche');
+    await expect(texto).toHaveValue('Revisar mis pendientes');
+    await expect.poll(medirInicio).toEqual(inicioNoche);
+
+    const ruta = page.url();
+    await page.getByRole('button', { name: 'Configuración', exact: true }).click();
+    const ajustes = page.getByRole('dialog', { name: 'Configuración', exact: true });
+    if (width <= 700) {
+      await ajustes.getByRole('navigation', { name: 'Secciones de configuración' })
+        .getByRole('button', { name: 'Perfil', exact: true }).click();
+    }
+    const selector = ajustes.getByRole('combobox', { name: 'Tema' });
+    await expect(selector).toHaveText('Oscuro');
+    await expect(ajustes).toHaveCSS('translate', 'none');
+    const cajaOscuro = await selector.boundingBox();
+    await selector.click();
+    await page.getByRole('option', { name: 'Claro', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-mode', 'dia');
+    await expect(selector).toHaveText('Claro');
+    await expect(selector).toBeFocused();
+    await expect.poll(() => selector.boundingBox()).toEqual(cajaOscuro);
+    await expect(page).toHaveURL(ruta);
+
+    await ajustes.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await expect(texto).toHaveValue('Revisar mis pendientes');
+    await expect.poll(medirInicio).toEqual(inicioNoche);
+  });
+}
+
 test('Inicio ofrece la consulta visual y el mismo hilo de Pídeselo a IAxTi', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await preparar(page, auth.tableTenantId);

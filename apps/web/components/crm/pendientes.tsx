@@ -149,9 +149,10 @@ function ListaPendientes({ ambito, hechas, marcando, marcarHecha }: {
   return items.length === 0 ? (
         <EstadoVacio
           compacto
+          conMarca
           className={estilos.vacio}
           titulo={ambito === 'mias' ? 'No tienes nada pendiente' : 'El equipo está al día'}
-          descripcion="Crea una actividad en la ficha de un contacto cuando quede algo por hacer."
+          descripcion="Las tareas nacen en la ficha de un contacto, o las deja anotadas el asistente después de una conversación."
           accion={{ etiqueta: 'Ir a contactos', href: '/contactos', icono: <ContactRound aria-hidden="true" /> }}
         />
       ) : (

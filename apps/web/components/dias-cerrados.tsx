@@ -1,13 +1,14 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { CalendarOff } from 'lucide-react';
+import { CalendarOff, CalendarPlus, Info, Plus } from 'lucide-react';
 import { AvisoResultado, Button, Checkbox, Formulario, Input, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, avisoDe } from '../lib/api';
 import { AvisoDeCarga } from './aviso-de-carga';
 import { PanelCargando } from './panel-cargando';
 import { useCarga } from './use-carga';
+import estilos from './agenda.module.css';
 
 /**
  * Los días que no abro (#1281).
@@ -115,40 +116,23 @@ export function DiasCerrados() {
     }
   }
 
-  // El mismo marco que los otros bloques de /agenda (#1122).
-  const marco = 'pulso-panel w-full max-w-seccion rounded-tarjeta border border-line bg-raised p-6';
+  const marco = `${estilos.ajuste} ${estilos.cierres}`;
   const titulo = 'Días que no abro';
+  const encabezado = (
+    <header className={estilos.encabezadoAjuste}>
+      <h2 className={estilos.tituloSeccion}><CalendarOff aria-hidden="true" /> Feriados y vacaciones</h2>
+      <p className={estilos.descripcion}>Las fechas cerradas quedan fuera de la disponibilidad de la agenda y del asistente.</p>
+    </header>
+  );
 
   if (carga.estado === 'nada-que-pedir') return null;
   if (carga.estado === 'cargando') {
-    /*
-     * 691 MEDIDOS con `esqueletos-medidos`, y el número sale de DOS mediciones
-     * que no coinciden:
-     *
-     *   acá  → contenido 759,8 px
-     *   CI   → ~785,8 px  (el runner mide 26 px más, medido en esta misma rama)
-     *
-     * Los 26 px son el renderizado de fuentes del runner, que no tiene las
-     * mismas instaladas: el mismo texto envuelve en más líneas. Los otros
-     * cinco paneles también difieren, solo que menos que la tolerancia de
-     * 16 px; este tiene más párrafo que puede envolver.
-     *
-     * El alto no persigue ninguna de las dos: queda a 13 px de las dos (el
-     * marco aporta 82). Perseguir la medida local deja CI rojo, y perseguir
-     * la de CI deja un salto visible acá.
-     *
-     * Y OJO si se toca el texto: este número DEPENDE de la prosa del panel.
-     * Recortar dos líneas para bajar del techo de #1157 le quitó 40 px al
-     * contenido y dejó el esqueleto 52 px largo. Cambiar un párrafo obliga a
-     * volver a medir — a ojo le había puesto 332 la primera vez, casi 400 px
-     * de salto, que en un celular es media pantalla moviéndose de golpe.
-     */
-    return <PanelCargando etiqueta={titulo} className={marco} alto={630} filas={2} superficie="raised" />;
+    return <PanelCargando etiqueta={titulo} className={`${marco} ${estilos.cargaCierres}`} alto={258} filas={2} />;
   }
   if (carga.estado !== 'ok') {
     return (
       <section aria-label={titulo} className={marco}>
-        <h2 className="text-base font-semibold text-ink">{titulo}</h2>
+        {encabezado}
         <div className="mt-2">
           <AvisoDeCarga
             carga={carga}
@@ -164,90 +148,82 @@ export function DiasCerrados() {
 
   return (
     <section aria-label={titulo} aria-busy={recargando} className={marco}>
-      <p className="flex items-center gap-2">
-        <CalendarOff aria-hidden className="size-4 text-muted" />
-        <span className="rotulo">Feriados y vacaciones</span>
-      </p>
-      <p className="mt-1 max-w-prose text-sm text-body">
-        Un día cerrado no ofrece horas, ni el asistente.
-      </p>
-
+      {encabezado}
       {aviso && <AvisoResultado tono={aviso.tono}>{aviso.texto}</AvisoResultado>}
 
-      {cierres.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">No tienes ningún día cerrado.</p>
-      ) : (
-        <ul className="mt-3 flex flex-col gap-2">
-          {cierres.map((c) => (
-            <li
-              key={c.id}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-campo border border-line bg-bg px-3 py-2 text-sm"
-            >
-              <span className="dato font-medium text-ink">{comoRango(c, anio)}</span>
-              {c.motivo && <span className="text-body">{c.motivo}</span>}
-              {c.ownerId === null && <span className="text-muted">todo el negocio</span>}
-              <Button
-                variant="quitar"
-                size="chico"
-                className="ml-auto"
-                disabled={ocupado === c.id}
-                onClick={() => void reabrir(c)}
-              >
-                {ocupado === c.id ? 'Reabriendo…' : 'Reabrir'}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className={estilos.horarioCuerpo}>
+        <div className={estilos.horarioListado}>
+          <h3 className={estilos.subtituloAjuste}>Días cerrados</h3>
+          {cierres.length === 0 ? (
+            <p className={`${estilos.descripcion} ${estilos.listaCierresVacia}`}>No tienes ningún día cerrado.</p>
+          ) : (
+            <ul className={estilos.franjas}>
+              {cierres.map((c) => (
+                <li key={c.id} className={estilos.cierre}>
+                  <div>
+                    <span className={estilos.franjaDia}>{comoRango(c, anio)}</span>
+                    {(c.motivo || c.ownerId === null) && (
+                      <p className={estilos.descripcion}>{[c.motivo, c.ownerId === null ? 'Todo el negocio' : null].filter(Boolean).join(' · ')}</p>
+                    )}
+                  </div>
+                  <Button
+                    variant="quitar"
+                    size="chico"
+                    className={`${estilos.accion} ${estilos.quitar}`}
+                    disabled={Boolean(ocupado)}
+                    onClick={() => void reabrir(c)}
+                  >
+                    <CalendarPlus aria-hidden="true" /> {ocupado === c.id ? 'Reabriendo…' : 'Reabrir'}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
-      {/* `Formulario` y no `<form>`: es lo que impide que salga la burbuja
-          nativa de validación del navegador, que no se tematiza y habla en el
-          idioma del sistema operativo (#618). */}
-      <Formulario onSubmit={cerrar} className="mt-4 flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Día
-          <Input
-            type="date"
-            required
-            className="dato w-44"
-            value={form.desde}
-            onChange={(e) => setForm({ ...form, desde: e.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Hasta (si son varios)
-          <Input
-            type="date"
-            min={form.desde || undefined}
-            className="dato w-44"
-            value={form.hasta}
-            onChange={(e) => setForm({ ...form, hasta: e.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-          Motivo
-          <Input
-            className="w-56"
-            placeholder="Vacaciones, 18 de septiembre"
-            value={form.motivo}
-            onChange={(e) => setForm({ ...form, motivo: e.target.value })}
-          />
-        </label>
-        <label className="inline-flex min-h-control items-center gap-2 text-sm font-medium text-ink">
-          <Checkbox
-            checked={form.todoElNegocio}
-            onCheckedChange={(marcado) => setForm({ ...form, todoElNegocio: marcado === true })}
-          />
-          Para todo el equipo
-        </label>
-        {/* Secundario por lo mismo que «Agregar horario» (Mesón, #1346). */}
-        <Button type="submit" variant="secundario" disabled={ocupado === 'nuevo' || !form.desde}>
-          {ocupado === 'nuevo' ? 'Cerrando…' : 'Cerrar estos días'}
-        </Button>
-        <span className="w-full text-xs text-muted">
-          Cerrar no cancela las citas ya tomadas: te decimos cuántas.
-        </span>
-      </Formulario>
+        <Formulario onSubmit={cerrar} aria-label="Agregar un cierre" className={`${estilos.horarioForm} ${estilos.cierresForm}`}>
+          <h3 className={estilos.subtituloAjuste}>Agregar un cierre</h3>
+          <label className={estilos.campo}>
+            Día
+            <Input
+              type="date"
+              required
+              value={form.desde}
+              onChange={(e) => setForm({ ...form, desde: e.target.value })}
+            />
+          </label>
+          <label className={estilos.campo}>
+            Hasta (si son varios)
+            <Input
+              type="date"
+              min={form.desde || undefined}
+              value={form.hasta}
+              onChange={(e) => setForm({ ...form, hasta: e.target.value })}
+            />
+          </label>
+          <label className={`${estilos.campo} ${estilos.diaCampo}`}>
+            Motivo
+            <Input
+              placeholder="Vacaciones, 18 de septiembre"
+              value={form.motivo}
+              onChange={(e) => setForm({ ...form, motivo: e.target.value })}
+            />
+          </label>
+          <label className={estilos.cierreEquipo}>
+            <Checkbox
+              checked={form.todoElNegocio}
+              onCheckedChange={(marcado) => setForm({ ...form, todoElNegocio: marcado === true })}
+            />
+            Para todo el equipo
+          </label>
+          <Button type="submit" size="chico" variant="secundario" className={estilos.agregar} disabled={Boolean(ocupado) || !form.desde}>
+            <Plus aria-hidden="true" /> {ocupado === 'nuevo' ? 'Cerrando…' : 'Cerrar estos días'}
+          </Button>
+        </Formulario>
+      </div>
+      <p className={`${estilos.pieFormulario} ${estilos.notaHorario}`}>
+        <Info aria-hidden="true" /> <span>Cerrar no cancela las citas ya tomadas. Te avisamos si quedan citas en esas fechas.</span>
+      </p>
     </section>
   );
 }

@@ -47,7 +47,9 @@ test('y el módulo sigue encendido: automatizaciones abre', async ({ page }) => 
   // (`seccion: Asistente` en el manifiesto, #1324). Lo escribí mal primero y
   // la prueba se puso roja buscando un link que nunca existió.
   await page.goto('/ajustes/automatizaciones', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText(/consentimiento ni en horario de silencio/)).toBeVisible({ timeout: 15_000 });
+  const ajustes = page.getByRole('dialog', { name: 'Configuración', exact: true });
+  await expect(ajustes.getByRole('heading', { name: 'Regla personalizada', exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(ajustes.getByText(/respetan el consentimiento y el horario de silencio/)).toBeVisible();
 });
 
 test('pero /campanas sigue abriendo', async ({ page }) => {

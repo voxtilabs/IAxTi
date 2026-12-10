@@ -98,7 +98,7 @@ export {
 } from './ui/sidebar';
 export { Separator } from './ui/separator';
 
-export { Avisos, AvisoResultado, toast } from './ui/avisos';
+export { Avisos, AvisoResultado, AvisosEnDialogo, toast, useDestinoAvisos } from './ui/avisos';
 export { Command, CommandInput, CommandList, CommandItem, CommandGroup, CommandEmpty } from './ui/command';
 // AI Elements del AI SDK de Vercel, tematizados Pulso (#493). Vienen del
 // registro oficial: no están escritos acá, solo se les cambiaron los tokens.

@@ -2,10 +2,12 @@
 
 import { AvisoResultado, EncabezadoDePagina, Formulario, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@iaxti/ui/react';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { Mail, UserPlus, UsersRound } from 'lucide-react';
 import { Badge, Button, Input, Skeleton, useSession } from '@iaxti/ui/react';
 import { useSelectedTenant } from './tenant-switcher';
 import { apiFetch, mensajeDeError } from '../lib/api';
+import estilos from './equipo.module.css';
 
 // El equipo (#28, SPEC §22): quién entra al negocio y con qué rol.
 //
@@ -51,6 +53,7 @@ export function Equipo() {
   const [enviando, setEnviando] = useState(false);
   const [quitando, setQuitando] = useState<string | null>(null);
   const [cambiando, setCambiando] = useState<string | null>(null);
+  const idRolInvitacion = useId();
 
   const cargar = useCallback(async () => {
     if (!session || !tenant) return;
@@ -170,7 +173,7 @@ export function Equipo() {
   }
 
   return (
-    <section className="flex flex-col gap-6">
+    <section className={estilos.vista}>
       <EncabezadoDePagina
         titulo="Tu equipo"
         apoyo="Quién entra al negocio y qué puede hacer."
@@ -192,10 +195,10 @@ export function Equipo() {
         </AvisoResultado>
       )}
 
-      <Formulario onSubmit={invitar} className="flex flex-col gap-4 pulso-panel rounded-tarjeta border border-line bg-raised p-5">
-        <h2 className="text-base font-semibold text-ink">Invitar a alguien</h2>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-sm font-medium text-ink">
+      <Formulario onSubmit={invitar} className={estilos.bloque}>
+        <h2 className={estilos.titulo}><UserPlus aria-hidden /> Invitar a alguien</h2>
+        <div className={estilos.formulario}>
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-ink">
             Su correo
             <Input
               required
@@ -205,10 +208,10 @@ export function Equipo() {
               placeholder="vendedor@tunegocio.cl"
             />
           </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-ink">
-            Con qué rol
+          <div className="flex min-w-0 flex-col gap-1 text-sm font-medium text-ink">
+            <label htmlFor={idRolInvitacion}>Con qué rol</label>
             <Select value={form.rol} onValueChange={(valor) => setForm({ ...form, rol: valor })}>
-              <SelectTrigger className="h-control bg-field text-base">
+              <SelectTrigger id={idRolInvitacion} className="h-control min-w-0 bg-field text-base">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -219,82 +222,77 @@ export function Equipo() {
                 ))}
               </SelectContent>
             </Select>
-          </label>
+          </div>
           <Button type="submit" disabled={enviando}>
             {enviando ? 'Enviando…' : 'Invitar'}
           </Button>
         </div>
       </Formulario>
 
-      <div className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold text-ink">Con acceso ({datos.miembros.length})</h2>
-        <ul className="flex flex-col gap-2">
+      <div className={estilos.bloque}>
+        <h2 className={estilos.titulo}><UsersRound aria-hidden /> Con acceso ({datos.miembros.length})</h2>
+        <ul>
           {datos.miembros.map((m) => (
-            <li
-              key={m.userId}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 pulso-panel rounded-tarjeta border border-line bg-raised px-4 py-3"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-ink">
+            <li key={m.userId} className={estilos.fila}>
+              <div className={estilos.identidad}>
+                <p className="text-sm font-medium text-ink">
                   {m.nombre ?? m.email ?? 'Sin nombre'}
-                </span>
-                {m.email && m.nombre && <span className="block truncate text-xs text-muted">{m.email}</span>}
-              </span>
+                </p>
+                {m.email && m.nombre && <p className="text-xs text-muted">{m.email}</p>}
+                <p className="mt-0.5 text-xs text-muted">Desde el <time dateTime={m.desde}>{cuando(m.desde)}</time></p>
+              </div>
               {/* Cambiar el rol (#460). `POST /roles/assign` existía desde
                   #73 y no la llamaba nadie: el rol con el que alguien entró
                   era el rol que tenía para siempre, y la única salida era
                   quitarle el acceso y volver a invitarlo. */}
-              {roles.some((r) => r.id) ? (
-                <Select
-                  value={roles.find((r) => r.name === m.rol)?.id ?? ''}
-                  onValueChange={(id) => void cambiarRol(m, id)}
-                  disabled={cambiando === m.userId}
+              <div className={estilos.acciones}>
+                {roles.some((r) => r.id) ? (
+                  <Select
+                    value={roles.find((r) => r.name === m.rol)?.id ?? ''}
+                    onValueChange={(id) => void cambiarRol(m, id)}
+                    disabled={cambiando === m.userId}
+                  >
+                    <SelectTrigger className="h-9 min-w-0 bg-field text-sm" aria-label={`Rol de ${m.nombre ?? m.email ?? 'esta persona'}`}>
+                      <SelectValue placeholder={m.rol} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {roles.map((r) => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Badge role="neutral">{m.rol}</Badge>
+                )}
+                <Button
+                  variant="quitar"
+                  size="chico"
+                  disabled={quitando === m.userId}
+                  onClick={() => void quitar(m)}
                 >
-                  <SelectTrigger className="h-9 w-40 bg-field text-sm" aria-label={`Rol de ${m.nombre ?? m.email ?? 'esta persona'}`}>
-                    <SelectValue placeholder={m.rol} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {roles.map((r) => (
-                      <SelectItem key={r.id} value={r.id}>
-                        {r.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Badge role="neutral">{m.rol}</Badge>
-              )}
-              <span className="text-xs text-muted">desde el {cuando(m.desde)}</span>
-              <Button
-                variant="quitar"
-                size="chico"
-                disabled={quitando === m.userId}
-                onClick={() => void quitar(m)}
-              >
-                Quitar acceso
-              </Button>
+                  Quitar acceso
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
       </div>
 
-      {datos.invitaciones.length > 0 && (
-        <div className="flex flex-col gap-3">
-          <h2 className="text-base font-semibold text-ink">Invitaciones sin usar</h2>
-          <ul className="flex flex-col gap-2">
+      <div className={estilos.bloque}>
+        <h2 className={estilos.titulo}><Mail aria-hidden /> Invitaciones sin usar</h2>
+        {datos.invitaciones.length > 0 ? (
+          <ul>
             {datos.invitaciones.map((i) => (
-              <li
-                key={i.id}
-                className="flex flex-wrap items-center gap-x-4 gap-y-2 pulso-panel rounded-tarjeta border border-line bg-raised px-4 py-3"
-              >
-                <span className="min-w-0 flex-1 truncate text-sm text-ink">{i.email ?? i.phone}</span>
-                <Badge role="neutral">{i.rol}</Badge>
-                {i.vencida ? (
-                  <Badge role="warn">Vencida</Badge>
-                ) : (
-                  <span className="text-xs text-muted">vence el {cuando(i.expiraEl)}</span>
-                )}
+              <li key={i.id} className={estilos.fila}>
+                <div className={estilos.identidad}>
+                  <p className="text-sm font-medium text-ink">{i.email ?? i.phone}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <Badge role="neutral">{i.rol}</Badge>
+                    {i.vencida ? <Badge role="warn">Vencida</Badge> : (
+                      <span className="text-xs text-muted">Vence el <time dateTime={i.expiraEl}>{cuando(i.expiraEl)}</time></span>
+                    )}
+                  </div>
+                </div>
                 <Button
+                  className="justify-self-start sm:justify-self-end"
                   variant="fantasma"
                   size="chico"
                   disabled={quitando === i.id}
@@ -305,8 +303,8 @@ export function Equipo() {
               </li>
             ))}
           </ul>
-        </div>
-      )}
+        ) : <p className="text-sm text-muted">Aquí verás las invitaciones que todavía no se han usado.</p>}
+      </div>
     </section>
   );
 }

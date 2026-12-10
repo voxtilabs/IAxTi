@@ -31,8 +31,8 @@ test('la tarjeta abre la ficha al lado, con la etapa y lo que pasó', async ({ p
   await expect(page.getByRole('tab', { name: 'Tablero' })).toHaveAttribute('aria-selected', 'true');
 
   const primera = page.getByRole('button', { name: /^Venta \d+$/ }).first();
-  const titulo = await primera.textContent();
-  await primera.click();
+  const titulo = await primera.innerText();
+  await page.getByRole('button', { name: titulo, exact: true }).click();
 
   const ficha = page.getByRole('complementary', { name: new RegExp(`Oportunidad ${titulo}`) });
   await expect(ficha).toBeVisible();
@@ -61,6 +61,34 @@ test('se cierra con Escape, que es por donde se entró si fue con teclado', asyn
   await expect(page.getByRole('complementary', { name: /Oportunidad/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('complementary', { name: /Oportunidad/ })).toHaveCount(0);
+});
+
+test('a 790 px la ficha conserva el ancho del tablero y el orden del foco', async ({ page }) => {
+  await page.setViewportSize({ width: 790, height: 450 });
+  await page.goto('/oportunidades');
+  const tarjeta = page.getByRole('button', { name: /^Venta \d+$/ }).first();
+  const tablero = page.getByRole('region', { name: 'Tablero por etapas' });
+  await expect(tarjeta).toBeVisible();
+  const ancho = (await tablero.boundingBox())!.width;
+
+  await tarjeta.focus();
+  await page.keyboard.press('Enter');
+  const ficha = page.getByRole('complementary', { name: /^Oportunidad Venta/ });
+  const cerrar = ficha.getByRole('button', { name: 'Cerrar la oportunidad' });
+  await expect(ficha).toBeVisible();
+  expect((await ficha.boundingBox())!.width).toBeCloseTo(790, 0);
+  expect((await tablero.boundingBox())!.width).toBeCloseTo(ancho, 0);
+  await expect(cerrar).toBeFocused();
+
+  await ficha.getByRole('combobox', { name: 'Cambiar de etapa' }).click();
+  const etapas = page.getByRole('listbox');
+  await expect(etapas).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(etapas).toBeHidden();
+  await expect(ficha).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ficha).toBeHidden();
+  await expect(tarjeta).toBeFocused();
 });
 
 test('en celular la ficha CUBRE el tablero, y no lo deja sin ancho', async ({ page }) => {

@@ -1,14 +1,16 @@
 'use client';
 
-import { AvisoResultado, EncabezadoDePagina } from '@iaxti/ui/react';
-
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
-  Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader,
-  DialogTitle, Input, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, useSession, type BadgeRole,
+  AvisoResultado, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader,
+  DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EncabezadoDePagina,
+  Input, Label, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, useSession, type BadgeRole,
 } from '@iaxti/ui/react';
-import { Bell, CalendarClock, CalendarDays, CalendarX, ChevronLeft, ChevronRight, List, RefreshCw } from 'lucide-react';
+import {
+  ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX, Check, ChevronLeft, ChevronRight,
+  Ellipsis, List, RefreshCw, UserCheck, UserX, X,
+} from 'lucide-react';
 import { useSelectedTenant } from './tenant-switcher';
 import { useArranque } from './arranque';
 import { GoogleCalendarConnection } from './google-calendar';
@@ -60,21 +62,17 @@ const ETIQUETA: Record<CitaDto['status'], { texto: string; rol: BadgeRole }> = {
  */
 const SE_PUEDE_MOVER = new Set<CitaDto['status']>(['proposed', 'confirmed', 'reminded']);
 
-const SIGUIENTES: Record<CitaDto['status'], Array<{ a: CitaDto['status']; texto: string }>> = {
-  proposed: [
-    { a: 'confirmed', texto: 'Confirmar' },
-    { a: 'cancelled', texto: 'Cancelar' },
-  ],
-  confirmed: [
-    { a: 'attended', texto: 'Vino' },
-    { a: 'no_show', texto: 'No llegó' },
-    { a: 'cancelled', texto: 'Cancelar' },
-  ],
-  reminded: [
-    { a: 'attended', texto: 'Vino' },
-    { a: 'no_show', texto: 'No llegó' },
-    { a: 'cancelled', texto: 'Cancelar' },
-  ],
+const ACCIONES_ESTADO = {
+  confirmed: { texto: 'Confirmar', Icono: Check },
+  attended: { texto: 'Vino', Icono: UserCheck },
+  no_show: { texto: 'No llegó', Icono: UserX },
+  cancelled: { texto: 'Cancelar', Icono: X },
+};
+
+const SIGUIENTES: Record<CitaDto['status'], Array<keyof typeof ACCIONES_ESTADO>> = {
+  proposed: ['confirmed', 'cancelled'],
+  confirmed: ['attended', 'no_show', 'cancelled'],
+  reminded: ['attended', 'no_show', 'cancelled'],
   attended: [],
   no_show: [],
   cancelled: [],
@@ -90,18 +88,12 @@ function dia(iso: string): string {
 }
 
 function hora(iso: string): string {
-  return new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
 /**
- * El día LOCAL de la cita como clave `YYYY-MM-DD`.
- *
- * La lista agrupaba con `startsAt.slice(0, 10)`, que es el día UTC, mientras
- * el encabezado la formateaba en hora local: en Chile una cita de las
- * 22:00 caía en el grupo del día siguiente y la lista la mostraba bajo el
- * título de otro día. El horario de silencio (21:00) la escondía casi
- * siempre; el calendario del mes completo la habría destapado en cada punta
- * de rango. Una sola clave local para la lista y la grilla.
+ * El día local de la cita como clave `YYYY-MM-DD`, igual al de la celda
+ * en que se muestra, incluso cuando la fecha en UTC ya es otra.
  */
 function claveDia(iso: string): string {
   const d = new Date(iso);
@@ -141,82 +133,96 @@ function grillaDe(ancla: Date): { inicio: Date; fin: Date; celdas: Date[] } {
   return { inicio, fin, celdas };
 }
 
-/**
- * La fila de una cita, la misma en la lista y en el día elegido del
- * calendario (#1368): las acciones que se ven desde la grilla son las
- * mismas que desde la lista porque son EL MISMO componente. Si el dominio
- * prohíbe algo, el botón no está — y está igual en los dos lados.
- */
-function FilaCita({
-  cita, moviendo, puedeAgendar, onCambiar, onCancelar, onMover,
+function TablaCitas({
+  citas, tabla, moviendo, puedeAgendar, origenDialogo, onCambiar, onCancelar, onMover,
 }: {
-  cita: CitaDto;
+  citas: CitaDto[];
+  tabla: Ref<HTMLTableElement>;
   moviendo: string | null;
   puedeAgendar: boolean;
+  origenDialogo: { current: string | null };
   onCambiar: (cita: CitaDto, a: CitaDto['status']) => void;
   onCancelar: (cita: CitaDto) => void;
   onMover: (cita: CitaDto) => void;
 }) {
   return (
-    <li className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${estilos.fila}`}>
-      <span className="dato text-sm text-body">
-        {hora(cita.startsAt)}–{hora(cita.endsAt)}
-      </span>
-      <a
-        href={`/contactos/${cita.contactId}`}
-        className={`min-w-0 flex-1 text-sm ${estilos.cita}`}
-      >
-        {cita.title ?? 'Sin título'}
-      </a>
-      <Badge role={ETIQUETA[cita.status].rol}>{ETIQUETA[cita.status].texto}</Badge>
-      {/* Por qué se cayó (#700): se escribía y no se mostraba. */}
-      {cita.status === 'cancelled' && cita.cancelReason && (
-        <span className="w-full text-xs text-muted sm:w-auto">{cita.cancelReason}</span>
-      )}
-      {/* Cancelada acá y viva en Google: ocupa una hora que el
-          vendedor ve libre, así que se dice en la cita. */}
-      {cita.googleSyncError && (
-        <span className="w-full text-xs text-warn-text">{cita.googleSyncError}</span>
-      )}
-      {/* El recordatorio que no salió (#1250). Sin esto la fila
-          decía «Avisada» sobre alguien a quien no le llegó nada:
-          el dueño no puede arreglar lo que no ve. */}
-      {cita.avisoError && (
-        <span className="w-full text-xs text-warn-text">{cita.avisoError}</span>
-      )}
-      <span className={estilos.acciones}>
-        {puedeAgendar && SIGUIENTES[cita.status].map((s) => (
-          <Button
-            key={s.a}
-            variant={s.a === 'cancelled' ? 'fantasma' : 'secundario'}
-            size="chico"
-            className={diseno.accion}
-            disabled={moviendo === cita.id}
-            onClick={() =>
-              s.a === 'cancelled'
-                ? onCancelar(cita)
-                : onCambiar(cita, s.a)
-            }
-          >
-            {s.texto}
-          </Button>
-        ))}
-        {/* Mover solo donde se puede: una cita cancelada o que ya
-            pasó no se mueve, se agenda otra (#836). El botón no
-            aparece en vez de aparecer y fallar. */}
-        {puedeAgendar && SE_PUEDE_MOVER.has(cita.status) && (
-          <Button
-            variant="fantasma"
-            size="chico"
-            className={diseno.accion}
-            disabled={moviendo === cita.id}
-            onClick={() => onMover(cita)}
-          >
-            Mover
-          </Button>
-        )}
-      </span>
-    </li>
+    // En móvil las filas cambian a CSS Grid. Los roles conservan la semántica
+    // de tabla en los navegadores que la pierden al cambiar display.
+    <table ref={tabla} className={estilos.tabla} aria-label="Citas" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" className={estilos.colFecha}>Fecha</th>
+          <th scope="col" role="columnheader" className={estilos.colHora}>Hora</th>
+          <th scope="col" role="columnheader">Cita</th>
+          <th scope="col" role="columnheader" className={estilos.colEstado}>Estado</th>
+          <th scope="col" role="columnheader" className={estilos.colAcciones}><span className="sr-only">Acciones</span></th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {citas.map((cita) => {
+          const acciones = SIGUIENTES[cita.status];
+          const puedeMover = SE_PUEDE_MOVER.has(cita.status);
+          const titulo = cita.title ?? 'Sin título';
+          return (
+            <tr key={cita.id} data-cita-id={cita.id} role="row" className={estilos.fila}>
+              <td role="cell" className={estilos.fecha}>
+                <time dateTime={cita.startsAt}>
+                  {new Date(cita.startsAt).toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' })}
+                </time>
+              </td>
+              <td role="cell" className={estilos.hora}>
+                <time dateTime={cita.startsAt}>{hora(cita.startsAt)}</time>
+                {' – '}<time dateTime={cita.endsAt}>{hora(cita.endsAt)}</time>
+              </td>
+              <td role="cell" className={estilos.cita}>
+                <a href={`/contactos/${cita.contactId}`}>{titulo}</a>
+                {cita.status === 'cancelled' && cita.cancelReason && <p className={estilos.ayuda}>{cita.cancelReason}</p>}
+                {cita.googleSyncError && <p className={estilos.aviso}>{cita.googleSyncError}</p>}
+                {cita.avisoError && <p className={estilos.aviso}>{cita.avisoError}</p>}
+              </td>
+              <td role="cell" className={estilos.celdaEstado}>
+                <Badge role={ETIQUETA[cita.status].rol} className={estilos.estado}>
+                  <span aria-hidden="true" />{ETIQUETA[cita.status].texto}
+                </Badge>
+              </td>
+              <td role="cell" className={estilos.acciones}>
+                {puedeAgendar && (puedeMover || acciones.length > 0) && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="fantasma" size="icono" className={estilos.disparador} aria-label={`Acciones de cita de ${titulo}`}>
+                        <Ellipsis aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      className={estilos.menu}
+                      onCloseAutoFocus={(evento) => {
+                        if (origenDialogo.current === cita.id) evento.preventDefault();
+                      }}
+                    >
+                      {puedeMover && (
+                        <DropdownMenuItem className={estilos.opcion} disabled={Boolean(moviendo)} onSelect={() => onMover(cita)}>
+                          <CalendarClock aria-hidden="true" /> Mover
+                        </DropdownMenuItem>
+                      )}
+                      {acciones.map((estado) => {
+                        const { texto, Icono } = ACCIONES_ESTADO[estado];
+                        return (
+                          <DropdownMenuItem key={estado} className={estilos.opcion} disabled={Boolean(moviendo)}
+                            onSelect={() => estado === 'cancelled' ? onCancelar(cita) : onCambiar(cita, estado)}>
+                            <Icono aria-hidden="true" /> {texto}
+                          </DropdownMenuItem>
+                        );
+                      })}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
@@ -239,7 +245,8 @@ function AvisoDeCarga({ error, reintentar }: { error: ErrorDeCarga; reintentar: 
 
 export function Agenda() {
   const tenant = useSelectedTenant();
-  return tenant ? <AgendaDelNegocio key={tenant} tenant={tenant} /> : <section className={estilos.agenda}>
+  const { session } = useSession();
+  return tenant ? <AgendaDelNegocio key={`${tenant}|${session?.user?.id ?? ''}`} tenant={tenant} /> : <section className={estilos.agenda}>
     <EncabezadoDePagina titulo="Agenda" className={estilos.encabezado} />
     <p className="text-sm text-muted">Elige un negocio en el selector.</p>
   </section>;
@@ -275,6 +282,35 @@ function AgendaDelNegocio({ tenant }: { tenant: string }) {
   const [motivo, setMotivo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [moviendo, setMoviendo] = useState<string | null>(null);
+  const tabla = useRef<HTMLTableElement>(null);
+  const pestanaLista = useRef<HTMLButtonElement>(null);
+  const pestanaCalendario = useRef<HTMLButtonElement>(null);
+  const diaSeleccionado = useRef<HTMLButtonElement>(null);
+  const origenDialogo = useRef<string | null>(null);
+  const enfocarTrasCambio = useRef<string | null>(null);
+
+  const enfocarCita = useCallback((id: string) => {
+    const fila = Array.from(tabla.current?.rows ?? []).find((fila) => fila.dataset.citaId === id);
+    const destino = fila?.querySelector<HTMLButtonElement>('button')
+      ?? fila?.querySelector<HTMLAnchorElement>('a')
+      ?? (vista === 'calendario' ? diaSeleccionado.current ?? pestanaCalendario.current : pestanaLista.current);
+    destino?.focus({ preventScroll: true });
+  }, [vista]);
+
+  useEffect(() => {
+    if (moviendo || !enfocarTrasCambio.current) return;
+    const id = enfocarTrasCambio.current;
+    enfocarTrasCambio.current = null;
+    if (seccion === 'citas' && document.activeElement === document.body) enfocarCita(id);
+  }, [enfocarCita, moviendo, seccion]);
+
+  function devolverFoco(evento: Event) {
+    const id = origenDialogo.current;
+    if (!id) return;
+    evento.preventDefault();
+    origenDialogo.current = null;
+    enfocarCita(id);
+  }
 
   function cambiarSeccion(valor: string) {
     const url = new URL(window.location.href);
@@ -442,11 +478,14 @@ function AgendaDelNegocio({ tenant }: { tenant: string }) {
    * blanco se cuenta aparte como «sin motivo».
    */
 
-  // Agrupadas por día: una lista plana de catorce días no se lee.
-  const porDia = new Map<string, CitaDto[]>();
-  for (const c of [...(citas ?? [])].sort((a, b) => a.startsAt.localeCompare(b.startsAt))) {
-    const clave = claveDia(c.startsAt);
-    porDia.set(clave, [...(porDia.get(clave) ?? []), c]);
+  const lista = useMemo(() => [...(citas ?? [])].sort((a, b) => a.startsAt.localeCompare(b.startsAt)), [citas]);
+  const citasDelDia = diaElegido ? porDiaMes.get(diaElegido) ?? [] : [];
+
+  function prepararCancelar(cita: CitaDto) {
+    origenDialogo.current = cita.id;
+    setError(null);
+    setMotivo('');
+    setPorCancelar(cita);
   }
 
   /**
@@ -456,6 +495,7 @@ function AgendaDelNegocio({ tenant }: { tenant: string }) {
    * la cita, en local: mover es corregir, no escribir de cero (#836).
    */
   function prepararMover(cita: CitaDto) {
+    origenDialogo.current = cita.id;
     setError(null);
     const d = new Date(cita.startsAt);
     const dos = (n: number) => String(n).padStart(2, '0');
@@ -464,6 +504,22 @@ function AgendaDelNegocio({ tenant }: { tenant: string }) {
     );
     setPorMover(cita);
   }
+
+  const tablaDeCitas = (citas: CitaDto[]) => (
+    <TablaCitas
+      citas={citas}
+      tabla={tabla}
+      moviendo={moviendo}
+      puedeAgendar={puedeAgendar}
+      origenDialogo={origenDialogo}
+      onCambiar={(cita, estado) => {
+        enfocarTrasCambio.current = cita.id;
+        void cambiar(cita, estado);
+      }}
+      onCancelar={prepararCancelar}
+      onMover={prepararMover}
+    />
+  );
 
   return (
     <section className={estilos.agenda}>
@@ -481,224 +537,181 @@ function AgendaDelNegocio({ tenant }: { tenant: string }) {
         </TabsList>
         <TabsContent value="citas" className={estilos.contenido}>
           <section aria-label={vista === 'lista' ? 'Próximas citas' : 'Calendario de citas'}>
-          <div className={estilos.periodo}>
-            <p><CalendarDays aria-hidden="true" /> {vista === 'lista' ? 'Próximos 14 días' : 'Vista mensual'}</p>
-            <Tabs value={vista} onValueChange={(v) => setVista(v as typeof vista)}>
-              <TabsList className={diseno.pestanas} aria-label="Vista de citas">
-                <TabsTrigger value="lista"><List aria-hidden="true" /> Lista</TabsTrigger>
-                <TabsTrigger value="calendario"><CalendarDays aria-hidden="true" /> Calendario</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
-      {error && !porMover && !porCancelar && (
-        <AvisoResultado tono="error">
-          {error}
-        </AvisoResultado>
-      )}
-
-      {vista === 'lista' && errorLista && <AvisoDeCarga error={errorLista} reintentar={() => void cargar()} />}
-      {vista === 'lista' && citas === null && !errorLista && <div role="status" aria-label="Cargando citas" className="grid gap-2">
-        <Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" />
-      </div>}
-      {vista === 'lista' && citas !== null && (porDia.size === 0 ? (
-        !errorLista && <div className={estilos.vacio}>
-          <CalendarX aria-hidden="true" />
-          <h2>Todavía no hay horas agendadas</h2>
-          <p>Las próximas citas aparecerán aquí.</p>
-        </div>
-      ) : (
-        [...porDia.entries()].map(([clave, delDia]) => (
-          <div key={clave} className="flex w-full max-w-seccion flex-col gap-2">
-            <h2 className={estilos.dia}>{dia(delDia[0].startsAt)}</h2>
-            <ul>
-              {delDia.map((c) => (
-                <FilaCita
-                  key={c.id}
-                  cita={c}
-                  moviendo={moviendo}
-                  puedeAgendar={puedeAgendar}
-                  onCambiar={(cita, a) => void cambiar(cita, a)}
-                  onCancelar={(cita) => {
-                    setError(null);
-                    setPorCancelar(cita);
-                    setMotivo('');
-                  }}
-                  onMover={prepararMover}
-                />
-              ))}
-            </ul>
-          </div>
-        ))
-      ))}
-      {/* El calendario (#1368): el mes de un vistazo, para ver huecos y
-          semanas sin leer una lista. Cada día ES el control: se toca y sus
-          citas aparecen debajo con las mismas filas de la lista — las
-          acciones son las mismas porque son el mismo componente. */}
-      {vista === 'calendario' && (
-        <div className={estilos.mes}>
-          {/* `min-w-0` en el título y `flex-wrap` en la fila: a 360 px el
-              título («noviembre de 2026») empuja el botón «Hoy» fuera de la
-              ventana — 2 botones + título + Hoy + gaps + el margen del shell
-              no caben en una línea. El título cede (es texto) y Hoy baja
-              solo si hace falta. */}
-          <div className={estilos.mesCabecera}>
-            <Button
-              variant="secundario"
-              size="chico"
-              aria-label="Mes anterior"
-              onClick={() => cambiarMes(new Date(mesAncla.getFullYear(), mesAncla.getMonth() - 1, 1))}
-            >
-              <ChevronLeft aria-hidden />
-            </Button>
-            <h2 className="min-w-0 flex-1 text-center text-sm font-semibold capitalize text-ink">
-              {mesAncla.toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}
-            </h2>
-            <Button
-              variant="secundario"
-              size="chico"
-              aria-label="Mes siguiente"
-              onClick={() => cambiarMes(new Date(mesAncla.getFullYear(), mesAncla.getMonth() + 1, 1))}
-            >
-              <ChevronRight aria-hidden />
-            </Button>
-            <Button
-              variant="fantasma"
-              size="chico"
-              className="ml-auto"
-              onClick={() => {
-                const d = new Date();
-                cambiarMes(new Date(d.getFullYear(), d.getMonth(), 1));
-              }}
-            >
-              Hoy
-            </Button>
-          </div>
-          {errorMes && <AvisoDeCarga error={errorMes} reintentar={() => void cargarMes()} />}
-          {citasMes === null ? (
-            !errorMes && <div role="status" aria-label="Cargando calendario"><Skeleton className="h-72 w-full" /></div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              <div className={estilos.calendario}>
-                <div aria-hidden className={estilos.semana}>
-                  {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((d) => (
-                    <span key={d} className="rotulo text-center font-medium text-muted">
-                      {d}
-                    </span>
-                  ))}
-                </div>
-                <div className={estilos.dias}>
-                  {grillaDe(mesAncla).celdas.map((d) => {
-                    const clave = claveDia(d.toISOString());
-                    const enMes = d.getMonth() === mesAncla.getMonth();
-                    const delDia = porDiaMes.get(clave) ?? [];
-                    const esHoy = clave === claveDia(new Date().toISOString());
-                    const fecha = d.toLocaleDateString('es-CL', { day: 'numeric', month: 'long' });
-                    const nombre = delDia.length
-                      ? `${fecha}, ${delDia.length === 1 ? '1 hora' : `${delDia.length} horas`}`
-                      : `${fecha}, sin horas`;
-                    const numero = esHoy
-                      ? `font-semibold text-action-text ${estilos.diaHoy}`
-                      : delDia.length
-                        ? 'font-medium text-ink'
-                        : 'text-muted';
-                    const celda = `${estilos.celda} flex flex-col items-center gap-0.5 text-center text-xs${enMes || delDia.length ? '' : ' text-muted'}`;
-                    const contenido = (
-                      <>
-                        <span className={numero}>{d.getDate()}</span>
-                        {delDia.slice(0, 2).map((c) => (
-                          <span
-                            key={c.id}
-                            className={`rotulo w-full truncate rounded px-1 ${PILSITA[ETIQUETA[c.status].rol]}`}
-                          >
-                            {hora(c.startsAt)}
-                          </span>
-                        ))}
-                        {delDia.length > 2 && (
-                          <span className="rotulo text-muted">+{delDia.length - 2}</span>
-                        )}
-                      </>
-                    );
-                    // Todo día del mes es elegible, con o sin citas: sin
-                    // ellas, la grilla dice «sin horas» — mirar si hay hueco
-                    // también es trabajo de agenda. El mes vecino solo es
-                    // botón si se asoma con algo.
-                    return enMes || delDia.length ? (
-                      <button
-                        key={clave}
-                        type="button"
-                        aria-label={nombre}
-                        aria-current={esHoy ? 'date' : undefined}
-                        aria-pressed={diaElegido === clave}
-                        onClick={() => setDiaElegido(clave)}
-                        className={celda}
-                      >
-                        {contenido}
-                      </button>
-                    ) : (
-                      <div
-                        key={clave}
-                        aria-current={esHoy ? 'date' : undefined}
-                        className={celda}
-                      >
-                        {contenido}
-                      </div>
-                    );
-                  })}
-                </div>
+            <Tabs value={vista} onValueChange={(valor) => setVista(valor === 'calendario' ? 'calendario' : 'lista')}>
+              <div className={estilos.cabeceraCitas}>
+                <p className={estilos.periodo}><CalendarDays aria-hidden="true" /> {vista === 'lista' ? 'Próximos 14 días' : 'Vista mensual'}</p>
+                  <TabsList className={`${diseno.pestanas} ${estilos.vistas}`} aria-label="Vista de citas">
+                    <TabsTrigger ref={pestanaLista} value="lista"><List aria-hidden="true" /> Lista</TabsTrigger>
+                    <TabsTrigger ref={pestanaCalendario} value="calendario"><CalendarDays aria-hidden="true" /> Calendario</TabsTrigger>
+                  </TabsList>
               </div>
-              {diaElegido && (
-                <div className="flex flex-col gap-2">
-                  {(porDiaMes.get(diaElegido) ?? []).length ? (
-                    (() => {
-                      const delDia = porDiaMes.get(diaElegido)!;
-                      return (
-                        <>
-                          <h3 className="text-sm font-medium capitalize text-muted">
-                            {dia(delDia[0].startsAt)}
-                          </h3>
-                          <ul className="flex flex-col gap-2">
-                            {delDia.map((c) => (
-                              <FilaCita
-                                key={c.id}
-                                cita={c}
-                                moviendo={moviendo}
-                                puedeAgendar={puedeAgendar}
-                                onCambiar={(cita, a) => void cambiar(cita, a)}
-                                onCancelar={(cita) => {
-                                  setError(null);
-                                  setPorCancelar(cita);
-                                  setMotivo('');
-                                }}
-                                onMover={prepararMover}
-                              />
-                            ))}
-                          </ul>
-                        </>
-                      );
-                    })()
+              {error && !porMover && !porCancelar && <AvisoResultado tono="error">{error}</AvisoResultado>}
+
+              <TabsContent value="lista" className={estilos.panelVista}>
+                {errorLista && <AvisoDeCarga error={errorLista} reintentar={() => void cargar()} />}
+                {citas === null && !errorLista && (
+                  <div role="status" aria-label="Cargando citas" className={estilos.esqueleto}>
+                    <Skeleton className="h-9 w-full" />
+                    <Skeleton className="h-9 w-full" />
+                    <Skeleton className="h-9 w-full" />
+                  </div>
+                )}
+                {citas?.length === 0 && !errorLista && (
+                  <div className={estilos.vacio}>
+                    <CalendarX aria-hidden="true" />
+                    <h2>Todavía no hay horas agendadas</h2>
+                    <p>Las próximas citas aparecerán aquí.</p>
+                  </div>
+                )}
+                {lista.length > 0 && tablaDeCitas(lista)}
+              </TabsContent>
+              {/* El calendario (#1368): el mes de un vistazo, para ver huecos y
+                  semanas sin leer una lista. Cada día ES el control: se toca y sus
+                  citas aparecen debajo en la misma tabla que usa la lista. */}
+              <TabsContent value="calendario" className={estilos.panelVista}>
+                <div className={estilos.mes}>
+                  {/* `min-w-0` en el título y `flex-wrap` en la fila: a 360 px el
+                      título («noviembre de 2026») empuja el botón «Hoy» fuera de la
+                      ventana — 2 botones + título + Hoy + gaps + el margen del shell
+                      no caben en una línea. El título cede (es texto) y Hoy baja
+                      solo si hace falta. */}
+                  <div className={estilos.mesCabecera}>
+                    <Button
+                      variant="secundario"
+                      size="chico"
+                      aria-label="Mes anterior"
+                      onClick={() => cambiarMes(new Date(mesAncla.getFullYear(), mesAncla.getMonth() - 1, 1))}
+                    >
+                      <ChevronLeft aria-hidden />
+                    </Button>
+                    <h2 className="min-w-0 flex-1 text-center text-sm font-semibold capitalize text-ink">
+                      {mesAncla.toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}
+                    </h2>
+                    <Button
+                      variant="secundario"
+                      size="chico"
+                      aria-label="Mes siguiente"
+                      onClick={() => cambiarMes(new Date(mesAncla.getFullYear(), mesAncla.getMonth() + 1, 1))}
+                    >
+                      <ChevronRight aria-hidden />
+                    </Button>
+                    <Button
+                      variant="fantasma"
+                      size="chico"
+                      className="ml-auto"
+                      onClick={() => {
+                        const d = new Date();
+                        cambiarMes(new Date(d.getFullYear(), d.getMonth(), 1));
+                      }}
+                    >
+                      Hoy
+                    </Button>
+                  </div>
+                  {errorMes && <AvisoDeCarga error={errorMes} reintentar={() => void cargarMes()} />}
+                  {citasMes === null ? (
+                    !errorMes && <div role="status" aria-label="Cargando calendario"><Skeleton className="h-72 w-full" /></div>
                   ) : (
-                    <p className="text-sm text-muted">Ese día no tiene horas agendadas.</p>
+                    <div className="flex flex-col gap-3">
+                      <div className={estilos.calendario}>
+                        <div aria-hidden className={estilos.semana}>
+                          {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((d) => (
+                            <span key={d} className="rotulo text-center font-medium text-muted">
+                              {d}
+                            </span>
+                          ))}
+                        </div>
+                        <div className={estilos.dias}>
+                          {grillaDe(mesAncla).celdas.map((d) => {
+                            const clave = claveDia(d.toISOString());
+                            const enMes = d.getMonth() === mesAncla.getMonth();
+                            const delDia = porDiaMes.get(clave) ?? [];
+                            const esHoy = clave === claveDia(new Date().toISOString());
+                            const fecha = d.toLocaleDateString('es-CL', { day: 'numeric', month: 'long' });
+                            const nombre = delDia.length
+                              ? `${fecha}, ${delDia.length === 1 ? '1 hora' : `${delDia.length} horas`}`
+                              : `${fecha}, sin horas`;
+                            const numero = esHoy
+                              ? `font-semibold text-action-text ${estilos.diaHoy}`
+                              : delDia.length
+                                ? 'font-medium text-ink'
+                                : 'text-muted';
+                            const celda = `${estilos.celda} flex flex-col items-center gap-0.5 text-center text-xs${enMes || delDia.length ? '' : ' text-muted'}`;
+                            const contenido = (
+                              <>
+                                <span className={numero}>{d.getDate()}</span>
+                                {delDia.slice(0, 2).map((c) => (
+                                  <span
+                                    key={c.id}
+                                    className={`rotulo w-full truncate rounded px-1 ${PILSITA[ETIQUETA[c.status].rol]}`}
+                                  >
+                                    {hora(c.startsAt)}
+                                  </span>
+                                ))}
+                                {delDia.length > 2 && (
+                                  <span className="rotulo text-muted">+{delDia.length - 2}</span>
+                                )}
+                              </>
+                            );
+                            // Todo día del mes es elegible, con o sin citas: sin
+                            // ellas, la grilla dice «sin horas» — mirar si hay hueco
+                            // también es trabajo de agenda. El mes vecino solo es
+                            // botón si se asoma con algo.
+                            return enMes || delDia.length ? (
+                              <button
+                                key={clave}
+                                ref={diaElegido === clave ? diaSeleccionado : undefined}
+                                type="button"
+                                aria-label={nombre}
+                                aria-current={esHoy ? 'date' : undefined}
+                                aria-pressed={diaElegido === clave}
+                                onClick={() => setDiaElegido(clave)}
+                                className={celda}
+                              >
+                                {contenido}
+                              </button>
+                            ) : (
+                              <div
+                                key={clave}
+                                aria-current={esHoy ? 'date' : undefined}
+                                className={celda}
+                              >
+                                {contenido}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      {diaElegido && (
+                        <div className="flex flex-col gap-2">
+                          {citasDelDia.length ? (
+                            <>
+                              <h3 className={estilos.tituloDia}>{dia(citasDelDia[0].startsAt)}</h3>
+                              {tablaDeCitas(citasDelDia)}
+                            </>
+                          ) : (
+                            <p className="text-sm text-muted">Ese día no tiene horas agendadas.</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+              </TabsContent>
+            </Tabs>
           </section>
           <PorQueSeCancelan />
         </TabsContent>
-        <TabsContent value="disponibilidad" className={estilos.contenido}>
+        <TabsContent value="disponibilidad" className={`${estilos.contenido} ${estilos.disponibilidad}`}>
           {puedeVerHorarios && <HorariosDeAtencion />}
-          {puedeVerHorarios && <DiasCerrados />}
           <GoogleCalendarConnection />
+          {puedeVerHorarios && <DiasCerrados />}
         </TabsContent>
         {puedeVerRecordatorios && <TabsContent value="recordatorios" className={estilos.contenido}>
           <RecordatoriosDeCita />
         </TabsContent>}
       </Tabs>
       <Dialog open={porCancelar !== null} onOpenChange={(abierto) => !abierto && setPorCancelar(null)}>
-        <DialogContent className={estilos.dialogo}>
+        <DialogContent className={estilos.dialogo} onCloseAutoFocus={devolverFoco}>
           <DialogHeader>
             <DialogTitle>Cancelar esta hora</DialogTitle>
             <DialogDescription>
@@ -706,17 +719,20 @@ function AgendaDelNegocio({ tenant }: { tenant: string }) {
               blanco.
             </DialogDescription>
           </DialogHeader>
-          <Input
-            aria-label="Motivo de la cancelación"
-            placeholder="El cliente avisó que no podía"
-            maxLength={200}
-            value={motivo}
-            onChange={(e) => setMotivo(e.target.value)}
-          />
-          {error && <AvisoResultado tono="error">{error}</AvisoResultado>}
-          <DialogFooter>
-            <Button variant="secundario" onClick={() => setPorCancelar(null)}>
-              Volver
+          <div className={estilos.campoDialogo}>
+            <Label htmlFor="agenda-motivo-cancelacion">Motivo de la cancelación</Label>
+            <Input
+              id="agenda-motivo-cancelacion"
+              placeholder="El cliente avisó que no podía"
+              maxLength={200}
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+            />
+          </div>
+          {error && <AvisoResultado tono="error" persistente>{error}</AvisoResultado>}
+          <DialogFooter className={estilos.pieDialogo}>
+            <Button variant="fantasma" size="chico" className={diseno.accion} onClick={() => setPorCancelar(null)}>
+              <ArrowLeft aria-hidden="true" /> Volver
             </Button>
             <Button
               disabled={Boolean(moviendo)}
@@ -726,14 +742,14 @@ function AgendaDelNegocio({ tenant }: { tenant: string }) {
                 if (await cambiar(cita, 'cancelled', motivo.trim() || undefined)) setPorCancelar(null);
               }}
             >
-              Cancelar la hora
+              <X aria-hidden="true" className="size-4" /> Cancelar la hora
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       <Dialog open={porMover !== null} onOpenChange={(abierto) => !abierto && setPorMover(null)}>
-        <DialogContent className={estilos.dialogo}>
+        <DialogContent className={estilos.dialogo} onCloseAutoFocus={devolverFoco}>
           <DialogHeader>
             <DialogTitle>Mover esta hora</DialogTitle>
             <DialogDescription>
@@ -741,16 +757,19 @@ function AgendaDelNegocio({ tenant }: { tenant: string }) {
               se le vuelve a recordar para la hora nueva.
             </DialogDescription>
           </DialogHeader>
-          <Input
-            type="datetime-local"
-            aria-label="Nueva hora de la cita"
-            value={nuevaHora}
-            onChange={(e) => setNuevaHora(e.target.value)}
-          />
-          {error && <AvisoResultado tono="error">{error}</AvisoResultado>}
-          <DialogFooter>
-            <Button variant="secundario" onClick={() => setPorMover(null)}>
-              Volver
+          <div className={estilos.campoDialogo}>
+            <Label htmlFor="agenda-nueva-hora">Nueva hora de la cita</Label>
+            <Input
+              id="agenda-nueva-hora"
+              type="datetime-local"
+              value={nuevaHora}
+              onChange={(e) => setNuevaHora(e.target.value)}
+            />
+          </div>
+          {error && <AvisoResultado tono="error" persistente>{error}</AvisoResultado>}
+          <DialogFooter className={estilos.pieDialogo}>
+            <Button variant="fantasma" size="chico" className={diseno.accion} onClick={() => setPorMover(null)}>
+              <ArrowLeft aria-hidden="true" /> Volver
             </Button>
             <Button
               disabled={!nuevaHora || Boolean(moviendo)}
@@ -760,7 +779,7 @@ function AgendaDelNegocio({ tenant }: { tenant: string }) {
                 if (await mover(cita, new Date(nuevaHora))) setPorMover(null);
               }}
             >
-              Mover la hora
+              <CalendarClock aria-hidden="true" className="size-4" /> Mover la hora
             </Button>
           </DialogFooter>
         </DialogContent>

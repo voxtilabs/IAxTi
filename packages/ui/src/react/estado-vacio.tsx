@@ -3,6 +3,7 @@
 import { Button } from './ui/button';
 import { cn } from './ui/cn';
 import type { ReactNode } from 'react';
+import { MarcaJelly } from './marca-jelly';
 
 type Accion = { etiqueta: string; icono?: ReactNode } & (
   { href: string; onClick?: never } | { onClick: () => void; href?: never }
@@ -20,7 +21,7 @@ type Accion = { etiqueta: string; icono?: ReactNode } & (
  * este componente vive en `packages/ui` y no puede saber de la app. Mismo
  * patrón que `iaxti-tenant-changed`.
  */
-export function EstadoVacio({ titulo, descripcion, accion, pideleAIAxTi, documentacion, compacto = false, sinMarco = false, className }: {
+export function EstadoVacio({ titulo, descripcion, accion, pideleAIAxTi, documentacion, compacto = false, sinMarco = false, conMarca = false, className }: {
   titulo: string;
   descripcion: string;
   accion: Accion;
@@ -28,6 +29,7 @@ export function EstadoVacio({ titulo, descripcion, accion, pideleAIAxTi, documen
   pideleAIAxTi?: string;
   documentacion?: { etiqueta: string; href: string };
   compacto?: boolean;
+  conMarca?: boolean;
   /**
    * Va DENTRO de otra tarjeta (#1344): sin borde, fondo, sombra ni radio
    * propios, porque una tarjeta adentro de otra se lee como un panel roto.
@@ -42,12 +44,7 @@ export function EstadoVacio({ titulo, descripcion, accion, pideleAIAxTi, documen
     {accion.etiqueta}
   </>;
   return <section aria-label={titulo} data-compact={compacto} data-sin-marco={sinMarco || undefined} className={cn('pulso-empty', sinMarco ? undefined : 'pulso-panel rounded-tarjeta border border-line bg-raised', compacto ? 'p-4' : 'p-6', className)}>
-    {/* Sin isotipo (Mesón, ADR-0034, #1346). Antes iba cuando el vacío ERA
-        la pantalla (#1159): el jelly girado a 82 px le daba identidad a un
-        callejón. En Mesón el jelly es lo único brillante del MARCO —la barra,
-        el acceso, la portada— y adentro del trabajo se leía como adorno: lo
-        que le da salida a un vacío es decir qué va a aparecer y la acción,
-        y eso ya está abajo. */}
+    {conMarca && <MarcaJelly />}
     <div className="min-w-0">
     {/* Sin marco va bajo el título de otra tarjeta: con su misma letra se leían
         dos títulos seguidos (#1344), así que baja a letra de texto. */}

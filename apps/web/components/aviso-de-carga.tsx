@@ -1,6 +1,6 @@
 'use client';
 
-import { AvisoResultado, Button, toast } from '@iaxti/ui/react';
+import { AvisoResultado, Button, toast, useDestinoAvisos } from '@iaxti/ui/react';
 import type { Carga } from './use-carga';
 
 /**
@@ -35,6 +35,7 @@ export function AvisoDeCarga({
   /** Frase para el 403. Sin ella, un 403 no dibuja nada. */
   sinPermiso?: string;
 }) {
+  const toasterId = useDestinoAvisos();
   if (carga.estado === 'sin-permiso') {
     return sinPermiso ? <p className="text-sm text-muted">{sinPermiso}</p> : null;
   }
@@ -59,8 +60,8 @@ export function AvisoDeCarga({
             onClick={() => {
               void navigator.clipboard
                 ?.writeText(rastro)
-                .then(() => toast.success('Copiado. Pásalo para que puedan buscarlo.'))
-                .catch(() => toast.error('Tu navegador no dejó copiar. Selecciónalo a mano.'));
+                .then(() => toast.success('Copiado. Pásalo para que puedan buscarlo.', { toasterId }))
+                .catch(() => toast.error('Tu navegador no dejó copiar. Selecciónalo a mano.', { toasterId }));
             }}
           >
             Copiar

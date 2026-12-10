@@ -14,9 +14,8 @@ import { join } from 'node:path';
  * pantalla, no para un panel vacío dentro de una pantalla con contenido. Eso
  * ya tenía nombre —`compacto`— y lo que faltaba era usarlo.
  *
- * Mesón (ADR-0034, #1346) fue un paso más: el jelly es del MARCO —barra,
- * acceso, portada— y ningún vacío lo trae. En estas rutas el contenido tiene
- * CERO isotipos; si vuelve uno, volvió el adorno.
+ * El diseño aprobado usa el isotipo en los estados vacíos iniciales.
+ * Si aparecen varios paneles juntos, la marca se muestra como máximo una vez.
  *
  * Se cuenta sobre la pantalla renderizada y no leyendo el código porque el
  * defecto no está en ningún archivo: está en que tres componentes correctos
@@ -28,7 +27,7 @@ const RUTAS = ['/ajustes/canales', '/ajustes/ia/detalle', '/ajustes/asistentes',
   '/campanas', '/empresas', '/contactos', '/oportunidades', '/pendientes', '/reportes',
   '/ajustes/etiquetas', '/ajustes/campos', '/ajustes/plantillas', '/ajustes/automatizaciones'];
 
-test('ninguna pantalla de trabajo muestra el isotipo en el contenido', async ({ page }) => {
+test('el isotipo aparece como máximo una vez en los estados vacíos', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.addInitScript((a) => {
     localStorage.setItem('iaxti-tenant', a.tableTenantId);
@@ -46,13 +45,16 @@ test('ninguna pantalla de trabajo muestra el isotipo en el contenido', async ({ 
     await page.waitForTimeout(1800);
     // Solo el contenido: el isotipo de la barra lateral es la identidad del
     // producto y está en todas las pantallas a propósito.
-    const cuantos = await page.locator('main .pulso-jelly').count();
-    if (cuantos > 0) repetidas.push(`${ruta}: ${cuantos} veces`);
+    const configuracion = page.getByRole('dialog', { name: 'Configuración', exact: true });
+    const contenido = await configuracion.isVisible() ? configuracion : page.locator('main');
+    const isotipos = contenido.locator('.pulso-jelly:visible');
+    const cuantos = await isotipos.count();
+    if (cuantos > 1) repetidas.push(`${ruta}: ${cuantos} veces`);
+    expect(await isotipos.evaluateAll((marcas) => marcas.every((marca) => marca.closest('.pulso-empty')))).toBe(true);
   }
 
   expect(
     repetidas,
-    'El isotipo apareció dentro del contenido. En Mesón es del marco (barra, ' +
-      'acceso, portada); un estado vacío dice qué va a aparecer y la acción.',
+    'La marca se repitió dentro del contenido.',
   ).toEqual([]);
 });
