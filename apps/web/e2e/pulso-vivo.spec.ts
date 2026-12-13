@@ -55,10 +55,13 @@ for (const [width, height] of [[360, 640], [360, 741], [360, 900], [390, 844], [
       const errores: string[] = [];
       page.on('pageerror', (e) => errores.push(e.message));
       let falloEnvio = true;
-      await page.route('**/auth/v1/otp*', (r) => r.fulfill({
-        status: falloEnvio ? 400 : 200,
-        json: falloEnvio ? { msg: 'Error de envío de prueba' } : {},
-      }));
+      await page.route('**/auth/v1/otp*', (r) => {
+        expect(new URL(r.request().url()).searchParams.has('redirect_to')).toBe(false);
+        return r.fulfill({
+          status: falloEnvio ? 400 : 200,
+          json: falloEnvio ? { msg: 'Error de envío de prueba' } : {},
+        });
+      });
       await page.route('**/auth/v1/verify', (r) => r.fulfill({ status: 403, json: { msg: 'Código de prueba vencido' } }));
       await page.goto('/login');
       await expect(page.getByRole('heading', { name: 'Entra a IAxTi' })).toBeVisible();
@@ -87,6 +90,9 @@ for (const [width, height] of [[360, 640], [360, 741], [360, 900], [390, 844], [
       await page.keyboard.press('Enter');
       const codigo = page.getByRole('textbox', { name: 'Código', exact: true });
       await expect(codigo).toBeFocused();
+      await expect(page.locator('#acceso-codigo-ayuda')).toHaveText(
+        'Código enviado a persona@example.invalid. Escribe el código de 6 dígitos del correo.',
+      );
       await accesoCompleto(page);
       await codigo.fill('123456');
       await page.getByRole('button', { name: 'Entrar', exact: true }).click();

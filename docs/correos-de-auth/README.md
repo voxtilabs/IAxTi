@@ -22,9 +22,9 @@ plantilla:
 
 | Archivo | Plantilla de Supabase | Asunto que hay que poner |
 |---|---|---|
-| `magic-link.html` | Magic Link | `Entra a IAxTi` |
+| `magic-link.html` | Magic Link | `Tu código para entrar a IAxTi` |
 | `invitacion.html` | Invite user | `Te invitaron a IAxTi` |
-| `confirmar-correo.html` | Confirm signup | `Confirma tu correo` |
+| `confirmar-correo.html` | Confirm signup | `Confirma tu correo en IAxTi` |
 | `cambio-de-correo.html` | Change Email Address | `Confirma tu correo nuevo` |
 | `recuperar-clave.html` | Reset Password | `Cambia tu contraseña` |
 
@@ -32,72 +32,68 @@ El asunto también se edita ahí: una plantilla en español con el asunto en
 inglés deja el problema a medias, porque el asunto es lo único que se ve en la
 bandeja antes de abrir.
 
-## Por API, si se prefiere no entrar al panel
+## Publicación del acceso y del alta por API
 
-Con un token de acceso personal de Supabase y la referencia del proyecto:
+Con un token de administración de Supabase y la referencia del proyecto confirmada para el entorno, actualiza las dos plantillas en la misma solicitud. Ejecuta el comando desde la raíz del repositorio.
 
 ```sh
-curl -X PATCH "https://api.supabase.com/v1/projects/$REF/config/auth" \
-  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d "$(jq -n --arg c "$(cat docs/correos-de-auth/magic-link.html)" \
-        '{mailer_subjects_magic_link: "Entra a IAxTi", mailer_templates_magic_link_content: $c}')"
+jq -n \
+  --rawfile acceso docs/correos-de-auth/magic-link.html \
+  --rawfile alta docs/correos-de-auth/confirmar-correo.html \
+  '{
+    mailer_subjects_magic_link: "Tu código para entrar a IAxTi",
+    mailer_templates_magic_link_content: $acceso,
+    mailer_subjects_confirmation: "Confirma tu correo en IAxTi",
+    mailer_templates_confirmation_content: $alta
+  }' |
+  curl --fail-with-body --silent --show-error --output /dev/null \
+    --request PATCH "https://api.supabase.com/v1/projects/${REF:?}/config/auth" \
+    --header "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN:?}" \
+    --header 'Content-Type: application/json' \
+    --data-binary @-
 ```
 
-Las otras cuatro usan `mailer_templates_invite_content`,
-`mailer_templates_confirmation_content`,
-`mailer_templates_email_change_content` y
-`mailer_templates_recovery_content`, cada una con su `mailer_subjects_*`.
+Invitación, cambio de correo y recuperación se pueden actualizar con los campos
+`mailer_templates_invite_content`, `mailer_templates_email_change_content` y
+`mailer_templates_recovery_content`, respectivamente, y sus `mailer_subjects_*`.
 
 ## Lo que comparten con el resto de los correos, y por qué
 
 Mismo diseño que `renderEmail`: tablas y estilos en línea —porque ningún
-cliente de correo garantiza flexbox—, sin imágenes, el botón hecho con una
-tabla y una celda de fondo, y la dirección completa visible debajo para quien
-tenga los botones bloqueados.
+cliente de correo garantiza flexbox—, sin imágenes. Los correos que usan
+enlace muestran un botón hecho con una tabla y la dirección completa debajo.
 
 Los mismos cinco colores medidos del producto: tinta `#0C1933`, acción
 `#2F56FF`, apagado `#566C8F`, línea `#DFE8F7`, fondo `#F4F7FD`.
 
 ## Lo que dicen, y por qué así
 
-- **El de entrar avisa que el enlace sirve una vez y caduca en una hora**, y
-  además dice qué pasa si no lo pediste: «sin tocar el botón, nadie entra con
-  este correo». Un correo de acceso que no explica eso deja a cualquiera
-  dudando de si lo hackearon.
+- **Los de acceso y alta dan un código de seis dígitos de un solo uso.** La
+  persona lo escribe en la pantalla donde lo pidió y puede pedir otro si vence.
 - **El de invitación aclara de quién viene** —«alguien de tu equipo te sumó»— y
   que se ignore si no se esperaba. Es el único de los cinco que le llega a
   alguien que puede no conocer IAxTi, así que su pie lo nombra.
 - **El de contraseña dice que, si no lo pediste, la tuya sigue siendo la
   misma.** Es lo que la persona necesita saber en ese segundo.
 
-## El código de 6 dígitos no era un extra: era un bloqueo
+## Acceso y alta por código
 
-`magic-link.html` manda `{{ .Token }}` —el código— **arriba** del enlace, y eso
-no es una preferencia de diseño.
+Web y SuperAdmin verifican el código con `verifyOtp({ email, token, type: 'email' })`.
+Supabase usa la plantilla **Magic Link** para cuentas confirmadas y puede usar
+**Confirm signup** para un correo que entra por primera vez. Publica ambas plantillas
+con `{{ .Token }}` y verifica el correo del entorno antes de desplegar el cambio de
+instrucciones en la app. [Acceso por OTP en Supabase](https://supabase.com/docs/guides/auth/auth-email-passwordless#with-otp)
 
-`LoginCard` ya pedía el código: tiene `verifyOtp`, el campo de seis dígitos con
-`autoComplete="one-time-code"` y todo. Lo que no llegaba era el código. Y en el
-**panel de plataforma** (`apps/admin`, con `recibeLosRedirects={false}`) el
-código es el **único** camino, porque GoTrue fuerza el redirect al `site_url` y
-el enlace aterriza en la app de clientes (#113). Su propia pantalla lo dice:
-«Acá se entra con el código, no con el enlace».
-
-Así que mientras la plantilla no mandara el `{{ .Token }}`, **al panel de
-plataforma no se podía entrar por correo**. No era una mejora pendiente: era un
-camino cortado.
-
-Por eso el código va primero y el enlace después: el código funciona en las dos
-apps, el enlace en una. Lo que sirve siempre va arriba.
+Verifica con una cuenta existente y una nueva. En cada caso el correo debe
+contener un código de seis dígitos y ese código debe iniciar sesión en la
+aplicación desde la que se pidió.
 
 La plantilla de **invitación** queda solo con enlace a propósito: el flujo de
 invitar a alguien del equipo es propio (`createInvitation` / `acceptInvitation`),
-no el `invite` de Supabase, así que ese correo solo se usa si alguien invita
-desde el panel de Supabase a mano.
+así que este correo se usa al invitar desde el panel de Supabase.
 
 ## Variables
 
-Son las de Supabase y hay que dejarlas tal cual: `{{ .ConfirmationURL }}` en
-los cinco, `{{ .Token }}` en el de entrar —el código de 6 dígitos— y
-`{{ .NewEmail }}` en el de cambio de correo. Cambiarlas por una URL
-escrita a mano deja el correo bonito y el enlace muerto.
+Usa `{{ .Token }}` en los correos de acceso y confirmación de alta. Invitación,
+recuperación y cambio de correo usan `{{ .ConfirmationURL }}`. El correo de
+cambio de dirección también usa `{{ .NewEmail }}`.
