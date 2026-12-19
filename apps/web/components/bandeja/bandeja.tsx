@@ -20,6 +20,7 @@ import {
   nombreVisible,
 } from '@iaxti/ui/react';
 import { estaEscribiendo } from '../../lib/teclado';
+import { useAhora } from '../../lib/use-ahora';
 import { useArranque, usePieza, type Pieza } from '../arranque';
 import type { SecuenciaDto, InscripcionDto } from './secuencias-ficha';
 import { EscribirleAVarios } from './escribirle-a-varios';
@@ -836,12 +837,14 @@ function BandejaDelNegocio({ tenant, abrirDesdeUrl }: { tenant: string; abrirDes
     return () => window.removeEventListener('keydown', key);
   });
 
+  // Antes del `return` temprano: es un hook. Renueva «hace N min» de la lista.
+  const ahora = useAhora();
+
   if (!tenant) {
     return <p className="p-8 text-muted">Elige un negocio en el selector para ver su bandeja.</p>;
   }
 
   const miId = session?.user?.id ?? '';
-  const ahora = Date.now();
   const cambiandoModo = !!seleccion && modosPendientes.includes(seleccion);
   const colaActual = COLAS.find((cola) => cola.id === vista)?.titulo;
   const ordenActual = ORDENES.find((opcion) => opcion.id === orden)?.titulo;

@@ -101,7 +101,18 @@ function EmbudosDelNegocio({ tenant }: { tenant: string | null }) {
       await apiFetch(config, session, tenant, path, { ...init, signal: controller.signal });
       if (controller.signal.aborted) return;
       // Mantiene una sola operación hasta conocer el orden y los nombres confirmados.
-      const respuesta = await leerEmbudos(controller.signal);
+      let respuesta: Awaited<ReturnType<typeof leerEmbudos>>;
+      try {
+        respuesta = await leerEmbudos(controller.signal);
+      } catch {
+        // Se GUARDÓ (#1458): si solo falla la recarga, no se muestra como
+        // error, o se vuelve a hacer y el cambio se deshace.
+        if (controller.signal.aborted) return;
+        confirmada?.();
+        setOperacion({ ...accion, fase: 'guardada' });
+        setAviso('Se guardó, pero no pudimos actualizar la lista. Recarga la página para verla al día.');
+        return;
+      }
       if (controller.signal.aborted) return;
       confirmada?.();
       setCarga(respuesta);
