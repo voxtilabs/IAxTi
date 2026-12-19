@@ -419,6 +419,12 @@ function ContenidoShell({ nav: navDelServidor, demoLocal, children }: Omit<Shell
   const router = useRouter();
   const tenant = useSelectedTenant();
   const negocios = useNegocios();
+  // Cuántas pantallas se recorrieron DENTRO de la app (#1458): con una sola,
+  // no hay a dónde volver y cerrar Configuración lleva a Inicio.
+  const pantallasVistas = useRef(0);
+  useEffect(() => {
+    pantallasVistas.current += 1;
+  }, [ruta]);
   const { arranque, error: errorDeArranque, recargar: recargarArranque } = useArranque();
   const candados = useModulosConCandado();
   const catalogo = useNavActualizada(navDelServidor === null, ruta);
@@ -517,7 +523,10 @@ function ContenidoShell({ nav: navDelServidor, demoLocal, children }: Omit<Shell
     setEleccion(null);
     if (ajusteDeRuta) {
       setCierreDirecto({ ruta: ajusteDeRuta, tenant });
-      if (motivo === 'cerrar') router.replace('/');
+      if (motivo === 'cerrar') {
+        if (pantallasVistas.current > 1) router.back();
+        else router.replace('/');
+      }
     }
   }
 

@@ -126,10 +126,7 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
 
   const termino = q.trim();
-  const numeroSinEspacios = termino.replace(/\s/g, '');
-  // El prefijo internacional distingue un teléfono copiado de la fila de
-  // búsquedas por nombres como «Sucursal 123 456».
-  const textoDeConsulta = /^\+\d{7,15}$/.test(numeroSinEspacios) ? numeroSinEspacios : termino;
+  const textoDeConsulta = consultaDeBusqueda(termino);
   const { id: orden, desc } = sorting[0] ?? { id: 'activity', desc: true };
   const consulta = useMemo(() => {
     const query = new URLSearchParams({ limit: '25', sort: orden, order: desc ? 'desc' : 'asc' });
@@ -178,8 +175,11 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
   function abrirConClicDerecho(evento: MouseEvent<HTMLTableRowElement>, contacto: ContactoItem) {
     const boton = evento.currentTarget.querySelector<HTMLButtonElement>('[data-acciones-contacto]');
     if (loading || evento.defaultPrevented || !boton) return;
+    // Sobre el nombre manda el navegador (#1458): abrir en otra pestaña y
+    // copiar el enlace son cosas que la gente hace con un contacto.
+    if (evento.target instanceof Element && evento.target.closest('a[href]')) return;
     evento.preventDefault();
-    const accion = evento.target instanceof Element && evento.target.closest<HTMLElement>('a[href], button');
+    const accion = evento.target instanceof Element && evento.target.closest<HTMLElement>('button');
     const foco = accion || boton;
     const posicion = evento.clientX || evento.clientY ? { x: evento.clientX, y: evento.clientY } : debajoDe(foco);
     setMenu({ id: contacto.id, consulta, ...posicion, foco, boton });
@@ -261,7 +261,7 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
           ref={buscador}
           type="search"
           aria-label="Buscar contactos"
-          placeholder="Buscar por nombre o teléfono..."
+          placeholder="Buscar por nombre o teléfono"
           value={q}
           onChange={(e) => { setQ(e.target.value); firstPage(); }}
         />
@@ -422,4 +422,16 @@ function ContactosDelNegocio({ tenant }: { tenant: string }) {
       />
     </section>
   );
+}
+
+/**
+ * Un teléfono se busca por sus dígitos (#1458): «9 1234 5678», «(2) 2345-6789»
+ * o «+56 9 1234 5678» encuentran a +56912345678, porque la API busca por parte
+ * del número. Lo que trae letras sigue siendo una búsqueda por nombre.
+ */
+export function consultaDeBusqueda(termino: string): string {
+  const digitos = termino.replace(/\D/g, '');
+  const pareceTelefono = /^\+?[\d\s().-]+$/.test(termino) && digitos.length >= 7 && digitos.length <= 15;
+  if (!pareceTelefono) return termino;
+  return termino.startsWith('+') ? `+${digitos}` : digitos;
 }

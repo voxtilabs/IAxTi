@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import { ContactRound, Ellipsis, IdCard, Mail, Phone, SquareCheck, SquareMinus } from 'lucide-react';
 import {
   Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -100,7 +101,7 @@ function ContenidoDeMenu({ contacto, anclaje, seleccionado, onCambiarSeleccion, 
       }}>
       <DropdownMenuLabel className={estilos.nombreEnMenu}>{nombre}</DropdownMenuLabel>
       <DropdownMenuItem asChild className={estilos.formato} onSelect={() => { devolverFoco.current = false; }}>
-        <a href={`/contactos/${contacto.id}`}><ContactRound aria-hidden />Abrir ficha</a>
+        <Link href={`/contactos/${contacto.id}`}><ContactRound aria-hidden />Abrir ficha</Link>
       </DropdownMenuItem>
       {datos.map(({ etiqueta, confirmacion, valor, icono: Icono }) => valor && (
         <DropdownMenuItem key={etiqueta} className={estilos.formato} onSelect={() => void copiar(valor, confirmacion)}>

@@ -1039,7 +1039,7 @@ function OportunidadesDelNegocio({ tenant }: { tenant: string }) {
             </div>}
             <div className={estilos.guardarFiltro}>
             <Input
-              placeholder="Guardar filtro como..."
+              placeholder="Nombre del filtro"
               aria-label="Guardar filtro como"
               value={nombreFiltro}
               onChange={(e) => setNombreFiltro(e.target.value)}

@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ArrowUpRight, Bot, List, NotebookPen, PanelRightClose, Sparkles } from 'lucide-react';
 
+import Link from 'next/link';
 import { useRef, useState, type Ref } from 'react';
 import {
   AvisoResultado,
@@ -186,14 +187,14 @@ export function Ficha({
             {detalle.contactPhone && detalle.contactPhone !== contacto && (
               <p className={cn('font-mono', styles.telefonoFicha)}>{detalle.contactPhone}</p>
             )}
-            <a
+            <Link
               href={`/contactos/${detalle.contactId}`}
               className={styles.enlaceFicha}
               aria-label="Abrir la ficha completa"
               title="Abrir la ficha completa"
             >
               Ficha completa <ArrowUpRight className={styles.iconoDato} aria-hidden="true" />
-            </a>
+            </Link>
           </div>
         </div>
       </div>
